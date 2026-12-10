@@ -101,7 +101,23 @@ $manifest = [ordered]@{ version = $version; file = 'ForgeControl-Setup.exe'; sha
 $public = dotnet run --project $signer -v q -- sign $Key (Join-Path $stage 'latest.json')
 if ($LASTEXITCODE) { throw "Signing failed." }
 
+# The release's tag must point at the code that was built. A dirty tree can't be tagged, and main has to be on
+# GitHub first: a tag made against an older main once pointed at the wrong commit.
+$dirty = (git -C $root status --porcelain)
+if ($dirty) { throw "There are uncommitted changes. Commit them first: the release's tag has to point at the code that was built.`n$dirty" }
+$commit = (git -C $root rev-parse HEAD).Trim()
+$branch = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
+$ahead = [int](git -C $root rev-list --count "origin/$branch..$branch")
+if ($ahead -gt 0) {
+    Write-Host "Pushing $branch to GitHub ($ahead commit(s))..."
+    git -C $root push origin $branch
+    if ($LASTEXITCODE) { throw "Couldn't push $branch; the release's source code would be out of date." }
+}
+
 $tag = "v$version"
+# A tag left on an older commit is moved to this one (the release follows the tag's name).
+git -C $root tag -f $tag $commit | Out-Null
+git -C $root push --force origin $tag 2>$null | Out-Null
 $notesFile = Join-Path $stage 'notes.md'
 [IO.File]::WriteAllText($notesFile, ($(if ($Notes.Trim()) { $Notes.Trim() } else { "ForgeControl $version" }) + "`n"), (New-Object Text.UTF8Encoding($false)))
 $assets = @(
@@ -136,7 +152,7 @@ if ($exists) {
     Write-Host "Creating GitHub release $tag..."
     $flags = @()
     if ($version -match '(alpha|beta|rc)') { $flags += '--prerelease' }
-    $r = Invoke-Gh (@('release', 'create', $tag, '-R', $Repo, '--target', 'main', '--title', "ForgeControl $version", '--notes-file', $notesFile) + $assets + $flags)
+    $r = Invoke-Gh (@('release', 'create', $tag, '-R', $Repo, '--target', $commit, '--title', "ForgeControl $version", '--notes-file', $notesFile) + $assets + $flags)
     if ($r.Text) { Write-Host $r.Text }
     if ($r.Code) { throw "gh release create failed; nothing was published." }
 }
