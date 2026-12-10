@@ -143,7 +143,15 @@ if ($exists) {
 
 # Read it back the way the app does: the API, then the signed latest.json, then the setup's size.
 Write-Host "Checking the release on GitHub..."
-$api = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'ForgeControl-release' } "https://api.github.com/repos/$Repo/releases/tags/$tag"
+# The API can say "not found" for a few seconds after the release is made, so it is asked again.
+$api = $null
+for ($i = 1; $i -le 12; $i++) {
+    try {
+        $api = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'ForgeControl-release' } "https://api.github.com/repos/$Repo/releases/tags/$tag"
+        break
+    } catch { Start-Sleep 5 }
+}
+if (-not $api) { throw "GitHub didn't answer for $tag; check the release by hand." }
 if ($api.tag_name -ne $tag) { throw "GitHub answers with tag $($api.tag_name), not $tag." }
 $setup = $api.assets | Where-Object { $_.name -eq 'ForgeControl-Setup.exe' }
 $man = $api.assets | Where-Object { $_.name -eq 'latest.json' }
