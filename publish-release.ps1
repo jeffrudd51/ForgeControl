@@ -116,8 +116,15 @@ if ($ahead -gt 0) {
 
 $tag = "v$version"
 # A tag left on an older commit is moved to this one (the release follows the tag's name).
+# git writes "To https://..." to stderr, which PowerShell 5.1 turns into an error while ErrorActionPreference is
+# Stop (and the run stops before the release is made), so its output is caught and shown instead.
 git -C $root tag -f $tag $commit | Out-Null
-git -C $root push --force origin $tag 2>$null | Out-Null
+$tagPush = $null
+$old = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try { $tagPush = & git -C $root push --force origin $tag 2>&1 | ForEach-Object { "$_" }; $tagCode = $LASTEXITCODE }
+finally { $ErrorActionPreference = $old }
+if ($tagCode) { throw "Couldn't push tag ${tag}:`n$($tagPush -join "`n")" }
 $notesFile = Join-Path $stage 'notes.md'
 [IO.File]::WriteAllText($notesFile, ($(if ($Notes.Trim()) { $Notes.Trim() } else { "ForgeControl $version" }) + "`n"), (New-Object Text.UTF8Encoding($false)))
 $assets = @(
