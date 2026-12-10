@@ -3,6 +3,25 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.31: One Full Copy, Then the Changes
+
+### Highlights
+
+- **Back up once in full, then only the changes.** The first **Back up now** copies every project. Each later one
+  copies only what changed, was added or was deleted since the last copy, so it is quick and takes little room.
+  **Full backup** starts a new full copy whenever you want one.
+- **Restore from any copy.** Each change copy names the full copy it belongs to and the change before it. **Restore…**
+  reads that chain, so you can still restore one plate, some projects, or everything from any copy.
+
+### Changes and fixes
+
+- **A copy made by 0.1.0-alpha.30 has no file list.** The first **Back up now** after this version makes a full copy
+  again, so nothing is left out of a restore.
+
+### Clean-up
+
+- Code clean-up: one backup format holds both kinds of copy, and the copy list and its file names follow it.
+
 ## 0.1.0-alpha.30: Library Backups and Copies
 
 ### Highlights
