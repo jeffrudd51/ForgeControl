@@ -124,6 +124,111 @@ public class LibraryBackupTests
     }
 
     [Fact]
+    public void The_first_backup_is_full_and_the_next_saves_changes_only()
+    {
+        var (root, backups) = Sample();
+        try
+        {
+            var first = LibraryBackup.MakeIncremental(root, backups);
+            Assert.NotNull(first);
+            Assert.True(first!.IsFull);
+            Assert.NotEmpty(first.Files);
+
+            var project = ProjectStore.List(root).First();
+            File.AppendAllText(Path.Combine(project.Folder, "notes.md"), "one more note\n");
+            var second = LibraryBackup.MakeIncremental(root, backups);
+            Assert.NotNull(second);
+            Assert.False(second!.IsFull);
+            Assert.Equal(first.Name, second.Parent);
+            Assert.Equal(first.Name, second.Base);
+
+            // Only the file that changed, and the list of files, go into a change.
+            using var zip = System.IO.Compression.ZipFile.OpenRead(second.File);
+            Assert.Equal(2, zip.Entries.Count);
+            Assert.Contains(zip.Entries, e => e.FullName.EndsWith("notes.md"));
+            Assert.Contains(zip.Entries, e => e.FullName == "backup.json");
+            Assert.Equal(2, LibraryBackup.Chain(second).Count);
+        }
+        finally { Clean(root, backups); }
+    }
+
+    [Fact]
+    public void Nothing_changed_means_there_is_nothing_to_save()
+    {
+        var (root, backups) = Sample();
+        try
+        {
+            LibraryBackup.MakeIncremental(root, backups);
+            Assert.Null(LibraryBackup.MakeIncremental(root, backups));
+            Assert.Single(LibraryBackup.List(backups));
+        }
+        finally { Clean(root, backups); }
+    }
+
+    [Fact]
+    public void A_change_restores_on_its_own_with_everything_before_it()
+    {
+        var (root, backups) = Sample();
+        try
+        {
+            LibraryBackup.MakeFull(root, backups);
+            var project = ProjectStore.List(root).First();
+            File.AppendAllText(Path.Combine(project.Folder, "notes.md"), "written after the full backup\n");
+            LibraryBackup.MakeIncremental(root, backups);
+            // And one project is deleted since.
+            var gone = ProjectStore.List(root).First(p => p.Folder != project.Folder);
+            Directory.Delete(gone.Folder, true);
+            var newest = LibraryBackup.MakeIncremental(root, backups);
+            Assert.NotNull(newest);
+            Assert.Contains(newest!.Deleted, d => d.StartsWith(gone.FolderName + "/", StringComparison.OrdinalIgnoreCase));
+
+            var fresh = Temp("chain");
+            try
+            {
+                var made = LibraryBackup.Restore(newest.File, fresh);   // the change alone, no folders named
+                var one = Assert.Single(made);
+                var restored = ProjectStore.List(fresh);
+                Assert.Single(restored);
+                Assert.Contains("written after the full backup", File.ReadAllText(Path.Combine(restored[0].Folder, "notes.md")));
+                Assert.Single(restored[0].Plates);
+                Assert.True(File.Exists(Path.Combine(restored[0].Folder, "gcode", "bunny1.gcode")) ||
+                            File.Exists(Path.Combine(restored[0].Folder, "gcode", "bunny2.gcode")));
+                Assert.Contains("Bunny", one);
+            }
+            finally { try { Directory.Delete(fresh, true); } catch { } }
+        }
+        finally { Clean(root, backups); }
+    }
+
+    [Fact]
+    public void A_full_backup_can_be_made_again_and_stands_alone()
+    {
+        var (root, backups) = Sample();
+        try
+        {
+            LibraryBackup.MakeFull(root, backups);
+            var project = ProjectStore.List(root).First();
+            File.AppendAllText(Path.Combine(project.Folder, "notes.md"), "after\n");
+            LibraryBackup.MakeIncremental(root, backups);
+
+            var full = LibraryBackup.MakeFull(root, backups);
+            Assert.True(full.IsFull);
+            Assert.Null(full.Parent);
+            Assert.Single(LibraryBackup.Chain(full));
+
+            var fresh = Temp("again");
+            try
+            {
+                Assert.Equal(2, LibraryBackup.Restore(full.File, fresh).Count);
+                var texts = ProjectStore.List(fresh).Select(p => File.ReadAllText(Path.Combine(p.Folder, "notes.md"))).ToList();
+                Assert.Contains(texts, t => t.Contains("after"));
+            }
+            finally { try { Directory.Delete(fresh, true); } catch { } }
+        }
+        finally { Clean(root, backups); }
+    }
+
+    [Fact]
     public void A_zip_that_is_not_a_backup_is_left_alone()
     {
         var folder = Temp("junk");

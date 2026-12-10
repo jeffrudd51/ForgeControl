@@ -287,7 +287,10 @@ public partial class SettingsWindow : Window
         // Backups are the server's job too: a client's Library lives there.
         BackupPanel.Visibility = _settings.IsClient ? Visibility.Collapsed : Visibility.Visible;
         BackupPath.Text = _settings.BackupFolder is { Length: > 0 } b ? b : LibraryBackup.DefaultFolder();
-        BackupNowButton.IsEnabled = _settings.ProjectsFolder is { Length: > 0 };
+        BackupNowButton.IsEnabled = FullBackupButton.IsEnabled = _settings.ProjectsFolder is { Length: > 0 };
+        BackupStatus.Text = LibraryBackup.List(_settings.BackupFolder is { Length: > 0 } b2 ? b2 : LibraryBackup.DefaultFolder()).FirstOrDefault() is { } last
+            ? $"Last: {last.Label}. Back up now saves only what changed since then."
+            : "No backup yet. Back up now makes the first one: a full copy.";
         PhotoFolders.Children.Clear();
         foreach (var p in _settings.Printers)
         {
@@ -338,14 +341,29 @@ public partial class SettingsWindow : Window
     {
         if (_settings.ProjectsFolder is not { Length: > 0 } root) return;
         var folder = _settings.BackupFolder is { Length: > 0 } b ? b : LibraryBackup.DefaultFolder();
-        BackupNowButton.IsEnabled = ChangeBackupButton.IsEnabled = false;
+        await RunBackup(folder, () => LibraryBackup.MakeIncremental(root, folder));
+    }
+
+    async void FullBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settings.ProjectsFolder is not { Length: > 0 } root) return;
+        var folder = _settings.BackupFolder is { Length: > 0 } b ? b : LibraryBackup.DefaultFolder();
+        await RunBackup(folder, () => LibraryBackup.MakeFull(root, folder));
+    }
+
+    /// <summary>Runs a backup (full or only the changes) and says how it went.</summary>
+    async Task RunBackup(string folder, Func<BackupInfo?> work)
+    {
+        BackupNowButton.IsEnabled = FullBackupButton.IsEnabled = ChangeBackupButton.IsEnabled = false;
         BackupStatus.Text = "Backing up…";
         try
         {
             var progress = new Progress<string>(s => BackupStatus.Text = s);
-            var info = await Task.Run(() => LibraryBackup.Make(root, folder, progress: progress));
-            BackupStatus.Text = $"Backed up {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} " +
-                                $"({BackupInfo.Size(info.Bytes)}) to {info.Name} in {folder}.";
+            var info = await Task.Run(() => work());
+            BackupStatus.Text = info == null
+                ? "Nothing changed since the last backup, so there was nothing to save."
+                : $"{(info.IsFull ? "Full backup" : "Saved the changes")}: {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} " +
+                  $"({BackupInfo.Size(info.Bytes)}) in {info.Name}. Next time, Back up now saves only what changed.";
         }
         catch (Exception ex)
         {
@@ -353,7 +371,7 @@ public partial class SettingsWindow : Window
         }
         finally
         {
-            BackupNowButton.IsEnabled = true;
+            BackupNowButton.IsEnabled = FullBackupButton.IsEnabled = true;
             ChangeBackupButton.IsEnabled = true;
         }
     }

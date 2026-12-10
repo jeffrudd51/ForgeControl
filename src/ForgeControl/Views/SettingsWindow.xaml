@@ -237,13 +237,15 @@
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <Button x:Name="BackupNowButton" Content="Back up now" Padding="12,4" Click="BackupNow_Click"
                                             AutomationProperties.Name="Back up the Library now"/>
+                                    <Button x:Name="FullBackupButton" Content="Full backup" Padding="12,4" Margin="8,0,0,0" Click="FullBackup_Click"
+                                            AutomationProperties.Name="Make a full backup now"/>
                                     <Button x:Name="RestoreButton" Content="Restore…" Padding="12,4" Margin="8,0,0,0" Click="Restore_Click"
                                             AutomationProperties.Name="Restore from a backup"/>
                                     <Button x:Name="DuplicatesButton" Content="Duplicates…" Padding="12,4" Margin="8,0,0,0" Click="Duplicates_Click"
                                             AutomationProperties.Name="Find duplicate projects"/>
                                 </StackPanel>
                                 <TextBlock x:Name="BackupStatus" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                           Text="One zip holds every project: its notes, pictures, model files and gcode. Restore puts back one plate, some projects, or everything."/>
+                                           Text="The first backup is a full copy: every project with its notes, pictures, model files and gcode. After that, Back up now saves only what changed. Full backup makes a new full copy whenever you want one."/>
                             </StackPanel>
                         </StackPanel>
                     </Border>

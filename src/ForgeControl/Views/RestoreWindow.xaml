@@ -17,7 +17,7 @@
         <StackPanel Grid.Row="0">
             <TextBlock Text="Restore from a backup" FontSize="18" FontWeight="SemiBold"/>
             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0"
-                       Text="Pick a backup, then what to put back: one plate, some projects, or everything. Nothing already in your Library is replaced: restored projects get new numbers."/>
+                       Text="Pick a backup, then what to put back: one plate, some projects, or everything. A full backup and the changes after it are read together, so any of them restores on its own. Nothing already in your Library is replaced: restored projects get new numbers."/>
         </StackPanel>
 
         <DockPanel Grid.Row="1" Margin="0,14,0,0">

@@ -6,6 +6,14 @@ using System.Text.RegularExpressions;
 
 namespace ForgeControl.Services;
 
+/// <summary>One file in a backup's list: where it is in the Library, its size and when it last changed.</summary>
+public sealed class BackupFile
+{
+    public string Rel { get; set; } = "";
+    public long Size { get; set; }
+    public long Ticks { get; set; }
+}
+
 /// <summary>A project inside a backup: its folder as it was, its name, and its plates in order.</summary>
 public sealed class BackupProject
 {
@@ -19,18 +27,29 @@ public sealed class BackupInfo
 {
     /// <summary>1 = this format.</summary>
     public int Format { get; set; }
+    /// <summary>"full": every file. "inc": only what changed since <see cref="Parent"/>.</summary>
+    public string Kind { get; set; } = "full";
     public DateTime Created { get; set; }
     public string Library { get; set; } = "";
+    /// <summary>The backup just before this one (an incremental's parent), by file name.</summary>
+    public string? Parent { get; set; }
+    /// <summary>The full backup an incremental belongs to, by file name.</summary>
+    public string? Base { get; set; }
     public List<BackupProject> Projects { get; set; } = new();
+    /// <summary>Every file the Library had when this backup was made (added, changed and unchanged).</summary>
+    public List<BackupFile> Files { get; set; } = new();
+    /// <summary>Files that were there in the backup before and are gone now (incremental only).</summary>
+    public List<string> Deleted { get; set; } = new();
 
     /// <summary>Full path of the zip (not inside it).</summary>
     [JsonIgnore] public string File { get; set; } = "";
     [JsonIgnore] public long Bytes { get; set; }
     [JsonIgnore] public string Name => Path.GetFileName(File);
+    [JsonIgnore] public bool IsFull => Kind == "full";
     [JsonIgnore] public int PlateCount => Projects.Sum(p => p.Plates.Count);
-    /// <summary>"2026-12-10 13:20 · 6 projects · 12 plates · 1.2 GB" for a list.</summary>
+    /// <summary>"Full · 2026-12-10 13:20 · 6 projects · 12 plates · 1.2 GB" for a list.</summary>
     [JsonIgnore] public string Label =>
-        $"{Created:yyyy-MM-dd HH:mm} · {Projects.Count} project{(Projects.Count == 1 ? "" : "s")} · " +
+        $"{(IsFull ? "Full" : "Changes")} · {Created:yyyy-MM-dd HH:mm} · {Projects.Count} project{(Projects.Count == 1 ? "" : "s")} · " +
         $"{PlateCount} plate{(PlateCount == 1 ? "" : "s")} · " + Size(Bytes);
 
     public static string Size(long bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.#} GB"
@@ -38,9 +57,10 @@ public sealed class BackupInfo
 }
 
 /// <summary>
-/// The Library in a zip, and back again. One zip holds every project folder as it was (project.json, notes, covers,
-/// plates, model files and gcode) plus backup.json, which lists the projects and their plates so a restore can offer
-/// plates, projects or everything without unpacking the lot first.
+/// The Library in zips, and back again. The first backup is a full one: every project folder as it was (project.json,
+/// notes, covers, plates, model files and gcode) plus backup.json. Every later one holds only the files that changed
+/// since the one before, so it is quick and small; a full one can be made again at any time. A restore reads the full
+/// backup and then each change in turn, so any backup in a chain restores on its own.
 /// </summary>
 public static class LibraryBackup
 {
@@ -52,52 +72,88 @@ public static class LibraryBackup
     public static string DefaultFolder() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ForgeControl", "Backups");
 
-    /// <summary>
-    /// Writes a zip of the whole Library into <paramref name="folder"/> and returns it. <paramref name="label"/> goes
-    /// into the file name ("Before restoring" → ForgeControl-Backup-Before-restoring-2026-12-10-1320.zip).
-    /// </summary>
-    public static BackupInfo Make(string libraryRoot, string folder, string? label = null, IProgress<string>? progress = null)
+    /// <summary>A full backup of the whole Library (the first one, or one asked for).</summary>
+    public static BackupInfo MakeFull(string libraryRoot, string folder, string? label = null, IProgress<string>? progress = null) =>
+        Write(libraryRoot, folder, full: true, label, progress)!;   // a full backup always has something in it
+
+    /// <summary>Only what changed since the newest backup, or a full one when there is none yet. Null = nothing changed.</summary>
+    public static BackupInfo? MakeIncremental(string libraryRoot, string folder, IProgress<string>? progress = null)
     {
         if (string.IsNullOrEmpty(libraryRoot) || !Directory.Exists(libraryRoot))
             throw new InvalidOperationException("There's no Library folder to back up yet.");
-        var projects = ProjectFolders(libraryRoot);
-        if (projects.Count == 0)
-            throw new InvalidOperationException("The Library has no projects to back up yet.");
+        var previous = List(folder).FirstOrDefault();
+        // The first one is a full copy, and so is the next after a backup whose file list we don't know.
+        if (previous == null || previous.Files.Count == 0) return Write(libraryRoot, folder, full: true, "First backup", progress);
+        var made = Write(libraryRoot, folder, full: false, null, progress);
+        if (made == null) progress?.Report("Nothing changed since the last backup.");
+        return made;
+    }
+
+    /// <summary>A full backup. Kept as the old name so a caller can have either.</summary>
+    public static BackupInfo Make(string libraryRoot, string folder, string? label = null, IProgress<string>? progress = null) =>
+        MakeFull(libraryRoot, folder, label, progress);
+
+    static BackupInfo? Write(string libraryRoot, string folder, bool full, string? label, IProgress<string>? progress)
+    {
+        if (string.IsNullOrEmpty(libraryRoot) || !Directory.Exists(libraryRoot))
+            throw new InvalidOperationException("There's no Library folder to back up yet.");
+        var previous = full ? null : List(folder).FirstOrDefault();
+
+        var now = Scan(libraryRoot);
+        var entries = now;
+        var deleted = new List<string>();
+        if (!full)
+        {
+            var before = previous!.Files.ToDictionary(f => f.Rel, StringComparer.OrdinalIgnoreCase);
+            var after = now.ToDictionary(f => f.Rel, StringComparer.OrdinalIgnoreCase);
+            entries = now.Where(f => !before.TryGetValue(f.Rel, out var b) || b.Size != f.Size || b.Ticks != f.Ticks).ToList();
+            deleted = before.Keys.Where(k => !after.ContainsKey(k)).ToList();
+            if (entries.Count == 0 && deleted.Count == 0)
+            {
+                if (now.Count == 0) throw new InvalidOperationException("The Library has no projects to back up yet.");
+                return null;
+            }
+        }
+        if (now.Count == 0) throw new InvalidOperationException("The Library has no projects to back up yet.");
 
         Directory.CreateDirectory(folder);
-        var stamp = DateTime.Now.ToString("yyyy-MM-dd-HHmm");
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd-HHmmss");
         var tidy = string.IsNullOrWhiteSpace(label) ? "" : "-" + ProjectStore.SafeName(label);
-        var file = Path.Combine(folder, $"ForgeControl-Backup{tidy}-{stamp}.zip");
-        for (var n = 2; File.Exists(file); n++) file = Path.Combine(folder, $"ForgeControl-Backup{tidy}-{stamp}-{n}.zip");
+        var prefix = full ? "ForgeControl-Full" : "ForgeControl-Changes";
+        var file = Path.Combine(folder, $"{prefix}{tidy}-{stamp}.zip");
+        for (var n = 2; File.Exists(file); n++) file = Path.Combine(folder, $"{prefix}{tidy}-{stamp}-{n}.zip");
 
-        var info = new BackupInfo { Format = 1, Created = DateTime.Now, Library = libraryRoot, File = file };
+        var info = new BackupInfo
+        {
+            Format = 2,
+            Kind = full ? "full" : "inc",
+            Created = DateTime.Now,
+            Library = libraryRoot,
+            File = file,
+            Files = now,
+            Deleted = deleted,
+            Projects = ProjectsOf(libraryRoot),
+            Parent = previous?.Name,
+            Base = full ? Path.GetFileName(file) : previous!.IsFull ? previous.Name : previous.Base,
+        };
+
         var partial = file + ".part";
         try
         {
             using (var zip = ZipFile.Open(partial, ZipArchiveMode.Create))
             {
-                for (var i = 0; i < projects.Count; i++)
+                for (var i = 0; i < entries.Count; i++)
                 {
-                    var dir = projects[i];
-                    var name = Path.GetFileName(dir);
-                    var p = ProjectStore.Load(dir);
-                    progress?.Report($"Backing up {name} ({i + 1} of {projects.Count})…");
-                    info.Projects.Add(new BackupProject
-                    {
-                        Folder = name,
-                        Name = p?.Name ?? name[Numbered.Match(name).Length..].Replace('_', ' '),
-                        Plates = p?.Plates.Select(x => x.Name).ToList() ?? new(),
-                    });
-                    foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                    {
-                        var entry = Path.GetRelativePath(libraryRoot, f).Replace('\\', '/');
-                        // Gcode and pictures are already big and dense: store them, which is much quicker.
-                        var fast = f.EndsWith(".gcode", StringComparison.OrdinalIgnoreCase)
-                                   || f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
-                                   || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
-                                   || f.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase);
-                        zip.CreateEntryFromFile(f, entry, fast ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
-                    }
+                    var entry = entries[i];
+                    var physical = Path.Combine(libraryRoot, entry.Rel.Replace('/', '\\'));
+                    if (!File.Exists(physical)) continue;
+                    if (i % 100 == 0) progress?.Report($"{(full ? "Backing up" : "Saving changes")}: {i + 1} of {entries.Count} files…");
+                    // Gcode and pictures are already big and dense: store them, which is much quicker.
+                    var fast = entry.Rel.EndsWith(".gcode", StringComparison.OrdinalIgnoreCase)
+                               || entry.Rel.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                               || entry.Rel.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                               || entry.Rel.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase);
+                    zip.CreateEntryFromFile(physical, entry.Rel, fast ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
                 }
                 var manifest = zip.CreateEntry(Manifest, CompressionLevel.Optimal);
                 using var w = new StreamWriter(manifest.Open());
@@ -111,7 +167,9 @@ public static class LibraryBackup
             throw;
         }
         info.Bytes = new FileInfo(file).Length;
-        progress?.Report($"Backed up {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} to {file}");
+        progress?.Report(full
+            ? $"Full backup: {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} ({BackupInfo.Size(info.Bytes)})."
+            : $"Saved {entries.Count} change{(entries.Count == 1 ? "" : "s")} ({BackupInfo.Size(info.Bytes)}).");
         return info;
     }
 
@@ -136,12 +194,31 @@ public static class LibraryBackup
             if (zip.GetEntry(Manifest) is not { } entry) return null;
             using var s = entry.Open();
             var info = JsonSerializer.Deserialize<BackupInfo>(s, Json);
-            if (info == null || info.Format != 1) return null;
+            if (info == null || info.Format is < 1 or > 2) return null;
             info.File = file;
             info.Bytes = new FileInfo(file).Length;
             return info;
         }
         catch { return null; }
+    }
+
+    /// <summary>The full backup and every change up to this one, oldest first.</summary>
+    public static List<BackupInfo> Chain(BackupInfo newest)
+    {
+        var list = new List<BackupInfo> { newest };
+        var current = newest;
+        while (!current.IsFull)
+        {
+            if (current.Kind == "inc" && current.Parent == null)
+                throw new InvalidOperationException("This change doesn't say which backup it follows, so it can't be restored.");
+            var path = Path.Combine(Path.GetDirectoryName(newest.File)!, current.Parent!);
+            current = Read(path) ?? throw new InvalidOperationException(
+                $"The backup it follows ({current.Parent}) isn't in this folder any more, so this one can't be restored. " +
+                "Restore the full backup it belongs to, or make a new one.");
+            list.Add(current);
+        }
+        list.Reverse();
+        return list;
     }
 
     /// <summary>
@@ -158,29 +235,17 @@ public static class LibraryBackup
         if (wanted.Count == 0) throw new InvalidOperationException("Nothing is ticked to restore.");
         Directory.CreateDirectory(libraryRoot);
 
+        var staging = Stage(info, wanted.Contains, progress);
         var made = new List<string>();
-        var staging = Path.Combine(Path.GetTempPath(), "fc-restore-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            using (var zip = ZipFile.OpenRead(backupFile))
-                foreach (var folder in wanted)
-                {
-                    var name = folder[(folder.LastIndexOf('/') + 1)..];
-                    progress?.Report($"Restoring {name}…");
-                    var from = Path.Combine(staging, name);
-                    Directory.CreateDirectory(from);
-                    foreach (var e in zip.Entries.Where(x => x.FullName.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        var rel = e.FullName[(folder.Length + 1)..];
-                        if (rel.Length == 0 || rel.EndsWith('/')) continue;
-                        var dst = Path.Combine(from, rel.Replace('/', '\\'));
-                        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                        e.ExtractToFile(dst, overwrite: true);
-                    }
-                    var restored = PutInLibrary(libraryRoot, from, name);
-                    if (restored != null) made.Add(restored);
-                    try { Directory.Delete(from, true); } catch { }
-                }
+            foreach (var folder in wanted)
+            {
+                var from = Path.Combine(staging, folder.Replace('/', '\\'));
+                if (!Directory.Exists(from)) continue;   // not in this backup
+                var restored = PutInLibrary(libraryRoot, from, folder);
+                if (restored != null) made.Add(restored);
+            }
         }
         finally { try { Directory.Delete(staging, true); } catch { } }
         progress?.Report($"Restored {made.Count} project{(made.Count == 1 ? "" : "s")}.");
@@ -188,31 +253,21 @@ public static class LibraryBackup
     }
 
     /// <summary>
-    /// Plates from one project in a backup into a Library project (its gcode, its picture and all its details).
+    /// Plates from one project in a backup into a Library project (its gcode, picture and all its details).
     /// <paramref name="targetFolder"/>: the project to add them to; null makes a new project named after the backup's.
-    /// Returns the project they went into.
     /// </summary>
     public static ProjectInfo RestorePlates(string backupFile, string libraryRoot, string folderInBackup,
                                             IReadOnlyList<int> plates, string? targetFolder = null)
     {
         if (plates.Count == 0) throw new InvalidOperationException("Nothing is ticked to restore.");
         folderInBackup = folderInBackup.TrimEnd('/');
-        var staging = Path.Combine(Path.GetTempPath(), "fc-plates-" + Guid.NewGuid().ToString("N")[..8]);
+        var info = Read(backupFile) ?? throw new InvalidOperationException("That file isn't a ForgeControl backup.");
+        var staging = Stage(info, f => string.Equals(f, folderInBackup, StringComparison.OrdinalIgnoreCase), null);
         try
         {
-            using (var zip = ZipFile.OpenRead(backupFile))
-            {
-                foreach (var e in zip.Entries.Where(x => x.FullName.StartsWith(folderInBackup + "/", StringComparison.OrdinalIgnoreCase)))
-                {
-                    var rel = e.FullName[(folderInBackup.Length + 1)..];
-                    if (rel.Length == 0 || rel.EndsWith('/')) continue;
-                    var dst = Path.Combine(staging, rel.Replace('/', '\\'));
-                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                    e.ExtractToFile(dst, overwrite: true);
-                }
-            }
-            var source = ProjectStore.Load(staging) ?? throw new InvalidOperationException("That project can't be read in the backup.");
-            source.Folder = staging;
+            var sourceFolder = Path.Combine(staging, folderInBackup.Replace('/', '\\'));
+            var source = ProjectStore.Load(sourceFolder) ?? throw new InvalidOperationException("That project can't be read in the backup.");
+            source.Folder = sourceFolder;
 
             ProjectInfo target;
             if (targetFolder is { Length: > 0 })
@@ -229,7 +284,7 @@ public static class LibraryBackup
                 Directory.CreateDirectory(folder);
                 target = new ProjectInfo { Name = source.Title, Number = number, Created = DateTime.Now, Folder = folder };
                 foreach (var f in new[] { "cover.png", "notes.md" })
-                    if (File.Exists(Path.Combine(staging, f))) File.Copy(Path.Combine(staging, f), Path.Combine(folder, f));
+                    if (File.Exists(Path.Combine(sourceFolder, f))) File.Copy(Path.Combine(sourceFolder, f), Path.Combine(folder, f));
                 ProjectStore.Write(target);
             }
 
@@ -239,6 +294,50 @@ public static class LibraryBackup
             return target;
         }
         finally { try { Directory.Delete(staging, true); } catch { } }
+    }
+
+    /// <summary>
+    /// The full backup and its changes unpacked into a temporary folder: each layer over the one before, and the files
+    /// a change removed are removed too. <paramref name="wanted"/>: which project folders to take.
+    /// </summary>
+    static string Stage(BackupInfo newest, Func<string, bool> wanted, IProgress<string>? progress)
+    {
+        var staging = Path.Combine(Path.GetTempPath(), "fc-restore-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(staging);
+        try
+        {
+            foreach (var layer in Chain(newest))
+            {
+                progress?.Report(layer.IsFull
+                    ? $"Reading the full backup of {layer.Created:MMM d, HH:mm}…"
+                    : $"Reading the changes of {layer.Created:MMM d, HH:mm}…");
+                using (var zip = ZipFile.OpenRead(layer.File))
+                {
+                    foreach (var e in zip.Entries)
+                    {
+                        var rel = e.FullName.Replace('\\', '/');
+                        if (rel == Manifest || rel.EndsWith('/')) continue;
+                        var folder = rel.Split('/')[0];
+                        if (!wanted(folder)) continue;
+                        var dst = Path.Combine(staging, rel.Replace('/', '\\'));
+                        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                        e.ExtractToFile(dst, overwrite: true);
+                    }
+                }
+                foreach (var gone in layer.Deleted)
+                {
+                    var rel = gone.Replace('/', '\\');
+                    if (!wanted(gone.Split('/')[0])) continue;
+                    try { var dst = Path.Combine(staging, rel); if (File.Exists(dst)) File.Delete(dst); } catch { }
+                }
+            }
+            return staging;
+        }
+        catch
+        {
+            try { Directory.Delete(staging, true); } catch { }
+            throw;
+        }
     }
 
     /// <summary>A project made from plates alone: its first plate's picture becomes its cover.</summary>
@@ -301,6 +400,45 @@ public static class LibraryBackup
             ProjectStore.Write(p);
         }
         return Path.GetFileName(to);
+    }
+
+    /// <summary>Every file in the Library's project folders, with its size and when it last changed.</summary>
+    static List<BackupFile> Scan(string libraryRoot)
+    {
+        var list = new List<BackupFile>();
+        foreach (var dir in ProjectFolders(libraryRoot))
+        {
+            var name = Path.GetFileName(dir);
+            foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                FileInfo fi;
+                try { fi = new FileInfo(f); } catch { continue; }
+                list.Add(new BackupFile
+                {
+                    Rel = $"{name}/{Path.GetRelativePath(dir, f).Replace('\\', '/')}",
+                    Size = fi.Length,
+                    Ticks = fi.LastWriteTimeUtc.Ticks,
+                });
+            }
+        }
+        return list.OrderBy(f => f.Rel, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    static List<BackupProject> ProjectsOf(string root)
+    {
+        var list = new List<BackupProject>();
+        foreach (var dir in ProjectFolders(root))
+        {
+            var name = Path.GetFileName(dir);
+            var p = ProjectStore.Load(dir);
+            list.Add(new BackupProject
+            {
+                Folder = name,
+                Name = p?.Name ?? name[Numbered.Match(name).Length..].Replace('_', ' '),
+                Plates = p?.Plates.Select(x => x.Name).ToList() ?? new(),
+            });
+        }
+        return list;
     }
 
     static List<string> ProjectFolders(string root) =>
