@@ -1,0 +1,96 @@
+﻿<Window x:Class="ForgeControl.Views.HubWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Server and clients" Width="560" SizeToContent="Height" MinWidth="440" ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <Window.Resources>
+        <Style x:Key="Group" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,18,0,6"/>
+        </Style>
+        <Style TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+            <Setter Property="Margin" Value="0,5"/>
+        </Style>
+    </Window.Resources>
+    <StackPanel Margin="24,10,24,20">
+        <TextBlock Text="This PC runs" Style="{StaticResource Group}"/>
+        <RadioButton x:Name="StandaloneRadio" GroupName="Role" Checked="Role_Click">
+            <StackPanel>
+                <TextBlock Text="ForgeControl" FontWeight="SemiBold"/>
+                <TextBlock Text="Just this PC. It keeps its own Library." Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </RadioButton>
+        <RadioButton x:Name="HubRadio" GroupName="Role" Checked="Role_Click">
+            <StackPanel>
+                <TextBlock Text="ForgeControl Server" FontWeight="SemiBold"/>
+                <TextBlock Text="Keeps the Library; your other PCs run ForgeControl Client and connect to it over Tailscale. Keep it on (it stays awake)."
+                           Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </RadioButton>
+        <RadioButton x:Name="ClientRadio" GroupName="Role" Checked="Role_Click">
+            <StackPanel>
+                <TextBlock Text="ForgeControl Client" FontWeight="SemiBold"/>
+                <TextBlock Text="Connects to your ForgeControl Server and uses its Library and printers." Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </RadioButton>
+
+        <!-- Hub -->
+        <StackPanel x:Name="HubPanel" Visibility="Collapsed">
+            <TextBlock Text="Server" Style="{StaticResource Group}"/>
+            <TextBlock x:Name="HubStatus" TextWrapping="Wrap"/>
+            <DockPanel Margin="0,12,0,0">
+                <Button x:Name="PairButton" DockPanel.Dock="Left" Content="Pair Device" Padding="14,6" Click="Pair_Click"
+                        Style="{DynamicResource AccentButtonStyle}"/>
+                <StackPanel x:Name="CodePanel" Orientation="Horizontal" Margin="16,0,0,0" Visibility="Collapsed" VerticalAlignment="Center">
+                    <TextBlock x:Name="CodeText" FontSize="26" FontWeight="SemiBold" FontFamily="Consolas" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="CodeExpiry" Style="{StaticResource Caption}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+            <TextBlock x:Name="CodeHelp" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"
+                       Text="On the other PC: ⚙ Settings → Server and clients → ForgeControl Client, then type this PC's address and the code."/>
+            <TextBlock Text="Paired PCs" Style="{StaticResource Caption}" Margin="0,16,0,4"/>
+            <StackPanel x:Name="ClientRows"/>
+            <TextBlock Text="Prints started in a slicer or on the printer's screen pop up on" Style="{StaticResource Caption}" Margin="0,16,0,4"/>
+            <StackPanel x:Name="PopupRows"/>
+            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Text="Prints sent from ForgeControl always pop up on the PC that sent them. Every PC shows the Save to Library banner."/>
+            <TextBlock Text="Slicer presets" Style="{StaticResource Caption}" Margin="0,16,0,4"/>
+            <TextBlock x:Name="HubProfilesText" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <!-- Client -->
+        <StackPanel x:Name="ClientPanel" Visibility="Collapsed">
+            <TextBlock Text="Server" Style="{StaticResource Group}"/>
+            <StackPanel x:Name="ConnectForm">
+                <TextBlock Text="The server PC's Tailscale address (shown in its Server and clients window)" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                <TextBox x:Name="AddressBox" Margin="0,4,0,10" AutomationProperties.Name="Server address"/>
+                <TextBlock Text="Pairing code (on the server: Pair Device)" Style="{StaticResource Caption}"/>
+                <DockPanel Margin="0,4,0,0">
+                    <Button x:Name="ConnectButton" DockPanel.Dock="Right" Content="Connect" Padding="18,5" Margin="8,0,0,0"
+                            Style="{DynamicResource AccentButtonStyle}" Click="Connect_Click" IsDefault="True"/>
+                    <TextBox x:Name="CodeBox" FontFamily="Consolas" FontSize="16" MaxLength="7" AutomationProperties.Name="Pairing code"/>
+                </DockPanel>
+            </StackPanel>
+            <DockPanel x:Name="ConnectedPanel" Visibility="Collapsed">
+                <Button DockPanel.Dock="Right" Content="Disconnect" Padding="14,5" Margin="8,0,0,0" Click="Disconnect_Click"/>
+                <TextBlock x:Name="ConnectedText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+            <StackPanel x:Name="MovePanel" Visibility="Collapsed" Margin="0,12,0,0">
+                <DockPanel>
+                    <Button x:Name="MoveButton" DockPanel.Dock="Right" Content="Make this PC the server…" Padding="14,5" Margin="8,0,0,0" Click="MoveHere_Click"/>
+                    <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource Caption}"
+                               Text="Moving the server to this PC? This copies the Library, slicer presets, queues, printers and paired PCs here. The old server becomes a client and the other PCs follow by themselves."/>
+                </DockPanel>
+                <ProgressBar x:Name="MoveProgress" Height="6" MinHeight="6" Maximum="1" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="MoveStatus" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            </StackPanel>
+            <TextBlock x:Name="ClientStatus" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            <TextBlock x:Name="ClientProfilesText" TextWrapping="Wrap" Margin="0,10,0,0" Style="{StaticResource Caption}"/>
+            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0"
+                       Text="The server keeps the Library, prints from it, runs the queues and saves finished prints. Cameras and printer status come straight from the printers, so watching works even when the server is off."/>
+        </StackPanel>
+
+        <Button Content="Done" HorizontalAlignment="Right" Padding="24,6" Margin="0,20,0,0" Click="Done_Click" IsCancel="True"/>
+    </StackPanel>
+</Window>

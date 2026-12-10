@@ -1,0 +1,165 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json.Nodes;
+using ForgeControl.Services;
+using Xunit;
+using Rgb = ForgeControl.Services.PictureColors.Rgb;
+
+public class PictureColorsTests
+{
+    static PictureColors.Image Picture(int w, int h, Func<int, int, (byte R, byte G, byte B, byte A)> at)
+    {
+        var px = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            var (r, g, b, a) = at(x, y);
+            var i = (y * w + x) * 4;
+            px[i] = b; px[i + 1] = g; px[i + 2] = r; px[i + 3] = a;
+        }
+        return new PictureColors.Image(px, w, h);
+    }
+
+    [Fact]
+    public void The_main_colours_are_found_and_shading_is_not_a_colour()
+    {
+        // Orange top half in light and shadow, white bottom, a little black, transparent border.
+        var img = Picture(200, 200, (x, y) =>
+            x < 20 || x >= 180 ? ((byte)0, (byte)0, (byte)0, (byte)0)
+            : y < 100 ? (x < 100 ? ((byte)230, (byte)110, (byte)30, (byte)255) : ((byte)200, (byte)95, (byte)25, (byte)255))
+            : y < 180 ? ((byte)240, (byte)240, (byte)235, (byte)255)
+            : ((byte)20, (byte)20, (byte)20, (byte)255));
+        var main = PictureColors.MainColors(img, 4);
+        Assert.Equal(3, main.Count);
+        Assert.True(main[0].Color.R > 190 && main[0].Color.B < 40);   // orange, the biggest
+        Assert.True(main[1].Color.G > 200);                           // white
+        Assert.True(main[2].Color.R < 40);                            // black
+    }
+
+    [Fact]
+    public void A_ball_is_painted_from_the_front_and_the_back_follows()
+    {
+        // A ball; the picture is red on the left half, blue on the right.
+        var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.5));
+        var img = Picture(100, 100, (x, y) =>
+            (x - 50) * (x - 50) + (y - 50) * (y - 50) > 49 * 49 ? ((byte)0, (byte)0, (byte)0, (byte)0)
+            : x < 50 ? ((byte)220, (byte)30, (byte)30, (byte)255) : ((byte)30, (byte)30, (byte)220, (byte)255));
+        var slot = PictureColors.Paint(made, img, [new Rgb(220, 30, 30), new Rgb(30, 30, 220)], flatBase: 0);
+        for (var t = 0; t < slot.Length; t++)
+        {
+            var (a, b, c) = made.Triangles[t];
+            var x = (made.Vertices[a].X + made.Vertices[b].X + made.Vertices[c].X) / 3;
+            if (Math.Abs(x) < 1.5) continue;   // the seam
+            Assert.Equal(x < 0 ? 1 : 2, slot[t]);   // front and back alike
+        }
+    }
+
+    [Fact]
+    public void Specks_too_small_to_print_are_smoothed_away()
+    {
+        var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.5));
+        var slot = new int[made.Triangles.Count];
+        Array.Fill(slot, 1);
+        slot[10] = 2;
+        PictureColors.Tidy(made, slot, 0.6);
+        Assert.All(slot, s => Assert.Equal(1, s));
+    }
+
+    [Fact]
+    public void Colours_go_in_the_slots_of_the_spools_that_look_like_them()
+    {
+        Rgb orange = new(225, 105, 30), white = new(240, 240, 235), black = new(25, 25, 25);
+        Rgb?[] loaded = [new Rgb(255, 255, 255), null, new Rgb(250, 120, 20), new Rgb(0, 90, 200)];
+        var to = PictureColors.MatchSlots([orange, white, black], loaded);
+        Assert.Equal([3, 1, 2], to);
+    }
+
+    [Fact]
+    public void The_painted_3mf_has_the_slicers_paint_codes()
+    {
+        var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,5],"size":[10,10,10]}]""")!, 0, false, 1));
+        var slot = Enumerable.Range(0, made.Triangles.Count).Select(t => t % 4 + 1).ToArray();
+        var file = Path.Combine(Path.GetTempPath(), $"painted-{Guid.NewGuid():N}.3mf");
+        try
+        {
+            PictureColors.Write3mf(made, slot, file, "box");
+            using var zip = ZipFile.OpenRead(file);
+            var xml = new StreamReader(zip.GetEntry("3D/3dmodel.model")!.Open()).ReadToEnd();
+            Assert.Contains("paint_color=\"8\"", xml);
+            Assert.Contains("paint_color=\"0C\"", xml);
+            Assert.Contains("paint_color=\"1C\"", xml);
+            Assert.Equal(made.Triangles.Count, System.Text.RegularExpressions.Regex.Matches(xml, "<triangle ").Count);
+        }
+        finally { File.Delete(file); }
+    }
+
+    /// <summary>Colours a model the generator made. Only with FORGECONTROL_COLOR_DIR = a folder holding fox.stl and fox-cutout.png.</summary>
+    [Fact]
+    public void Live_colour_a_generated_model()
+    {
+        var dir = Environment.GetEnvironmentVariable("FORGECONTROL_COLOR_DIR");
+        if (string.IsNullOrEmpty(dir)) return;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var mesh = Sculpt.ReadStl(Path.Combine(dir, "fox.stl"));
+        var cutout = PictureColors.Load(Path.Combine(dir, "fox-cutout.png"));
+        var main = PictureColors.MainColors(cutout, 4);
+        Console.WriteLine("colours: " + string.Join(", ", main.Select(m => $"{m.Color.Hex} {m.Share:P0}")));
+        var palette = main.Select(m => m.Color).ToList();
+        var slot = PictureColors.Paint(mesh, cutout, palette);
+        Console.WriteLine($"painted {mesh.Triangles.Count} triangles in {sw.Elapsed.TotalSeconds:0.0} s");
+        PictureColors.Write3mf(mesh, slot, Path.Combine(dir, "fox-painted.3mf"), "fox");
+        Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(mesh, slot, palette), 480), 960, 960, Path.Combine(dir, "fox-colours.png"));
+        Console.WriteLine($"all done in {sw.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>
+    /// The painted 3MF made into a project by the slicer, the paint kept. Needs FORGECONTROL_COLOR_DIR (after the test
+    /// above) and FORGECONTROL_SCULPT_MACHINE (a printer preset).
+    /// </summary>
+    [Fact]
+    public async Task Live_painted_project_keeps_the_paint()
+    {
+        var dir = Environment.GetEnvironmentVariable("FORGECONTROL_COLOR_DIR");
+        if (string.IsNullOrEmpty(dir) || Environment.GetEnvironmentVariable("FORGECONTROL_SCULPT_MACHINE") is not { Length: > 0 } machine) return;
+        var painted = Path.Combine(dir, "fox-painted.3mf");
+        if (!File.Exists(painted)) return;
+        const string pla = "Generic PLA @U1 0.4 nozzle";
+        var project = await ClaudeSlicer.PaintedProjectAsync(machine, "fox project", painted, [pla, pla, pla], ["#E06A20", "#F0F0EC", "#202020"], dir);
+        using var zip = ZipFile.OpenRead(project);
+        var model = zip.Entries.First(e => e.FullName.StartsWith("3D/Objects/", StringComparison.Ordinal) || e.FullName == "3D/3dmodel.model");
+        var xml = new StreamReader(zip.Entries.Where(e => e.FullName.EndsWith(".model", StringComparison.Ordinal)).OrderByDescending(e => e.Length).First().Open()).ReadToEnd();
+        Assert.Contains("paint_color=\"8\"", xml);
+        Assert.Contains("paint_color=\"0C\"", xml);
+        var config = new StreamReader(zip.GetEntry("Metadata/project_settings.config")!.Open()).ReadToEnd();
+        Assert.Contains("#E06A20", config, StringComparison.OrdinalIgnoreCase);
+        Console.WriteLine("project: " + project);
+
+        // And it slices with all three filaments.
+        var work = Path.Combine(dir, "slice");
+        if (Directory.Exists(work)) Directory.Delete(work, true);
+        Directory.CreateDirectory(work);
+        var process = SlicerProfiles.Flatten("process", "0.12 Fine @Snapmaker U1 (0.4 nozzle)");
+        process["compatible_printers"] = new JsonArray(JsonValue.Create(machine));
+        process["compatible_printers_condition"] = "";
+        File.WriteAllText(Path.Combine(work, "process.json"), process.ToJsonString());
+        File.WriteAllText(Path.Combine(work, "machine.json"), SlicerProfiles.Flatten("machine", machine).ToJsonString());
+        var fil = Enumerable.Range(1, 3).Select(i => Path.Combine(work, $"f{i}.json")).ToList();
+        foreach (var f in fil) File.WriteAllText(f, SlicerProfiles.Flatten("filament", pla).ToJsonString());
+        var psi = new System.Diagnostics.ProcessStartInfo(SlicerProfiles.Exe!)
+        {
+            WorkingDirectory = work, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        foreach (var a in new[] { "--datadir", Slicers.DataDir, "--load-settings", $"{Path.Combine(work, "machine.json")};{Path.Combine(work, "process.json")}",
+                                  "--load-filaments", string.Join(";", fil), "--slice", "0", "--outputdir", work, project })
+            psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        var output = await p.StandardOutput.ReadToEndAsync() + await p.StandardError.ReadToEndAsync();
+        await p.WaitForExitAsync();
+        var gcode = Directory.GetFiles(work, "*.gcode").FirstOrDefault();
+        Assert.True(gcode != null, "no gcode: " + output[^Math.Min(600, output.Length)..]);
+        var tools = File.ReadLines(gcode!).Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^T\d\b")).Select(l => l[..2]).Distinct().ToList();
+        Console.WriteLine("tools used: " + string.Join(" ", tools));
+        Console.WriteLine(string.Join("\n", File.ReadLines(gcode!).Where(l => l.Contains("estimated printing time") || l.Contains("filament used [g]")).Take(3)));
+        Assert.True(tools.Count >= 3, "tools: " + string.Join(" ", tools));
+    }
+}

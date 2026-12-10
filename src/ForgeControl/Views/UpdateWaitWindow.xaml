@@ -1,0 +1,19 @@
+<Window x:Class="ForgeControl.Views.UpdateWaitWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ForgeControl update" Width="470" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" Topmost="True" Icon="pack://application:,,,/Assets/app.ico">
+    <DockPanel Margin="28,24,28,24">
+        <Border DockPanel.Dock="Left" Width="52" Height="52" CornerRadius="12" Margin="0,0,16,0" VerticalAlignment="Top"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Image Source="{StaticResource ForgeLogoMark}" Width="36" Height="36"/>
+        </Border>
+        <StackPanel>
+            <TextBlock x:Name="Headline" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Text="Updating ForgeControl…"/>
+            <TextBlock x:Name="Detail" Margin="0,8,0,0" TextWrapping="Wrap" Style="{StaticResource Caption}"
+                       Text="Closing the old copy first. Give it a second."/>
+        </StackPanel>
+    </DockPanel>
+</Window>

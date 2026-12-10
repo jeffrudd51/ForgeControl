@@ -1,0 +1,38 @@
+﻿<Window x:Class="ForgeControl.Views.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:ForgeControl.Views"
+        Title="Set up ForgeControl" Width="680" SizeToContent="Height" MinWidth="520" ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/Assets/app.ico">
+    <StackPanel Margin="26,20,26,22">
+        <TextBlock x:Name="Heading" Text="Welcome to ForgeControl" FontSize="22" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Intro" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                   Text="A few quick things: which printers to watch, where to keep your Library of saved prints, and (if you like) Claude."/>
+
+        <TextBlock x:Name="PrintersTitle" Text="1.  Your printers" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,10"/>
+        <v:PrintersEditor x:Name="Editor"/>
+
+        <StackPanel x:Name="FolderSection">
+            <TextBlock Text="2.  Projects folder (your Library)" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,6"/>
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,10"
+                       Text="Each print you save gets a numbered folder here."/>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Browse…" Padding="14,5" Margin="8,0,0,0" Click="Browse_Click"/>
+                <TextBox x:Name="FolderBox" TextChanged="Folder_Changed" AutomationProperties.Name="Projects folder"/>
+            </DockPanel>
+            <TextBlock x:Name="FolderHint" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+            <TextBlock Text="3.  Claude (optional)" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,6"/>
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,10"
+                       Text="Claude can sit next to your printers to check on them, read logs and photos, and help with prints. It needs Claude Code signed in to your Claude account on this PC. You can skip this and set it up later in ⚙ Settings."/>
+            <v:ClaudeSetupBox/>
+        </StackPanel>
+
+        <TextBlock x:Name="ErrorText" Foreground="#FFE5484D" TextWrapping="Wrap" Margin="0,16,0,0"/>
+        <DockPanel Margin="0,16,0,0" LastChildFill="False">
+            <Button x:Name="DoneButton" DockPanel.Dock="Right" Content="Start" Padding="26,6" Margin="8,0,0,0"
+                    Style="{DynamicResource AccentButtonStyle}" Click="Done_Click" IsDefault="True"/>
+            <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel" Padding="16,6" Click="Cancel_Click" IsCancel="True"/>
+        </DockPanel>
+    </StackPanel>
+</Window>

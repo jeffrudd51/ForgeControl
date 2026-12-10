@@ -1,0 +1,631 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Text.Json;
+using ForgeControl.ViewModels;
+
+namespace ForgeControl.Services;
+
+public sealed class RunPlate
+{
+    public int Plate { get; set; }
+    /// <summary>queued, printing, done.</summary>
+    public string Status { get; set; } = "queued";
+    public string? Printer { get; set; }
+    /// <summary>Queued for this printer only; null = any free printer of the run (the "Start N plates" pool).</summary>
+    public string? For { get; set; }
+    /// <summary>Sliced toolhead → head for this plate ("Print with" in its window); null = the run's choice for the printer.</summary>
+    public Dictionary<int, int>? Moves { get; set; }
+    public string RemoteFile { get; set; } = "";
+    public DateTime? Started { get; set; }
+    /// <summary>Place in the queue, across every project: lower goes first. 0 = not set yet (queues from before 0.9.32).</summary>
+    public double Order { get; set; }
+    /// <summary>Printed straight from its window (Print), never queued: if it fails or is cancelled it isn't queued either.</summary>
+    public bool Single { get; set; }
+}
+
+/// <summary>
+/// run.json in a project folder: plates being printed from the Gallery. The PC that keeps the Gallery runs it (Owner
+/// records which one; a copied folder is taken over when its project is opened); clients see it through the server.
+/// </summary>
+public sealed class RunInfo
+{
+    public string Owner { get; set; } = Environment.MachineName;
+    public DateTime Started { get; set; } = DateTime.Now;
+    /// <summary>Printers that take plates from this project's pool (plates queued for "any free printer").</summary>
+    public List<string> Printers { get; set; } = new();
+    public List<RunPlate> Plates { get; set; } = new();
+    /// <summary>Per printer: sliced toolhead → the head it prints on ("Print with" in the project window), for the pool's plates.</summary>
+    public Dictionary<string, Dictionary<int, int>> Moves { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore] public string Folder { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore] public bool Mine => Owner == Environment.MachineName;
+    [System.Text.Json.Serialization.JsonIgnore] public int Queued => Plates.Count(p => p.Status == "queued");
+    /// <summary>Plates waiting that this printer may take.</summary>
+    public int QueuedFor(string printer) => Plates.Count(p => p.Status == "queued" && MayTake(p, printer));
+    /// <summary>A plate queued for this printer, or for any free printer of the pool when this printer is in it.</summary>
+    public bool MayTake(RunPlate p, string printer) => p.For == printer || (p.For == null && Printers.Contains(printer));
+}
+
+/// <summary>One waiting or printing plate, as the Queue tab shows it (here and on clients).</summary>
+public sealed record QueueItem(string Folder, string Project, int Number, int Plate, string PlateLabel, bool MultiPlate,
+                               string Status, string? For, string? Printer, List<string> PoolPrinters, string Moves,
+                               double Seconds, double WeightG, List<string> Colors, string Thumb, double Order, DateTime? Started);
+
+/// <summary>
+/// Prints Gallery plates and keeps track of them. Each printer has a queue (plates added for it, in the order you
+/// set), and a project's plates can also wait for "any free printer" of its pool. When a plate finishes it's recorded
+/// in the project; the printer then waits for you to say the bed is clear before taking the next plate. Nothing
+/// starts by itself.
+/// </summary>
+public sealed class PlateRuns
+{
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    readonly ObservableCollection<PrinterViewModel> _printers;
+    readonly List<RunInfo> _runs = new();
+
+    /// <summary>A run changed (plate queued, started, finished, moved): the Queue tab and Gallery windows refresh.</summary>
+    public event Action<string>? Changed;
+
+    public PlateRuns(ObservableCollection<PrinterViewModel> printers)
+    {
+        _printers = printers;
+        foreach (var folder in App.Settings.ActiveRuns.ToList())
+        {
+            var r = Load(folder);
+            if (r is { Mine: true }) _runs.Add(r);
+            else App.Settings.ActiveRuns.Remove(folder);
+        }
+        foreach (var r in _runs) FillOrder(r);
+        App.Settings.Save();
+        printers.CollectionChanged += (_, _) => Attach();
+        Attach();
+    }
+
+    readonly Dictionary<PrinterViewModel, string> _lastState = new();
+
+    void Attach()
+    {
+        foreach (var p in _printers)
+        {
+            if (p.JobEnded == null) p.Changed += () => WatchState(p);
+            p.JobEnded = OnJobEnded;
+        }
+        RefreshBanners();
+    }
+
+    /// <summary>Show or hide a printer's "start next" banner when it starts or stops printing.</summary>
+    void WatchState(PrinterViewModel p)
+    {
+        var s = p.PrintState + "|" + p.IsOnline;
+        if (_lastState.TryGetValue(p, out var was) && was == s) return;
+        _lastState[p] = s;
+        if (_runs.Any(r => r.Plates.Any(x => x.Status != "done" && (r.MayTake(x, p.Name) || x.Printer == p.Name))))
+        {
+            RefreshBanners();
+            Changed?.Invoke("");
+        }
+    }
+
+    public static RunInfo? Load(string folder)
+    {
+        var path = Path.Combine(folder, "run.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var r = JsonSerializer.Deserialize<RunInfo>(File.ReadAllText(path), Json);
+            if (r != null) r.Folder = folder;
+            return r;
+        }
+        catch (Exception e) { Log.Warn($"Couldn't read the queue in {Path.GetFileName(folder)}", e); return null; }
+    }
+
+    /// <summary>A printer was renamed: plates queued for it, printing on it, and its place in pools follow it.</summary>
+    public void RenamePrinter(string from, string to)
+    {
+        foreach (var r in _runs.ToList())
+        {
+            var changed = false;
+            for (var i = 0; i < r.Printers.Count; i++)
+                if (r.Printers[i] == from) { r.Printers[i] = to; changed = true; }
+            if (r.Moves.Remove(from, out var m)) { r.Moves[to] = m; changed = true; }
+            foreach (var p in r.Plates)
+            {
+                if (p.Printer == from) { p.Printer = to; changed = true; }
+                if (p.For == from) { p.For = to; changed = true; }
+            }
+            if (changed) Save(r);
+        }
+    }
+
+    void Save(RunInfo r)
+    {
+        var done = r.Plates.All(p => p.Status == "done");
+        try
+        {
+            var path = Path.Combine(r.Folder, "run.json");
+            if (done) File.Delete(path);
+            else
+            {
+                // Written whole, then swapped in: a crash mid-write can't leave a half-written queue.
+                File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(r, Json));
+                File.Move(path + ".tmp", path, overwrite: true);
+            }
+        }
+        catch (Exception e) { Log.Warn($"Couldn't save the queue for {Path.GetFileName(r.Folder)}", e); }
+        if (done)
+        {
+            _runs.Remove(r);
+            App.Settings.ActiveRuns.Remove(r.Folder);
+        }
+        else if (!App.Settings.ActiveRuns.Contains(r.Folder)) App.Settings.ActiveRuns.Add(r.Folder);
+        App.Settings.Save();
+        RefreshBanners();
+        Changed?.Invoke(r.Folder);
+    }
+
+    /// <summary>After this PC became the server: take over the queues listed in ActiveRuns.</summary>
+    public void AdoptActive()
+    {
+        foreach (var folder in App.Settings.ActiveRuns.ToList())
+            if (Load(folder) is { Mine: true } r && RunFor(folder) == null) { FillOrder(r); _runs.Add(r); }
+        RefreshBanners();
+    }
+
+    /// <summary>This PC stopped being the server: the new one runs the queues.</summary>
+    public void ForgetAll()
+    {
+        _runs.Clear();
+        App.Settings.ActiveRuns.Clear();
+        App.Settings.Save();
+        foreach (var p in _printers) p.SetNextUp(null, null, null);
+    }
+
+    /// <summary>This PC's run for a project, if any.</summary>
+    public RunInfo? RunFor(string folder) => _runs.FirstOrDefault(r => r.Folder == folder);
+
+    /// <summary>Plates waiting or printing from the Library (they're tracked by their project's folder path).</summary>
+    public bool HasActive => _runs.Any(r => r.Plates.Any(p => p.Status != "done"));
+
+    RunInfo RunOrNew(ProjectInfo project)
+    {
+        var run = RunFor(project.Folder);
+        if (run == null)
+        {
+            run = new RunInfo { Folder = project.Folder };
+            _runs.Add(run);
+        }
+        return run;
+    }
+
+    // ---- order -------------------------------------------------------------------------------
+
+    IEnumerable<RunPlate> AllQueued => _runs.SelectMany(r => r.Plates.Where(p => p.Status == "queued"));
+
+    /// <summary>A place after everything already waiting.</summary>
+    double NextOrder() => AllQueued.Select(p => p.Order).DefaultIfEmpty(0).Max() + 1;
+
+    /// <summary>A place before everything already waiting (a cancelled plate goes back to the front).</summary>
+    double FrontOrder() => AllQueued.Where(p => p.Order > 0).Select(p => p.Order).DefaultIfEmpty(1).Min() - 1;
+
+    /// <summary>Queues from before 0.9.32 have no order: plates for a printer keep the order they were added in,
+    /// the pool's go longest first.</summary>
+    void FillOrder(RunInfo r)
+    {
+        var missing = r.Plates.Where(p => p.Status == "queued" && p.Order == 0).ToList();
+        if (missing.Count == 0) return;
+        var project = ProjectStore.Load(r.Folder);
+        double Secs(RunPlate p) => project != null && p.Plate < project.Plates.Count ? project.Plates[p.Plate].EstimatedSeconds : 0;
+        var next = NextOrder();
+        foreach (var p in missing.Where(p => p.For != null)) p.Order = next++;
+        foreach (var p in missing.Where(p => p.For == null).OrderByDescending(Secs)) p.Order = next++;
+    }
+
+    /// <summary>What this printer takes next: its own queue first, then the pools it's in, each in queue order.</summary>
+    (RunInfo Run, RunPlate Plate)? NextFor(string printer)
+    {
+        var waiting = _runs.SelectMany(r => r.Plates.Where(p => p.Status == "queued" && r.MayTake(p, printer)).Select(p => (Run: r, Plate: p))).ToList();
+        return waiting.Where(x => x.Plate.For == printer).OrderBy(x => x.Plate.Order).Cast<(RunInfo, RunPlate)?>().FirstOrDefault()
+            ?? waiting.Where(x => x.Plate.For == null).OrderBy(x => x.Plate.Order).Cast<(RunInfo, RunPlate)?>().FirstOrDefault();
+    }
+
+    /// <summary>How many plates this printer may take.</summary>
+    public int WaitingFor(string printer) => _runs.Sum(r => r.QueuedFor(printer));
+
+    /// <summary>Plates waiting, every project and printer (the Queue tab's count).</summary>
+    public int TotalWaiting => AllQueued.Count();
+
+    // ---- starting ------------------------------------------------------------------------
+
+    /// <summary>A plate re-sliced from a newer the slicer save: its toolheads must hold the materials it was sliced with.</summary>
+    static void CheckSavedSlice(string gcode, PrinterViewModel printer, IProgress<string>? status)
+    {
+        if (Reslicer.CheckLoaded(gcode, printer) is { } problem)
+        {
+            Log.Warn($"{printer.Name}: not started: {problem}");
+            throw new InvalidOperationException(problem);
+        }
+        status?.Report("Printing on the toolheads your saved project uses…");
+    }
+
+    /// <summary>
+    /// The gcode to send: the plate made again first if its slicer project was saved since; fitted to this printer's
+    /// profile (as sliced, re-sliced or Z-shifted); re-sliced with your presets for picked spools of another filament;
+    /// and with the toolheads renumbered for the Print with picks.
+    /// </summary>
+    static async Task<(string Gcode, ProjectInfo Project)> GcodeForAsync(ProjectInfo project, int plate, PrinterViewModel printer, ReslicePlan? plan,
+                                                                          IReadOnlyDictionary<int, int>? moves, IProgress<string>? status)
+    {
+        var updated = false;
+        if (await Reslicer.UpdateFromSavedAsync(project, plate, printer, status) is { } fresh)
+        {
+            (project, plan, updated) = (fresh, null, true);
+            moves = StillFits(project, plate, printer, moves);
+        }
+        plan ??= Reslicer.Plan(project, plate, printer);
+        Reslicer.AddPicks(plan, project, plate, printer, moves);
+        if (plan.PicksProblem != null) { Log.Warn($"{printer.Name}: {plan.PicksProblem}"); status?.Report(plan.PicksProblem); }
+        var gcode = await Reslicer.PrepareAsync(project, plate, plan, printer.Name, status);
+        // Filaments moved to other toolheads (where the spool you want is): a copy with the heads renumbered.
+        if (moves is { Count: > 0 } && GcodeRemap.Permutation(moves) is { } perm)
+        {
+            status?.Report("Moving filaments to the toolheads you picked…");
+            gcode = await Task.Run(() => GcodeRemap.ApplyCopy(gcode, perm, moves.Keys));
+        }
+        // A plate just made again (its toolheads may have changed): each head it prints from must hold the right material.
+        if (updated || plan.FromNewerSave) CheckSavedSlice(gcode, printer, status);
+        return (gcode, project);
+    }
+
+    /// <summary>Print with picks made for the plate as it was: only those that still fit the plate made again.</summary>
+    static Dictionary<int, int>? StillFits(ProjectInfo project, int plate, PrinterViewModel printer, IReadOnlyDictionary<int, int>? moves)
+    {
+        if (moves is not { Count: > 0 }) return null;
+        var needed = project.Plates[plate].Filaments.ToDictionary(f => f.Tool);
+        var kept = moves.Where(kv => needed.TryGetValue(kv.Key, out var f) && kv.Value < printer.Tools.Count
+                                     && FilamentCheck.Compare(printer, new FilamentInfo { Tool = kv.Value, Type = f.Type }).Ok)
+                        .ToDictionary(kv => kv.Key, kv => kv.Value);
+        return kept.Count == 0 || kept.Values.Distinct().Count() != kept.Count ? null : kept;
+    }
+
+    /// <summary>Print one plate on one printer (from the print window). Recorded in the project when it finishes.</summary>
+    public async Task<string> PrintOneAsync(ProjectInfo project, int plate, PrinterViewModel printer,
+                                            IProgress<string>? status = null, IProgress<double>? upload = null, ReslicePlan? plan = null,
+                                            string origin = JobOrigins.Server, IReadOnlyDictionary<int, int>? moves = null)
+    {
+        (var gcode, project) = await GcodeForAsync(project, plate, printer, plan, moves, status);
+        var remote = await PrintService.StartAsync(printer, gcode, status, upload);
+        JobOrigins.Set(printer.Name, origin, remote);
+        var run = RunOrNew(project);
+        // A plate that was waiting in the queue is taken from it; otherwise it's a one-off print.
+        var rp = run.Plates.FirstOrDefault(x => x.Plate == plate && x.Status == "queued");
+        if (rp == null) run.Plates.Add(rp = new RunPlate { Plate = plate, Single = true });
+        (rp.Status, rp.Printer, rp.RemoteFile, rp.Started) = ("printing", printer.Name, remote, DateTime.Now);
+        Save(run);
+        return remote;
+    }
+
+    /// <summary>
+    /// "Start N plates on M printers" in a project window: the plates wait for any of those printers, longest first,
+    /// and each chosen printer that's free takes one now. Returns what happened, for the window to show.
+    /// </summary>
+    public async Task<List<string>> StartPoolAsync(ProjectInfo project, IEnumerable<int> plates, IEnumerable<PrinterViewModel> printers,
+                                                   IProgress<string>? status = null,
+                                                   string origin = JobOrigins.Server, List<PrintReply>? started = null,
+                                                   IReadOnlyDictionary<string, Dictionary<int, int>>? moves = null)
+    {
+        var run = RunOrNew(project);
+        foreach (var pr in printers.Where(pr => !run.Printers.Contains(pr.Name))) run.Printers.Add(pr.Name);
+        foreach (var pr in printers)
+            if (moves != null && moves.TryGetValue(pr.Name, out var mv) && mv.Count > 0) run.Moves[pr.Name] = new(mv);
+            else run.Moves.Remove(pr.Name);
+        var order = NextOrder();
+        foreach (var i in plates.Where(i => i < project.Plates.Count && !run.Plates.Any(x => x.Plate == i && x.Status != "done"))
+                                .OrderByDescending(i => project.Plates[i].EstimatedSeconds))
+            run.Plates.Add(new RunPlate { Plate = i, Order = order++ });
+        Save(run);
+
+        var log = new List<string>();
+        foreach (var pr in printers)
+        {
+            if (!pr.CanStartPrint) { log.Add($"{pr.Name} is busy: it takes a plate when you start the next one there."); continue; }
+            try
+            {
+                var next = run.Plates.Where(p => p.Status == "queued" && run.MayTake(p, pr.Name))
+                                     .OrderBy(p => p.For == pr.Name ? 0 : 1).ThenBy(p => p.Order).FirstOrDefault();
+                if (next == null) continue;
+                var n = await StartPlateAsync(run, next, pr, origin, project, status);
+                log.Add($"{pr.Name}: started {n.Label}.");
+                started?.Add(new PrintReply(n.Remote, pr.Name));
+            }
+            catch (Exception e) { log.Add($"{pr.Name}: couldn't start ({e.Message})."); }
+        }
+        return log;
+    }
+
+    /// <summary>Starts one waiting plate on a printer.</summary>
+    async Task<(string Label, string Remote)> StartPlateAsync(RunInfo run, RunPlate next, PrinterViewModel printer, string origin,
+                                                              ProjectInfo? project = null, IProgress<string>? status = null)
+    {
+        project ??= ProjectStore.Load(run.Folder) ?? throw new IOException("The project folder can't be read.");
+        if (next.Plate >= project.Plates.Count) throw new InvalidOperationException("That plate is no longer in the project.");
+        var (gcode, _) = await GcodeForAsync(project, next.Plate, printer, null, MovesFor(run, next, printer.Name, project), status);
+        var remote = await PrintService.StartAsync(printer, gcode, status);
+        JobOrigins.Set(printer.Name, origin, remote);
+        (next.Status, next.Printer, next.RemoteFile, next.Started) = ("printing", printer.Name, remote, DateTime.Now);
+        Save(run);
+        return (project.Plates.Count > 1 ? "p" + PlateLabel(project, next.Plate)[1..] : project.Name, remote);
+    }
+
+    /// <summary>
+    /// The toolhead picks for a plate on a printer: its own (from its window), or the pool's for that printer, kept to
+    /// the toolheads this plate prints with (a pick made for other plates of the project doesn't carry over).
+    /// </summary>
+    static Dictionary<int, int>? MovesFor(RunInfo run, RunPlate plate, string printer, ProjectInfo project)
+    {
+        if (plate.Moves is { Count: > 0 } own) return own;
+        if (plate.For != null && plate.For != printer) return null;
+        if (!run.Moves.TryGetValue(printer, out var pool)) return null;
+        var tools = project.Plates[plate.Plate].Filaments.Select(f => f.Tool).ToHashSet();
+        var mine = pool.Where(kv => tools.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        // Two of this plate's tools sent to one head can't be printed: leave it as sliced.
+        return mine.Count == 0 || mine.Values.Distinct().Count() != mine.Count ? null : mine;
+    }
+
+    /// <summary>"Plate 13", or "Plate 13: Left boot" when the plate has a name of its own.</summary>
+    static string PlateLabel(ProjectInfo p, int i) => p.PlateLabel(i);
+
+    /// <summary>
+    /// "Add to queue" in a plate's window: the plate waits at the end of this printer's queue, printed with these
+    /// toolheads. Nothing starts: the printer's card asks you to clear the bed and start it. Returns how many plates
+    /// wait for that printer.
+    /// </summary>
+    public int Enqueue(ProjectInfo project, int plate, string printer, IReadOnlyDictionary<int, int>? moves)
+    {
+        var run = RunOrNew(project);
+        var rp = run.Plates.FirstOrDefault(x => x.Plate == plate && x.Status == "queued");
+        if (rp == null) run.Plates.Add(rp = new RunPlate { Plate = plate });
+        if (rp.For != printer || rp.Order == 0) rp.Order = NextOrder();
+        rp.For = printer;
+        rp.Moves = moves is { Count: > 0 } ? new(moves) : null;
+        Save(run);
+        return WaitingFor(printer);
+    }
+
+    /// <summary>"Bed is clear, start next" on a printer, from this PC or a client. Returns the file started, or null if nothing waits.</summary>
+    public async Task<string?> StartNextOnAsync(PrinterViewModel printer, string origin)
+    {
+        if (NextFor(printer.Name) is not { } next) { printer.SetNextUp(null, null, null); return null; }
+        try
+        {
+            if (!printer.CanStartPrint) throw new MoonrakerException($"{printer.Name} isn't ready (it's {printer.StatusText.ToLowerInvariant()})");
+            printer.SetNextUp("Starting the next plate…", null, null);
+            return (await StartPlateAsync(next.Run, next.Plate, printer, origin)).Remote;
+        }
+        catch
+        {
+            RefreshBanners();
+            throw;
+        }
+    }
+
+    /// <summary>The banner's "Bed is clear, start next" on this PC.</summary>
+    public async void StartNextOn(PrinterViewModel printer)
+    {
+        try { await StartNextOnAsync(printer, JobOrigins.Server); }
+        catch (Exception e) { printer.RaiseAlert(AlertKind.Problem, $"{printer.Name}: couldn't start the next plate", e.Message); }
+    }
+
+    /// <summary>This printer stops taking plates from the pools it's in (its own queue stays). Kept for older clients.</summary>
+    public void LeavePool(PrinterViewModel printer)
+    {
+        foreach (var r in _runs.Where(r => r.Printers.Contains(printer.Name)).ToList())
+        {
+            r.Printers.Remove(printer.Name);
+            Save(r);
+        }
+    }
+
+    /// <summary>Remove plates that haven't started from a project's run.</summary>
+    public void CancelQueued(string folder)
+    {
+        var r = RunFor(folder);
+        if (r == null) return;
+        r.Plates.RemoveAll(x => x.Status == "queued");
+        if (r.Plates.Count == 0 || r.Plates.All(x => x.Status == "done")) r.Plates.ForEach(x => x.Status = "done");
+        Save(r);
+    }
+
+    /// <summary>
+    /// Make a queue recorded by another PC this PC's own: only the PC that keeps the Gallery runs queues, so one found
+    /// in its Gallery (a folder copied over from another PC) belongs to it.
+    /// </summary>
+    public RunInfo? TakeOver(string folder)
+    {
+        var r = Load(folder);
+        if (r == null) return null;
+        r.Owner = Environment.MachineName;
+        _runs.RemoveAll(x => x.Folder == folder);
+        FillOrder(r);
+        _runs.Add(r);
+        Save(r);
+        return r;
+    }
+
+    // ---- the Queue tab -------------------------------------------------------------------------
+
+    /// <summary>Every plate waiting or printing, in queue order.</summary>
+    public List<QueueItem> Snapshot()
+    {
+        var items = new List<QueueItem>();
+        foreach (var r in _runs)
+        {
+            var project = ProjectStore.Load(r.Folder);
+            if (project == null) continue;
+            foreach (var p in r.Plates.Where(p => p.Status != "done" && p.Plate < project.Plates.Count))
+            {
+                var pl = project.Plates[p.Plate];
+                var moves = p.Moves is { Count: > 0 } own ? own
+                          : p.Status == "printing" || p.For == null ? null
+                          : MovesFor(r, p, p.For, project);
+                items.Add(new QueueItem(Path.GetFileName(r.Folder), project.Title, project.Number, p.Plate,
+                    project.Plates.Count > 1 ? project.PlateLabel(p.Plate) : project.Title, project.Plates.Count > 1,
+                    p.Status, p.For, p.Printer, r.Printers.ToList(),
+                    moves == null ? "" : string.Join(", ", moves.Select(kv => $"T{kv.Key}→T{kv.Value}")),
+                    pl.EstimatedSeconds, pl.WeightG, pl.Filaments.Select(f => f.Color).ToList(),
+                    Path.GetRelativePath(project.Folder, project.PlateThumbnail(p.Plate)), p.Order, p.Started));
+            }
+        }
+        return items.OrderBy(i => i.Status == "printing" ? 0 : 1).ThenBy(i => i.Order).ToList();
+    }
+
+    (RunInfo Run, RunPlate Plate) Find(string folder, int plate)
+    {
+        var run = _runs.FirstOrDefault(r => Path.GetFileName(r.Folder) == folder)
+                  ?? throw new InvalidOperationException("That project has nothing in the queue any more.");
+        var rp = run.Plates.FirstOrDefault(p => p.Plate == plate && p.Status == "queued")
+                 ?? throw new InvalidOperationException("That plate isn't waiting any more (it may have started).");
+        return (run, rp);
+    }
+
+    /// <summary>Moves a plate one place up (-1) or down (+1) among the plates waiting for the same printer (or the same pool).</summary>
+    public void MoveInQueue(string folder, int plate, int delta)
+    {
+        var (run, rp) = Find(folder, plate);
+        // A printer's queue spans projects; a project's pool ("any free printer") is its own list.
+        var group = _runs.Where(r => rp.For != null || r == run)
+                         .SelectMany(r => r.Plates.Where(p => p.Status == "queued" && p.For == rp.For).Select(p => (Run: r, Plate: p)))
+                         .OrderBy(x => x.Plate.Order).ToList();
+        var i = group.FindIndex(x => x.Plate == rp);
+        var j = i + Math.Sign(delta);
+        if (i < 0 || j < 0 || j >= group.Count) return;
+        var other = group[j];
+        (rp.Order, other.Plate.Order) = (other.Plate.Order, rp.Order);
+        if (rp.Order == other.Plate.Order) rp.Order += Math.Sign(delta) * 0.5;
+        Save(run);
+        if (other.Run != run) Save(other.Run);
+    }
+
+    /// <summary>Gives a plate to another printer (null = any free printer of its project's pool): it goes to the end of
+    /// that queue. Toolhead picks were made for the old printer's spools, so they're dropped.</summary>
+    public void Reassign(string folder, int plate, string? printer)
+    {
+        var (run, rp) = Find(folder, plate);
+        if (rp.For == printer) return;
+        if (printer == null && run.Printers.Count == 0)
+            throw new InvalidOperationException("No printers take plates from this project's pool. Pick a printer instead.");
+        rp.For = printer;
+        rp.Moves = null;
+        rp.Order = NextOrder();
+        Save(run);
+    }
+
+    /// <summary>Takes a waiting plate off the queue.</summary>
+    public void RemoveFromQueue(string folder, int plate)
+    {
+        var (run, rp) = Find(folder, plate);
+        run.Plates.Remove(rp);
+        if (run.Plates.All(x => x.Status == "done")) run.Plates.ForEach(x => x.Status = "done");
+        Save(run);
+    }
+
+    /// <summary>Starts this waiting plate on the printer now (the Queue tab's Start now, after the bed check).</summary>
+    public async Task<string> StartNowAsync(string folder, int plate, PrinterViewModel printer, string origin)
+    {
+        var (run, rp) = Find(folder, plate);
+        if (!printer.CanStartPrint) throw new MoonrakerException($"{printer.Name} isn't ready (it's {printer.StatusText.ToLowerInvariant()})");
+        if (rp.For != null && rp.For != printer.Name) { rp.For = printer.Name; rp.Moves = null; }
+        printer.SetNextUp("Starting…", null, null);
+        try { return (await StartPlateAsync(run, rp, printer, origin)).Remote; }
+        catch { RefreshBanners(); throw; }
+    }
+
+    // ---- a print ended ----------------------------------------------------------------------
+
+    bool OnJobEnded(PrinterViewModel printer, string file, string state, double seconds, double filamentMm)
+    {
+        foreach (var run in _runs)
+        {
+            var rp = run.Plates.FirstOrDefault(x => x.Status == "printing" && x.Printer == printer.Name
+                                                    && string.Equals(x.RemoteFile, file, StringComparison.OrdinalIgnoreCase));
+            if (rp == null) continue;
+
+            var project = ProjectStore.Load(run.Folder);
+            var plateName = project == null ? $"Plate {rp.Plate + 1}"
+                          : project.Plates.Count > 1 ? PlateLabel(project, rp.Plate) : project.Name;
+            var projectName = project?.Name ?? Path.GetFileName(run.Folder);
+
+            if (state == "complete")
+            {
+                rp.Status = "done";
+                ProjectStore.RecordPrint(run.Folder, rp.Plate, printer.Name, seconds, filamentMm, Path.GetFileName(file), rp.Moves);
+                Save(run);
+                var left = WaitingFor(printer.Name);
+                var runLeft = run.Queued + run.Plates.Count(x => x.Status == "printing");
+                if (left > 0)
+                    printer.RaiseAlert(AlertKind.PlateDone, $"{plateName} done on {printer.Name}",
+                        $"{projectName}: saved in its history. {left} plate{(left == 1 ? "" : "s")} waiting for {printer.Name}: clear the bed, then start the next one.");
+                else if (runLeft == 0 && project?.Plates.Count > 1 && !rp.Single)
+                    printer.RaiseAlert(AlertKind.Finished, $"{projectName} is done!", $"Every queued plate printed. The last one finished on {printer.Name}.");
+                else
+                    printer.RaiseAlert(AlertKind.Finished, $"{plateName} finished", $"Done on {printer.Name}. Saved in {projectName}'s history.");
+            }
+            else if (rp.Single)
+            {
+                // Printed straight from its window: nothing to go back to.
+                rp.Status = "done";
+                Save(run);
+                if (state == "cancelled")
+                    printer.RaiseAlert(AlertKind.Cancelled, $"{plateName} was cancelled", $"On {printer.Name}.");
+                else
+                    printer.RaiseAlert(AlertKind.Failed, $"{plateName} failed", $"On {printer.Name}.");
+            }
+            else
+            {
+                // From the queue: back at the front of that printer's queue (remove it in the Queue tab if it shouldn't be).
+                (rp.Status, rp.Printer, rp.RemoteFile, rp.Started) = ("queued", null, "", null);
+                rp.For ??= run.Printers.Contains(printer.Name) ? null : printer.Name;
+                rp.Order = FrontOrder();
+                Save(run);
+                var where = rp.For == null ? $"{projectName}'s pool" : $"{printer.Name}'s queue";
+                if (state == "cancelled")
+                    printer.RaiseAlert(AlertKind.Cancelled, $"{plateName} was cancelled", $"On {printer.Name}. It's back at the front of {where}.");
+                else
+                    printer.RaiseAlert(AlertKind.Failed, $"{plateName} failed", $"On {printer.Name}. It's back at the front of {where}.");
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Printer cards: "Next: Plate 6 · Nutcracker (3h 47m) · 2 more waiting" for idle printers with plates waiting.</summary>
+    public void RefreshBanners()
+    {
+        if (App.Settings.IsClient) return;   // a client shows the server's banners (App.SyncStatusAsync)
+        foreach (var p in _printers)
+        {
+            var next = NextFor(p.Name);
+            if (next == null || p.PrintState is "printing" or "paused") { p.SetNextUp(null, null, null); continue; }
+            var project = ProjectStore.Load(next.Value.Run.Folder);
+            var plate = next.Value.Plate.Plate;
+            var what = project == null ? $"plate {plate + 1}"
+                     : project.Plates.Count > 1 && plate < project.Plates.Count ? $"{project.PlateLabel(plate)} · {project.Title}"
+                     : project.Title;
+            var secs = project != null && plate < project.Plates.Count ? project.Plates[plate].EstimatedSeconds : 0;
+            var more = WaitingFor(p.Name) - 1;
+            p.SetNextUp($"Next: {what}" + (secs > 0 ? $" ({Dur(secs)})" : "") + (more > 0 ? $" · {more} more waiting" : "")
+                        + ". Clear the bed, then start it.",
+                () => StartNextOn(p), OpenQueue);
+        }
+    }
+
+    static void OpenQueue()
+    {
+        if (System.Windows.Application.Current.MainWindow is MainWindow main) main.ShowQueue();
+    }
+
+    static string Dur(double s)
+    {
+        var t = TimeSpan.FromSeconds(s);
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes:00}m" : $"{t.Minutes}m";
+    }
+}

@@ -1,0 +1,125 @@
+﻿<UserControl x:Class="ForgeControl.Views.StatsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="Margin" Value="8"/>
+        </Style>
+        <Style x:Key="TileValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="30"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,4,0,2"/>
+        </Style>
+        <Style x:Key="ColHead" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="14,0,14,14">
+            <!-- Range and refresh -->
+            <!-- Same toolbar layout as the Gallery: what you're looking at on the left, actions on the right -->
+            <DockPanel Margin="8,4,8,4">
+                <Button DockPanel.Dock="Right" Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
+                        AutomationProperties.Name="Refresh stats">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;"/>
+                </Button>
+                <ComboBox x:Name="RangeBox" DockPanel.Dock="Left" Width="170" Margin="0,0,12,0" SelectionChanged="Range_Changed"
+                          AutomationProperties.Name="Time range" ToolTip="Time range">
+                    <ComboBoxItem Tag="30" Content="Last 30 days"/>
+                    <ComboBoxItem Tag="90" Content="Last 90 days" IsSelected="True"/>
+                    <ComboBoxItem Tag="365" Content="Last 12 months"/>
+                    <ComboBoxItem Tag="0" Content="All time"/>
+                </ComboBox>
+                <TextBlock x:Name="StatusText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="None"/>
+            </DockPanel>
+
+            <!-- Headline numbers -->
+            <UniformGrid x:Name="Tiles" Columns="4" Margin="0,4,0,0">
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Prints" Style="{StaticResource Caption}"/>
+                        <TextBlock x:Name="PrintsValue" Text="—" Style="{StaticResource TileValue}"/>
+                        <TextBlock x:Name="PrintsSub" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Hours printing" Style="{StaticResource Caption}"/>
+                        <TextBlock x:Name="HoursValue" Text="—" Style="{StaticResource TileValue}"/>
+                        <TextBlock x:Name="HoursSub" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Filament used" Style="{StaticResource Caption}"/>
+                        <TextBlock x:Name="FilamentValue" Text="—" Style="{StaticResource TileValue}"/>
+                        <TextBlock x:Name="FilamentSub" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Finished" Style="{StaticResource Caption}"/>
+                        <TextBlock x:Name="FinishedValue" Text="—" Style="{StaticResource TileValue}"/>
+                        <TextBlock x:Name="FinishedSub" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- Hours per week / month, stacked by printer -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ToggleButton x:Name="TableToggle" DockPanel.Dock="Right" Content="Show numbers" Padding="10,3"
+                                      Checked="TableToggle_Changed" Unchecked="TableToggle_Changed"/>
+                        <WrapPanel x:Name="Legend" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <TextBlock x:Name="ChartTitle" Text="Hours printing" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Canvas x:Name="Chart" Height="240" ClipToBounds="False" SizeChanged="Chart_SizeChanged" Background="Transparent"/>
+                    <ItemsControl x:Name="ChartTable" Visibility="Collapsed" Margin="0,10,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ACE humidity over time, with the drying periods shaded -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ComboBox x:Name="HumidityRange" DockPanel.Dock="Right" Width="120" SelectionChanged="HumidityRange_Changed"
+                                  AutomationProperties.Name="Humidity range">
+                            <ComboBoxItem Content="Last 24 hours" Tag="1"/>
+                            <ComboBoxItem Content="Last 7 days" Tag="7" IsSelected="True"/>
+                            <ComboBoxItem Content="Last 30 days" Tag="30"/>
+                        </ComboBox>
+                        <WrapPanel x:Name="HumidityLegend" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <TextBlock Text="ACE humidity" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Canvas x:Name="HumidityChart" Height="200" ClipToBounds="False" SizeChanged="HumidityChart_SizeChanged" Background="Transparent"/>
+                    <TextBlock x:Name="HumidityNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Per printer -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="By printer" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <Grid x:Name="PrinterTable"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Gallery projects -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Most printed Library projects" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <Grid x:Name="ProjectTable"/>
+                    <TextBlock x:Name="ProjectsEmpty" Style="{StaticResource Caption}" Visibility="Collapsed"
+                               Text="No Library projects were printed in this range."/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

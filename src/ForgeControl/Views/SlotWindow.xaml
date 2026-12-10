@@ -1,0 +1,179 @@
+<Window x:Class="ForgeControl.Views.SlotWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="580" SizeToContent="Height" MinWidth="440" ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <Window.Resources>
+        <Style x:Key="Group" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,18,0,8"/>
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+        </Style>
+        <Style x:Key="Swatch" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="{TemplateBinding Background}" Stroke="#60808080" StrokeThickness="1"/>
+                            <Ellipse x:Name="Ring" Margin="-3" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2" Visibility="Collapsed"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="selected">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24,16,24,20">
+        <!-- Every slot on this printer: click to edit, tick to load/unload several -->
+        <UniformGrid x:Name="SlotTiles" Columns="2" Rows="0" Margin="-3,0,-3,6"/>
+        <WrapPanel>
+            <Button x:Name="UnloadCheckedButton" Padding="12,5" Margin="0,0,8,6" Click="UnloadChecked_Click"
+                    AutomationProperties.Name="Unload checked"/>
+            <Button x:Name="LoadCheckedButton" Padding="12,5" Margin="0,0,8,6" Click="LoadChecked_Click"
+                    AutomationProperties.Name="Load checked"/>
+            <Button x:Name="UnloadAllButton" Content="Unload all" Padding="12,5" Margin="0,0,8,6" Click="UnloadAll_Click"
+                    ToolTip="Unload every toolhead back to the ACE"/>
+        </WrapPanel>
+        <!-- The printer's filament moves, one at a time -->
+        <ItemsControl x:Name="QueueList" Margin="0,2,0,0">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <!-- [status icon] [what] ............ [Cancel] -->
+                    <Grid Margin="2,3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="24"/>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock FontFamily="{StaticResource Icons}" Text="{Binding Icon}" Foreground="{Binding IconBrush}"
+                                   FontSize="13" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Text}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Button Grid.Column="2" Content="Cancel" Padding="10,2" MinHeight="0" Click="CancelMove_Click" FontSize="12"
+                                ToolTip="Remove it from the queue (it hasn't started)"
+                                Visibility="{Binding Waiting, Converter={StaticResource BoolToVis}}"/>
+                        <Button Grid.Column="2" Content="Dismiss" Padding="10,2" MinHeight="0" Click="CancelMove_Click" FontSize="12"
+                                ToolTip="Take it off the list" Visibility="{Binding Failed, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Separator Margin="0,10,0,12"/>
+
+        <!-- The slot being edited -->
+        <DockPanel>
+            <Ellipse x:Name="HeaderColor" Width="44" Height="44" Margin="0,0,14,0" Stroke="#A0A8A8A8" StrokeThickness="1.5"/>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="HeaderTitle" FontSize="18" FontWeight="SemiBold"/>
+                <TextBlock x:Name="HeaderSub" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Filament info -->
+        <TextBlock Text="What's in this slot" Style="{StaticResource Group}"/>
+        <!-- the slicer preset you slice this spool with: fills in the boxes below, so the printer says what the slicer says -->
+        <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="This spool is" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="PresetBox" Grid.Column="1" Margin="0,0,0,4" SelectionChanged="Preset_Changed"
+                      AutomationProperties.Name="Slicer filament preset for this spool"
+                      ToolTip="Pick the slicer filament preset you slice this spool with: its brand, material, type (and colour, when the preset has one) fill in below, so the printer, ForgeControl and the slicer agree on what it is"/>
+            <TextBlock x:Name="PresetNote" Grid.Row="1" Grid.Column="1" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                       Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource TextToVis}}"/>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+        </Grid>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="Material" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="MaterialBox" Grid.Column="1" IsEditable="True" Margin="0,0,0,8"
+                      SelectionChanged="Material_Changed" LostFocus="Material_Changed"/>
+            <TextBlock Grid.Row="1" Text="Brand" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="BrandBox" Grid.Row="1" Grid.Column="1" IsEditable="True" Margin="0,0,0,8"
+                      SelectionChanged="Brand_Changed" LostFocus="Brand_Changed"/>
+            <TextBlock Grid.Row="2" Text="Type" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="SubtypeBox" Grid.Row="2" Grid.Column="1" IsEditable="True" Margin="0,0,0,8"/>
+            <TextBlock Grid.Row="3" Text="Color" Style="{StaticResource FieldLabel}" VerticalAlignment="Top" Margin="0,4,12,0"/>
+            <StackPanel Grid.Row="3" Grid.Column="1">
+                <!-- 14 colors: two even rows of 7, never 13 + 1 -->
+                <UniformGrid x:Name="Swatches" Columns="7" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="RecentLabel" Text="Recent" Style="{StaticResource Caption}" Margin="0,2,0,4"/>
+                <WrapPanel x:Name="RecentSwatches"/>
+                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                    <TextBox x:Name="HexBox" Width="110" MaxLength="7" TextChanged="Hex_Changed"
+                             AutomationProperties.Name="Color hex"/>
+                    <Button Content="More colors…" Margin="8,0,0,0" Padding="12,5" Click="MoreColors_Click"/>
+                </StackPanel>
+            </StackPanel>
+            <!-- MultiACE's spool table (newer firmware): grams left, counted down as it prints -->
+            <TextBlock x:Name="GramsLabel" Grid.Row="4" Text="Filament left" Style="{StaticResource FieldLabel}" VerticalAlignment="Top" Margin="0,10,12,0"/>
+            <StackPanel x:Name="GramsRow" Grid.Row="4" Grid.Column="1" Margin="0,10,0,0">
+                <TextBlock x:Name="TrackText" TextWrapping="Wrap"/>
+                <WrapPanel x:Name="TrackPanel" Margin="0,6,0,0">
+                    <ComboBox x:Name="SpoolSizeBox" Width="96" Margin="0,0,8,6" AutomationProperties.Name="Spool size"
+                              ToolTip="How much filament this spool held when new"/>
+                    <Button Content="Full" Tag="1" Padding="12,5" Margin="0,0,6,6" Click="Fullness_Click"/>
+                    <Button Content="¾ left" Tag="0.75" Padding="12,5" Margin="0,0,6,6" Click="Fullness_Click"/>
+                    <Button Content="½ left" Tag="0.5" Padding="12,5" Margin="0,0,6,6" Click="Fullness_Click"/>
+                    <Button Content="¼ left" Tag="0.25" Padding="12,5" Margin="0,0,6,6" Click="Fullness_Click"/>
+                </WrapPanel>
+                <TextBlock x:Name="GramsNote" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Grid>
+
+        <WrapPanel Margin="0,14,0,0">
+            <Button x:Name="SaveButton" Content="Save" Padding="22,6" Margin="0,0,8,6" Click="Save_Click"
+                    Style="{DynamicResource AccentButtonStyle}"/>
+            <Button x:Name="RfidButton" Content="Read RFID tag" Padding="14,6" Margin="0,0,8,6" Click="Rfid_Click"/>
+            <Button x:Name="WriteTagButton" Content="Write to tag" Padding="14,6" Margin="0,0,8,6" Click="WriteTag_Click"
+                    AutomationProperties.Name="Write to tag"/>
+            <Button x:Name="UseTagButton" Content="Use tag instead" Padding="14,6" Margin="0,0,8,6" Click="UseTag_Click"
+                    ToolTip="Remove the hand-set info so this slot follows its RFID tag"/>
+        </WrapPanel>
+        <TextBlock x:Name="InfoStatus" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource TextToVis}}"/>
+
+        <!-- Load / unload -->
+        <TextBlock Text="Filament path" Style="{StaticResource Group}"/>
+        <TextBlock x:Name="PathInfo" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+        <WrapPanel>
+            <Button x:Name="LoadButton" Padding="16,6" Margin="0,0,8,6" Click="Load_Click"/>
+            <Button x:Name="UnloadButton" Padding="16,6" Margin="0,0,8,6" Click="Unload_Click"/>
+            <Button x:Name="EjectButton" Content="Eject spool" Padding="16,6" Margin="0,0,8,6" Click="Eject_Click"
+                    ToolTip="Wind the filament out of this slot so you can take the spool out (a toolhead it feeds is unloaded first)"/>
+        </WrapPanel>
+        
+    </StackPanel>
+    </ScrollViewer>
+</Window>

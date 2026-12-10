@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Windows 10 2004+ SDK contract: needed for toast notifications -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon) -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ForgeControl</RootNamespace>
+    <AssemblyName>ForgeControl</AssemblyName>
+    <Product>ForgeControl</Product>
+    <AssemblyTitle>ForgeControl</AssemblyTitle>
+    <Version>0.1.0-alpha.29</Version>
+    <!-- The version as written above, without a "+commit" suffix (Installer.Version, GitHub's releases) -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <NoWarn>$(NoWarn);WPF0001;WFO5001</NoWarn>
+    <!-- H264Decoder converts video pictures with pointers -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms and WPF both have Application, MessageBox, etc.; keep WPF's as the default -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\app.png" />
+    <!-- The release notes, for the What's new window after an update -->
+    <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="CHANGELOG.md" />
+    <EmbeddedResource Include="Services\forge_generate.py" LogicalName="forge_generate.py" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <!-- WebRTC for the printers' H.264 cameras. 10.0.14+ has the fixes for GHSA-28gm-jrmw-xx93 and GHSA-jwjp-4649-v8jp. -->
+    <PackageReference Include="SIPSorcery" Version="10.0.17" />
+    <!-- The hub: other laptops connect to this one (Kestrel) -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- dotnet publish -c Release  →  one self-contained .exe -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <!-- The published .exe is the installer too: name it ForgeControl-Setup.exe (run with another name, it just runs). -->
+  <Target Name="NameSetup" AfterTargets="Publish" Condition="'$(Configuration)' == 'Release'">
+    <Move SourceFiles="$(PublishDir)ForgeControl.exe" DestinationFiles="$(PublishDir)ForgeControl-Setup.exe" />
+  </Target>
+
+  <!-- Forge Slicer rides at the end of the setup file (Services\SlicerPayload.cs). -p:NoSlicer=true leaves it out. -->
+  <Target Name="PackSlicer" AfterTargets="NameSetup" Condition="'$(Configuration)' == 'Release' And '$(NoSlicer)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\pack-slicer.ps1&quot; -Exe &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)ForgeControl-Setup.exe'))&quot;" />
+  </Target>
+
+</Project>

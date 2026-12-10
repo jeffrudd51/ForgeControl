@@ -1,0 +1,43 @@
+﻿<Window x:Class="ForgeControl.Views.ProjectsFolderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Library folder" Width="620" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <StackPanel Margin="24,20,24,20">
+        <TextBlock x:Name="Heading" Text="Where should ForgeControl keep your Library?" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Lead" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                   Text="Each saved project gets its own numbered folder here, with its sliced files, pictures, notes and print history."/>
+        <TextBlock x:Name="CurrentText" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
+        <DockPanel Margin="0,14,0,0">
+            <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="Browse…" Padding="14,5" Margin="8,0,0,0" Click="Browse_Click"/>
+            <TextBox x:Name="PathBox" TextChanged="Path_Changed" AutomationProperties.Name="Library folder"/>
+        </DockPanel>
+        <TextBlock x:Name="Hint" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+        <!-- Changing it when there's already a Library: move it there, or switch to that folder as it is -->
+        <StackPanel x:Name="Choices" Margin="0,14,0,0" Visibility="Collapsed">
+            <RadioButton x:Name="MoveRadio" GroupName="How" IsChecked="True" Margin="0,4" Checked="Choice_Changed">
+                <StackPanel>
+                    <TextBlock Text="Move my Library here" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="MoveDetail" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SwitchRadio" GroupName="How" Margin="0,4" Checked="Choice_Changed">
+                <StackPanel>
+                    <TextBlock Text="Use this folder as it is" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                               Text="Start a new, empty Library here. The current Library stays where it is."/>
+                </StackPanel>
+            </RadioButton>
+        </StackPanel>
+
+        <TextBlock x:Name="ProgressText" TextWrapping="Wrap" Margin="0,14,0,0" Visibility="Collapsed"/>
+        <ProgressBar x:Name="Progress" Height="4" Margin="0,8,0,0" IsIndeterminate="True" Visibility="Collapsed"/>
+
+        <DockPanel Margin="0,20,0,0" LastChildFill="False">
+            <Button x:Name="UseButton" DockPanel.Dock="Right" Content="Use this folder" Padding="18,6" Margin="8,0,0,0"
+                    Style="{DynamicResource AccentButtonStyle}" Click="Use_Click" IsDefault="True"/>
+            <Button x:Name="LaterButton" DockPanel.Dock="Right" Content="Cancel" Padding="16,6" Click="Later_Click" IsCancel="True"/>
+        </DockPanel>
+    </StackPanel>
+</Window>

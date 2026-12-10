@@ -1,0 +1,71 @@
+<Window x:Class="ForgeControl.Views.ProcessWizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Process settings wizard" Width="560" SizeToContent="Height" MinWidth="440" ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <Window.Resources>
+        <Style x:Key="Group" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,14,0,6"/>
+        </Style>
+        <Style TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+            <Setter Property="Margin" Value="0,0,16,4"/>
+        </Style>
+    </Window.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="24,16,24,20">
+        <TextBlock Text="Process settings wizard" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Text="Makes a slicer process preset for the U1 (0.4 mm nozzle) from a few choices. It's built on Snapmaker's own preset for that layer height, so everything else stays as they tuned it."/>
+
+        <TextBlock Text="Layer height" Style="{StaticResource Group}"/>
+        <WrapPanel x:Name="HeightPanel"/>
+        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                   Text="Thinner layers: smoother curves and slopes, but longer prints. 0.20 mm is the usual; 0.12 for detailed models, 0.28 for quick, rough parts."/>
+
+        <TextBlock Text="What matters most" Style="{StaticResource Group}"/>
+        <WrapPanel>
+            <RadioButton x:Name="GoalQuality" Content="Best looking" GroupName="Goal" Checked="Changed"/>
+            <RadioButton x:Name="GoalBalanced" Content="Balanced" GroupName="Goal" IsChecked="True" Checked="Changed"/>
+            <RadioButton x:Name="GoalFast" Content="Fastest" GroupName="Goal" Checked="Changed"/>
+        </WrapPanel>
+
+        <TextBlock Text="How strong" Style="{StaticResource Group}"/>
+        <WrapPanel>
+            <RadioButton x:Name="StrengthLight" Content="Light (models, decorations)" GroupName="Strength" Checked="Changed"/>
+            <RadioButton x:Name="StrengthStandard" Content="Standard" GroupName="Strength" IsChecked="True" Checked="Changed"/>
+            <RadioButton x:Name="StrengthStrong" Content="Strong (parts that take a load)" GroupName="Strength" Checked="Changed"/>
+        </WrapPanel>
+
+        <TextBlock Text="Extras" Style="{StaticResource Group}"/>
+        <CheckBox x:Name="SupportsBox" Content="Supports where the model needs them" Checked="Changed" Unchecked="Changed" Margin="0,0,0,6"/>
+        <CheckBox x:Name="IroningBox" Content="Iron the top surfaces (smooth, takes longer)" Checked="Changed" Unchecked="Changed" Margin="0,0,0,6"/>
+        <WrapPanel>
+            <TextBlock Text="Brim:" VerticalAlignment="Center" Margin="0,0,10,4"/>
+            <RadioButton x:Name="BrimOff" Content="None" GroupName="Brim" Checked="Changed"/>
+            <RadioButton x:Name="BrimAuto" Content="Where needed" GroupName="Brim" IsChecked="True" Checked="Changed"/>
+            <RadioButton x:Name="BrimAlways" Content="Always (5 mm)" GroupName="Brim" Checked="Changed"/>
+        </WrapPanel>
+
+        <TextBlock Text="The preset" Style="{StaticResource Group}"/>
+        <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <StackPanel>
+                <TextBlock x:Name="BaseText" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="SummaryText" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            </StackPanel>
+        </Border>
+        <DockPanel Margin="0,12,0,0">
+            <TextBlock Text="Name" VerticalAlignment="Center" Margin="0,0,12,0"/>
+            <TextBox x:Name="NameBox" AutomationProperties.Name="Preset name" TextChanged="Name_Changed"/>
+        </DockPanel>
+
+        <TextBlock x:Name="Note" TextWrapping="Wrap" Margin="0,12,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button x:Name="SaveButton" Content="Save the preset" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Click="Save_Click"/>
+            <Button Content="Close" Padding="16,6" Margin="8,0,0,0" Click="Close_Click"/>
+        </StackPanel>
+    </StackPanel>
+    </ScrollViewer>
+</Window>

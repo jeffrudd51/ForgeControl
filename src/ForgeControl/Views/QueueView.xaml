@@ -1,0 +1,29 @@
+<UserControl x:Class="ForgeControl.Views.QueueView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="Margin" Value="8"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="14,0,14,14" MaxWidth="1200">
+            <!-- Same toolbar layout as the Gallery and Stats: what you're looking at on the left, actions on the right -->
+            <DockPanel Margin="8,4,8,4">
+                <Button DockPanel.Dock="Right" Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
+                        AutomationProperties.Name="Refresh queue">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;"/>
+                </Button>
+                <TextBlock x:Name="SummaryText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+            <TextBlock x:Name="ErrorText" Margin="8,0,8,4" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <StackPanel x:Name="Cards"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

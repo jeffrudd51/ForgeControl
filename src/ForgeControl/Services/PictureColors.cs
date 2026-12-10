@@ -1,0 +1,453 @@
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using static ForgeControl.Services.Sculpt;
+using SMesh = ForgeControl.Services.Sculpt.Mesh;
+
+namespace ForgeControl.Services;
+
+/// <summary>
+/// Colours a model made from a picture with the picture's own colours, as up to four filaments: the picture's main
+/// colours are found, laid onto the model from the front (the way the picture saw it), the parts the picture can't
+/// see take the colour of the nearest part it can, and specks too small to print are smoothed away. The result is a
+/// 3MF painted the way the slicer's colour painting stores it, so it opens ready to print in several colours.
+/// </summary>
+public static class PictureColors
+{
+    public readonly record struct Rgb(byte R, byte G, byte B)
+    {
+        public string Hex => $"#{R:X2}{G:X2}{B:X2}";
+    }
+
+    /// <summary>
+    /// Slot[t] is the filament (1..Palette.Count) for triangle t; Palette[n-1] is filament n's colour as seen in the
+    /// picture, Share[n-1] how much of the surface it covers (0..1).
+    /// </summary>
+    public sealed record Painting(int[] Slot, List<Rgb> Palette, List<double> Share);
+
+    // ---- the picture -------------------------------------------------------------------------------------------------
+
+    public sealed record Image(byte[] Bgra, int Width, int Height)
+    {
+        public byte A(int x, int y) => Bgra[(y * Width + x) * 4 + 3];
+        public Rgb At(int x, int y) { var i = (y * Width + x) * 4; return new Rgb(Bgra[i + 2], Bgra[i + 1], Bgra[i]); }
+
+        bool[]? _inner;
+        /// <summary>
+        /// Solid pixels a little way in from the edge: a cut-out's edge keeps a fringe of the old background (often a
+        /// dark line), which would otherwise count as a colour of the object.
+        /// </summary>
+        public bool Inner(int x, int y) => (_inner ??= Erode())[y * Width + x];
+
+        bool[] Erode()
+        {
+            var r = Math.Max(2, Math.Max(Width, Height) / 200);
+            var solid = new bool[Width * Height];
+            for (var i = 0; i < solid.Length; i++) solid[i] = Bgra[i * 4 + 3] > 128;
+            // A square min filter, rows then columns.
+            var rows = new bool[solid.Length];
+            for (var y = 0; y < Height; y++)
+            {
+                for (var x = 0; x < Width; x++)
+                {
+                    var ok = true;
+                    for (var d = -r; d <= r && ok; d++) { var xx = x + d; ok = xx >= 0 && xx < Width && solid[y * Width + xx]; }
+                    rows[y * Width + x] = ok;
+                }
+            }
+            var inner = new bool[solid.Length];
+            for (var x = 0; x < Width; x++)
+            for (var y = 0; y < Height; y++)
+            {
+                var ok = true;
+                for (var d = -r; d <= r && ok; d++) { var yy = y + d; ok = yy >= 0 && yy < Height && rows[yy * Width + x]; }
+                inner[y * Width + x] = ok;
+            }
+            return inner;
+        }
+    }
+
+    public static Image Load(string png)
+    {
+        using var f = File.OpenRead(png);
+        var frame = BitmapDecoder.Create(f, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+        var bmp = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+        var px = new byte[bmp.PixelWidth * bmp.PixelHeight * 4];
+        bmp.CopyPixels(px, bmp.PixelWidth * 4, 0);
+        return new Image(px, bmp.PixelWidth, bmp.PixelHeight);
+    }
+
+    // ---- colours -----------------------------------------------------------------------------------------------------
+
+    /// <summary>CIE Lab, lightness halved: shading (the same fur in light and shadow) counts for less than hue.</summary>
+    static (double L, double A, double B) Lab(Rgb c)
+    {
+        static double Lin(byte v) { var s = v / 255.0; return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        double r = Lin(c.R), g = Lin(c.G), b = Lin(c.B);
+        double x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, y = 0.2126 * r + 0.7152 * g + 0.0722 * b, z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+        static double F(double t) => t > 0.008856 ? Math.Cbrt(t) : 7.787 * t + 16.0 / 116;
+        double fx = F(x), fy = F(y), fz = F(z);
+        return ((116 * fy - 16) * 0.5, 500 * (fx - fy), 200 * (fy - fz));
+    }
+
+    static double Dist((double L, double A, double B) p, (double L, double A, double B) q) =>
+        Math.Sqrt((p.L - q.L) * (p.L - q.L) + (p.A - q.A) * (p.A - q.A) + (p.B - q.B) * (p.B - q.B));
+
+    /// <summary>How alike two colours look (0 = the same; under about 12 hard to tell apart).</summary>
+    public static double Difference(Rgb a, Rgb b) => Dist(Lab(a), Lab(b));
+
+    /// <summary>
+    /// The picture's main colours (up to <paramref name="most"/>), from its solid pixels: k-means, then colours that
+    /// cover under 3% or look alike are merged. Biggest first.
+    /// </summary>
+    public static List<(Rgb Color, double Share)> MainColors(Image img, int most)
+    {
+        var rnd = new Random(1);
+        var samples = new List<(Rgb C, (double, double, double) P)>();
+        var step = Math.Max(1, (int)Math.Sqrt(img.Width * img.Height / 40000.0));
+        for (var y = 0; y < img.Height; y += step)
+        for (var x = 0; x < img.Width; x += step)
+            if (img.Inner(x, y)) { var c = img.At(x, y); samples.Add((c, Lab(c))); }
+        if (samples.Count == 0) throw new InvalidOperationException("The picture has nothing solid in it to take colours from.");
+
+        // k-means++ start, then refine.
+        var centers = new List<(double L, double A, double B)> { samples[rnd.Next(samples.Count)].P };
+        while (centers.Count < most)
+        {
+            var d = samples.Select(s => centers.Min(c => Dist(s.P, c))).Select(v => v * v).ToArray();
+            var pick = rnd.NextDouble() * d.Sum();
+            var i = 0;
+            for (; i < d.Length - 1 && pick > d[i]; i++) pick -= d[i];
+            centers.Add(samples[i].P);
+        }
+        var label = new int[samples.Count];
+        for (var round = 0; round < 25; round++)
+        {
+            for (var s = 0; s < samples.Count; s++) label[s] = Nearest(centers, samples[s].P);
+            for (var k = 0; k < centers.Count; k++)
+            {
+                var mine = Enumerable.Range(0, samples.Count).Where(s => label[s] == k).ToList();
+                if (mine.Count > 0) centers[k] = (mine.Average(s => samples[s].P.Item1), mine.Average(s => samples[s].P.Item2), mine.Average(s => samples[s].P.Item3));
+            }
+        }
+
+        var groups = Enumerable.Range(0, centers.Count).Select(k => Enumerable.Range(0, samples.Count).Where(s => label[s] == k).ToList()).ToList();
+        // Merge the smallest group into its nearest while one is tiny or two look alike.
+        while (groups.Count > 1)
+        {
+            var mid = groups.Select(g => Center(g)).ToList();
+            int worst = -1, into = -1;
+            var small = groups.Select((g, k) => (g.Count, k)).Where(t => t.Count < samples.Count * 0.03).OrderBy(t => t.Count).FirstOrDefault();
+            if (small.Count > 0 || groups.Any(g => g.Count == 0))
+            {
+                worst = groups.FindIndex(g => g.Count == 0) is var e and >= 0 ? e : small.k;
+                into = Enumerable.Range(0, groups.Count).Where(k => k != worst).MinBy(k => Dist(mid[k], mid[worst]));
+            }
+            else
+            {
+                var pairs = from p in Enumerable.Range(0, groups.Count) from q in Enumerable.Range(p + 1, groups.Count - p - 1)
+                            select (p, q, d: Dist(mid[p], mid[q]));
+                var close = pairs.MinBy(t => t.d);
+                if (close.d >= 22) break;   // the same colour in light and shade is about 20 apart
+                (worst, into) = groups[close.p].Count < groups[close.q].Count ? (close.p, close.q) : (close.q, close.p);
+            }
+            groups[into].AddRange(groups[worst]);
+            groups.RemoveAt(worst);
+        }
+        return groups.OrderByDescending(g => g.Count)
+                     .Select(g => (Typical(g.Select(s => samples[s].C).ToList()), g.Count / (double)samples.Count)).ToList();
+
+        (double, double, double) Center(List<int> g) =>
+            g.Count == 0 ? (0, 0, 0) : (g.Average(s => samples[s].P.Item1), g.Average(s => samples[s].P.Item2), g.Average(s => samples[s].P.Item3));
+    }
+
+    static int Nearest(List<(double L, double A, double B)> centers, (double L, double A, double B) p)
+    {
+        var best = 0;
+        for (var k = 1; k < centers.Count; k++) if (Dist(p, centers[k]) < Dist(p, centers[best])) best = k;
+        return best;
+    }
+
+    /// <summary>A group's colour: the median of each channel, so it's a colour actually in the picture, not a muddy average.</summary>
+    static Rgb Typical(List<Rgb> cs)
+    {
+        static byte Med(IEnumerable<byte> v) { var s = v.OrderBy(b => b).ToList(); return s[s.Count / 2]; }
+        return new Rgb(Med(cs.Select(c => c.R)), Med(cs.Select(c => c.G)), Med(cs.Select(c => c.B)));
+    }
+
+    // ---- painting the model ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Paints <paramref name="mesh"/> (made from <paramref name="cutout"/>, front facing -Y, Z up) with the colours in
+    /// <paramref name="palette"/> (filament n = palette[n-1]). <paramref name="flatBase"/>: the share of the height cut
+    /// off the bottom for a flat base, so the picture's feet line up.
+    /// </summary>
+    public static int[] Paint(SMesh mesh, Image cutout, IReadOnlyList<Rgb> palette, double flatBase = 0.02)
+    {
+        var n = mesh.Triangles.Count;
+        var slot = new int[n];
+        if (palette.Count < 2) { Array.Fill(slot, 1); return slot; }
+        var pal = palette.Select(Lab).ToList();
+
+        // Where the object is in the picture.
+        int ax0 = cutout.Width, ax1 = -1, ay0 = cutout.Height, ay1 = -1;
+        for (var y = 0; y < cutout.Height; y++)
+        for (var x = 0; x < cutout.Width; x++)
+            if (cutout.A(x, y) > 128) { ax0 = Math.Min(ax0, x); ax1 = Math.Max(ax1, x); ay0 = Math.Min(ay0, y); ay1 = Math.Max(ay1, y); }
+        if (ax1 < ax0) throw new InvalidOperationException("The cut-out picture is empty.");
+
+        V min = mesh.Min, max = mesh.Max;
+        var bottom = min.Z - (max.Z - min.Z) * flatBase / (1 - flatBase);   // where the uncut feet were
+        double ImgX(V p) => ax0 + (p.X - min.X) / Math.Max(max.X - min.X, 1e-9) * (ax1 - ax0);
+        double ImgY(V p) => ay1 - (p.Z - bottom) / Math.Max(max.Z - bottom, 1e-9) * (ay1 - ay0);
+
+        // What the picture sees: a depth buffer from the front, in picture pixels.
+        int w = cutout.Width, h = cutout.Height;
+        var depth = new float[w * h];
+        Array.Fill(depth, float.MaxValue);
+        var cent = new V[n];
+        var norm = new V[n];
+        for (var t = 0; t < n; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
+            cent[t] = (pa + pb + pc) * (1.0 / 3);
+            norm[t] = (pb - pa).Cross(pc - pa).Normal;
+            Raster(ImgX(pa), ImgY(pa), pa.Y, ImgX(pb), ImgY(pb), pb.Y, ImgX(pc), ImgY(pc), pc.Y, depth, w, h);
+        }
+        var tolerance = (max - min).Length * 0.006;
+        var seen = new bool[n];
+        Parallel.For(0, n, t =>
+        {
+            slot[t] = 0;
+            // Only surfaces turned well towards the picture: steep ones are squashed into a pixel or two of it, where
+            // the colour is mostly shading and edge.
+            if (norm[t].Y > -0.35) return;
+            double fx = ImgX(cent[t]), fy = ImgY(cent[t]);
+            int x = (int)fx, y = (int)fy;
+            if (x < 0 || y < 0 || x >= w || y >= h) return;
+            if (cent[t].Y > depth[y * w + x] + tolerance) return;   // hidden behind something nearer
+            // The colour around that spot, from pixels clear of the cut-out's edge (the nearest such, near the edge).
+            for (var r = 1; r <= 10; r++)
+            {
+                double L = 0, A = 0, B = 0; var k = 0;
+                for (var dy = -r; dy <= r; dy++)
+                for (var dx = -r; dx <= r; dx++)
+                {
+                    int sx = x + dx, sy = y + dy;
+                    if (sx < 0 || sy < 0 || sx >= w || sy >= h || !cutout.Inner(sx, sy)) continue;
+                    var p = Lab(cutout.At(sx, sy)); L += p.L; A += p.A; B += p.B; k++;
+                }
+                if (k == 0) continue;
+                slot[t] = Nearest(pal, (L / k, A / k, B / k)) + 1;
+                seen[t] = true;
+                return;
+            }
+        });
+
+        // The rest take the colour of the nearest seen triangle across the surface (so the back of the chest gets the
+        // body's colour, not the chest's from straight through).
+        var next = Neighbours(mesh);
+        var dist = new double[n];
+        Array.Fill(dist, double.MaxValue);
+        var queue = new PriorityQueue<int, double>();
+        for (var t = 0; t < n; t++) if (seen[t]) { dist[t] = 0; queue.Enqueue(t, 0); }
+        if (queue.Count == 0) { Array.Fill(slot, 1); return slot; }
+        while (queue.TryDequeue(out var t, out var d))
+        {
+            if (d > dist[t]) continue;
+            for (var i = 0; i < 3; i++)
+            {
+                var o = next[t * 3 + i];
+                if (o < 0) continue;
+                var nd = d + (cent[o] - cent[t]).Length;
+                if (nd >= dist[o]) continue;
+                dist[o] = nd; slot[o] = slot[t]; queue.Enqueue(o, nd);
+            }
+        }
+        for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = 1;   // a piece the picture never saw
+
+        Tidy(mesh, slot, 1.5);
+        return slot;
+    }
+
+    /// <summary>next[t*3+i]: the triangle across edge i of triangle t, -1 if none.</summary>
+    static int[] Neighbours(SMesh mesh)
+    {
+        var n = mesh.Triangles.Count;
+        var edges = new Dictionary<(int, int), int>(n * 3 / 2);
+        var next = new int[n * 3];
+        Array.Fill(next, -1);
+        for (var t = 0; t < n; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            ReadOnlySpan<(int, int)> e = [(a, b), (b, c), (c, a)];
+            for (var i = 0; i < 3; i++)
+            {
+                var key = e[i].Item1 < e[i].Item2 ? e[i] : (e[i].Item2, e[i].Item1);
+                if (edges.Remove(key, out var other)) { next[t * 3 + i] = other / 3; next[other] = t; }
+                else edges[key] = t * 3 + i;
+            }
+        }
+        return next;
+    }
+
+    static void Raster(double ax, double ay, double ad, double bx, double by, double bd, double cx, double cy, double cd, float[] depth, int w, int h)
+    {
+        int xs = Math.Max(0, (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx)))), xe = Math.Min(w - 1, (int)Math.Ceiling(Math.Max(ax, Math.Max(bx, cx))));
+        int ys = Math.Max(0, (int)Math.Floor(Math.Min(ay, Math.Min(by, cy)))), ye = Math.Min(h - 1, (int)Math.Ceiling(Math.Max(ay, Math.Max(by, cy))));
+        var area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        if (Math.Abs(area) < 1e-12)
+        {
+            // Smaller than a pixel: mark the pixel it's in.
+            int px = (int)ax, py = (int)ay;
+            if (px >= 0 && py >= 0 && px < w && py < h) depth[py * w + px] = Math.Min(depth[py * w + px], (float)Math.Min(ad, Math.Min(bd, cd)));
+            return;
+        }
+        for (var y = ys; y <= ye; y++)
+        for (var x = xs; x <= xe; x++)
+        {
+            double sx = x + 0.5, sy = y + 0.5;
+            var w0 = ((bx - sx) * (cy - sy) - (by - sy) * (cx - sx)) / area;
+            var w1 = ((cx - sx) * (ay - sy) - (cy - sy) * (ax - sx)) / area;
+            var w2 = 1 - w0 - w1;
+            if (w0 < -0.01 || w1 < -0.01 || w2 < -0.01) continue;
+            var d = (float)(w0 * ad + w1 * bd + w2 * cd);
+            if (d < depth[y * w + x]) depth[y * w + x] = d;
+        }
+    }
+
+    /// <summary>
+    /// Smooths the painting: islands of one colour smaller than <paramref name="minArea"/> mm² (too small to print as a
+    /// colour of their own) take the colour around them.
+    /// </summary>
+    public static void Tidy(SMesh mesh, int[] slot, double minArea)
+    {
+        var n = mesh.Triangles.Count;
+        var next = Neighbours(mesh);
+        var area = new double[n];
+        for (var t = 0; t < n; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            area[t] = (mesh.Vertices[b] - mesh.Vertices[a]).Cross(mesh.Vertices[c] - mesh.Vertices[a]).Length / 2;
+        }
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var island = new int[n];
+            Array.Fill(island, -1);
+            var changed = false;
+            var stack = new Stack<int>();
+            var members = new List<int>();
+            for (var start = 0; start < n; start++)
+            {
+                if (island[start] >= 0) continue;
+                members.Clear();
+                var size = 0.0;
+                var around = new Dictionary<int, double>();
+                stack.Push(start); island[start] = start;
+                while (stack.Count > 0)
+                {
+                    var t = stack.Pop();
+                    members.Add(t); size += area[t];
+                    for (var i = 0; i < 3; i++)
+                    {
+                        var o = next[t * 3 + i];
+                        if (o < 0) continue;
+                        if (slot[o] != slot[start]) { around[slot[o]] = around.GetValueOrDefault(slot[o]) + area[o]; continue; }
+                        if (island[o] >= 0) continue;
+                        island[o] = start; stack.Push(o);
+                    }
+                }
+                if (size >= minArea || around.Count == 0) continue;
+                var into = around.MaxBy(kv => kv.Value).Key;
+                foreach (var t in members) slot[t] = into;
+                changed = true;
+            }
+            if (!changed) break;
+        }
+    }
+
+    // ---- saving --------------------------------------------------------------------------------------------------
+
+    /// <summary>How the slicer's 3MF stores "painted with filament n" on a whole triangle (filament 1 = unpainted).</summary>
+    public static string PaintCode(int filament) => filament switch
+    {
+        <= 1 => "",
+        2 => "8",
+        3 => "0C",
+        4 => "1C",
+        _ => throw new ArgumentOutOfRangeException(nameof(filament)),
+    };
+
+    /// <summary>A plain 3MF of the mesh with each triangle painted with its filament, as the slicer's colour painting saves it.</summary>
+    public static void Write3mf(SMesh mesh, int[] slot, string path, string name)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (File.Exists(path)) File.Delete(path);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Text(string entry, string text)
+        {
+            using var w = new StreamWriter(zip.CreateEntry(entry, CompressionLevel.Fastest).Open(), new UTF8Encoding(false));
+            w.Write(text);
+        }
+        Text("[Content_Types].xml",
+            """<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>""");
+        Text("_rels/.rels",
+            """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>""");
+        using var m = new StreamWriter(zip.CreateEntry("3D/3dmodel.model", CompressionLevel.Fastest).Open(), new UTF8Encoding(false));
+        var inv = CultureInfo.InvariantCulture;
+        m.Write("""<?xml version="1.0" encoding="UTF-8"?>""");
+        m.Write("""<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">""");
+        m.Write($"""<metadata name="Title">{System.Security.SecurityElement.Escape(name)}</metadata>""");
+        m.Write("""<resources><object id="1" type="model"><mesh><vertices>""");
+        foreach (var v in mesh.Vertices)
+            m.Write($"<vertex x=\"{v.X.ToString("0.####", inv)}\" y=\"{v.Y.ToString("0.####", inv)}\" z=\"{v.Z.ToString("0.####", inv)}\"/>");
+        m.Write("</vertices><triangles>");
+        for (var t = 0; t < mesh.Triangles.Count; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            var code = PaintCode(slot[t]);
+            m.Write(code.Length == 0 ? $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"/>" : $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\" paint_color=\"{code}\"/>");
+        }
+        m.Write("""</triangles></mesh></object></resources><build><item objectid="1"/></build></model>""");
+    }
+
+    /// <summary>The mesh split by filament, each with its colour, for <see cref="Sculpt.Render"/>.</summary>
+    public static List<(SMesh, (byte R, byte G, byte B))> Parts(SMesh mesh, int[] slot, IReadOnlyList<Rgb> colors) =>
+        Enumerable.Range(1, colors.Count).Select(k =>
+        {
+            var part = new SMesh();
+            part.Vertices.AddRange(mesh.Vertices);
+            for (var t = 0; t < slot.Length; t++) if (slot[t] == k) part.Triangles.Add(mesh.Triangles[t]);
+            var c = colors[k - 1];
+            // Black would vanish against the picture's dark background: a dark grey still reads as black.
+            var tint = c.R * 0.3 + c.G * 0.59 + c.B * 0.11 < 55 ? ((byte)Math.Max(c.R, (byte)62), (byte)Math.Max(c.G, (byte)62), (byte)Math.Max(c.B, (byte)68)) : (c.R, c.G, c.B);
+            return (part, tint);
+        }).Where(p => p.part.Triangles.Count > 0).ToList();
+
+    /// <summary>
+    /// Which filament slot each picture colour goes in: matched to the spools loaded (slot = the loaded spool that looks
+    /// most like it, greedily, best match first), the rest in the slots left. Returns slot (1-based) per palette entry.
+    /// </summary>
+    public static int[] MatchSlots(IReadOnlyList<Rgb> palette, IReadOnlyList<Rgb?> loaded, int slots = 4)
+    {
+        var to = new int[palette.Count];
+        var free = Enumerable.Range(1, slots).ToHashSet();
+        var pairs = (from p in Enumerable.Range(0, palette.Count)
+                     from s in Enumerable.Range(0, Math.Min(slots, loaded.Count))
+                     where loaded[s] is not null
+                     let d = Difference(palette[p], loaded[s]!.Value)
+                     where d < 30
+                     orderby d
+                     select (p, s: s + 1)).ToList();
+        foreach (var (p, s) in pairs)
+            if (to[p] == 0 && free.Contains(s)) { to[p] = s; free.Remove(s); }
+        for (var p = 0; p < palette.Count; p++)
+            if (to[p] == 0) { to[p] = free.Min(); free.Remove(to[p]); }
+        return to;
+    }
+}

@@ -1,0 +1,723 @@
+﻿namespace ForgeControl.Services;
+
+/// <summary>The phone page's HTML (one file: styles and script inline). See <see cref="PhoneServer"/>.</summary>
+public static class PhonePage
+{
+    public const string Html = """
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1c1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ForgeControl">
+<link rel="icon" href="/phone/icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/phone/apple-touch-icon.png">
+<title>ForgeControl</title>
+<style>
+:root {
+  --bg: #f3f3f3; --card: #ffffff; --line: #e3e3e3; --ink: #1b1b1b; --ink2: #5f5f5f; --ink3: #8a8a8a;
+  --accent: #005fb8; --accent-ink: #ffffff; --soft: #f0f0f0; --bar: #e6e6e6; --nav: rgba(249,249,249,.94);
+  --green: #0f7b0f; --amber: #9d5d00; --red: #c42b1c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e; --card: #2b2b2b; --line: #3a3a3a; --ink: #ffffff; --ink2: #c5c5c5; --ink3: #9a9a9a;
+    --accent: #60cdff; --accent-ink: #000000; --soft: #333333; --bar: #444444; --nav: rgba(32,32,32,.94);
+    --green: #6ccb5f; --amber: #fce100; --red: #ff99a4;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+main { max-width: 640px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 16px calc(84px + env(safe-area-inset-bottom)); }
+header { display: flex; align-items: center; gap: 10px; padding: 6px 2px 12px; }
+header img { width: 28px; height: 28px; border-radius: 6px; }
+header h1 { font-size: 20px; font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header .sub { color: var(--ink3); font-size: 13px; }
+.back { background: none; border: none; color: var(--accent); font-size: 26px; line-height: 1; padding: 4px 8px 4px 0; min-height: 0; }
+nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--nav); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--line); display: flex; justify-content: center; padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+nav a { flex: 1; max-width: 200px; text-align: center; padding: 8px 0 10px; color: var(--ink3); text-decoration: none; font-size: 12px; font-weight: 600; }
+nav a .i { display: block; font-size: 20px; line-height: 26px; }
+nav a.on { color: var(--accent); }
+nav .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; margin-left: 3px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.name { font-size: 17px; font-weight: 600; flex: 1; min-width: 0; }
+.pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--soft); color: var(--ink2); white-space: nowrap; }
+.pill.printing { color: var(--green); } .pill.paused { color: var(--amber); } .pill.error, .pill.offline { color: var(--red); }
+.cam { position: relative; margin: 12px -14px; background: #000; aspect-ratio: 16 / 9; overflow: hidden; }
+.cam img:not([src]), img[data-k]:not([src]) { visibility: hidden; }
+.cam img, .cam video { width: 100%; height: 100%; object-fit: contain; display: block; position: absolute; inset: 0; }
+.cam .tag { position: absolute; left: 8px; bottom: 8px; font-size: 12px; color: #fff; background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 999px; }
+.cam .camswitch { position: absolute; right: 8px; top: 8px; font-size: 12px; color: #fff; background: rgba(0,0,0,.55); border: 0; padding: 4px 10px; border-radius: 999px; }
+.cam .none { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa; font-size: 13px; }
+.job { font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+.muted { color: var(--ink2); font-size: 13px; }
+.faint { color: var(--ink3); font-size: 13px; }
+.bar { height: 6px; border-radius: 3px; background: var(--bar); overflow: hidden; margin: 10px 0 6px; }
+.bar > div { height: 100%; background: var(--accent); border-radius: 3px; }
+.stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink2); }
+.stats b { color: var(--ink); font-weight: 600; }
+.tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
+.tool { background: var(--soft); border-radius: 8px; padding: 6px 4px; text-align: center; min-width: 0; border: 1px solid transparent; }
+.tool.active { border-color: var(--accent); }
+.tool .t { font-size: 12px; color: var(--ink3); }
+.tool .temp { font-size: 14px; font-weight: 600; }
+.tool .fil { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: var(--ink2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; box-shadow: inset 0 0 0 1px rgba(127,127,127,.5); }
+.dots { display: flex; gap: 3px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+button, select, input[type=search] { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
+button { font-weight: 600; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+button.danger { color: var(--red); }
+button.armed { background: var(--red); color: #fff; border-color: transparent; }
+button:disabled { opacity: .45; cursor: default; }
+.grow { flex: 1; }
+.next { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--soft); }
+.err { color: var(--red); font-size: 13px; margin-top: 8px; }
+.ok { color: var(--green); }
+.warn { color: var(--amber); }
+.q { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.q:first-child { border-top: none; }
+.thumb { width: 48px; height: 48px; border-radius: 6px; background: var(--soft); flex: none; object-fit: contain; }
+.q .main { flex: 1; min-width: 0; }
+.title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filters { display: flex; gap: 8px; margin-bottom: 12px; }
+.filters input { flex: 1; min-width: 0; padding: 10px 12px; }
+.filters select { padding: 10px 8px; max-width: 45%; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit; display: block; }
+.tile .pic { aspect-ratio: 1; background: var(--soft); display: block; width: 100%; object-fit: contain; }
+.tile .txt { padding: 8px 10px 10px; }
+.tile .title { font-size: 14px; }
+.hero { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--soft); border-radius: 10px; display: block; margin-bottom: 12px; }
+.plate { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.plate:first-child { border-top: none; }
+.plate .thumb { width: 64px; height: 64px; }
+.chev { color: var(--ink3); font-size: 20px; }
+.seg { display: flex; gap: 8px; flex-wrap: wrap; }
+.seg button { flex: 1; font-weight: 600; text-align: left; padding: 10px 12px; }
+.seg button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.seg .s { display: block; font-size: 12px; font-weight: 400; color: var(--ink2); }
+.check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.check:first-child { border-top: none; }
+.check .h { font-weight: 600; width: 28px; flex: none; }
+.check .v { margin-left: auto; text-align: right; font-size: 13px; max-width: 45%; }
+label.bed { display: flex; align-items: center; gap: 10px; padding: 12px 0 4px; font-weight: 600; }
+label.bed input { width: 22px; height: 22px; accent-color: var(--accent); }
+h2 { font-size: 15px; font-weight: 600; margin: 4px 2px 8px; }
+.pair { max-width: 360px; margin: 10vh auto 0; text-align: center; }
+.pair img { width: 64px; height: 64px; border-radius: 14px; }
+.pair input { width: 100%; font: inherit; font-size: 28px; letter-spacing: 8px; text-align: center; padding: 10px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); margin: 14px 0 8px; }
+.pair input.name { font-size: 16px; letter-spacing: 0; }
+.pair button { width: 100%; margin-top: 8px; }
+.banner { text-align: center; color: var(--ink2); padding: 40px 10px; }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 608px; margin: 0 auto;
+  background: var(--ink); color: var(--bg); padding: 12px 14px; border-radius: 10px; font-weight: 600; z-index: 6; }
+</style>
+</head>
+<body>
+<main id="app"><div class="banner">Loading…</div></main>
+<nav id="nav" hidden>
+  <a href="#printers" data-tab="printers"><span class="i">🖨</span>Printers</a>
+  <a href="#library" data-tab="library"><span class="i">📚</span>Library</a>
+  <a href="#queue" data-tab="queue"><span class="i">☰</span>Queue<span class="badge" id="qbadge" hidden></span></a>
+</nav>
+<div class="toast" id="toast" hidden></div>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const KEY = "forgecontrol.phone.key";
+function getKey() { try { return localStorage.getItem(KEY); } catch { return null; } }
+function setKey(k) { try { k ? localStorage.setItem(KEY, k) : localStorage.removeItem(KEY); } catch {} }
+const idOf = name => "p-" + name.replace(/[^\w-]/g, "_");
+const dur = s => !s ? "" : s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.round(s % 3600 / 60)).padStart(2, "0")}m` : `${Math.max(1, Math.round(s / 60))}m`;
+
+let status = null, queue = [], projects = null, live = {}, armed = {}, busy = {}, notice = {}, pics = {}, rtc = {}, snapTick = Date.now();
+let statusTimer = 0, queueTimer = 0, snapTimer = 0, view = "";
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "Authorization": "Bearer " + getKey(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (r.status === 401) { setKey(null); stopTimers(); showPair("This phone isn't paired with the server any more. Pair it again."); throw new Error("not paired"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("The server answered " + r.status));
+  return j;
+}
+
+function toast(msg, ms = 3500) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+// Pictures from the Library need the phone's key: fetched once, kept as blob URLs.
+const picQueue = []; let picBusy = 0;
+function pic(folder, rel) {
+  const k = folder + "|" + rel;
+  if (pics[k] !== undefined) return pics[k];
+  pics[k] = "";
+  picQueue.push([k, folder, rel]); pumpPics();
+  return "";
+}
+async function pumpPics() {
+  while (picBusy < 4 && picQueue.length) {
+    const [k, folder, rel] = picQueue.shift(); picBusy++;
+    (async () => {
+      try {
+        const r = await fetch(`/api/projects/${encodeURIComponent(folder)}/file?path=${encodeURIComponent(rel.replace(/\\/g, "/"))}`,
+                              { headers: { "Authorization": "Bearer " + getKey() } });
+        if (r.ok) {
+          pics[k] = URL.createObjectURL(await r.blob());
+          document.querySelectorAll("img[data-k]").forEach(img => { if (img.dataset.k === k) img.src = pics[k]; });
+        }
+      } catch {}
+      picBusy--; pumpPics();
+    })();
+  }
+}
+const picImg = (cls, folder, rel) => { const k = folder + "|" + rel; const u = pic(folder, rel); return `<img class="${cls}" data-k="${esc(k)}" ${u ? `src="${u}"` : ""} alt="">`; };
+
+// ---- pairing ----------------------------------------------------------------------------------
+function showPair(msg) {
+  $("#nav").hidden = true; view = "pair";
+  $("#app").innerHTML = `
+    <div class="pair">
+      <img src="/phone/icon.png" alt="">
+      <h1 style="font-size:22px;margin:12px 0 4px">ForgeControl</h1>
+      <div class="muted">On the server PC: ⚙ Settings → Server &amp; clients → Set up… → <b>Pair Device</b>, and type the 6-digit code here.</div>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-label="Pairing code">
+      <input id="pname" class="name" maxlength="40" placeholder="This phone's name" aria-label="This phone's name">
+      <button class="primary" id="pairBtn">Pair this phone</button>
+      <div class="err" id="pairErr">${esc(msg || "")}</div>
+    </div>`;
+  let n = "Phone"; try { n = localStorage.getItem("forgecontrol.phone.name") || n; } catch {}
+  $("#pname").value = n;
+  $("#pairBtn").onclick = pair;
+  $("#code").onkeydown = e => { if (e.key === "Enter") pair(); };
+}
+
+async function pair() {
+  const code = $("#code").value.replace(/\D/g, "");
+  const name = $("#pname").value.trim() || "Phone";
+  if (code.length !== 6) { $("#pairErr").textContent = "The code has 6 digits."; return; }
+  $("#pairBtn").disabled = true; $("#pairErr").textContent = "";
+  try {
+    const r = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, name }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Pairing didn't work.");
+    setKey(j.key);
+    try { localStorage.setItem("forgecontrol.phone.name", name); } catch {}
+    start();
+  } catch (e) { $("#pairErr").textContent = e.message; $("#pairBtn").disabled = false; }
+}
+
+// ---- timers and routing ---------------------------------------------------------------------------
+function stopTimers() { clearInterval(statusTimer); clearInterval(queueTimer); clearInterval(snapTimer); statusTimer = queueTimer = snapTimer = 0; }
+
+function start() {
+  if (!getKey()) { showPair(); return; }
+  stopTimers();
+  $("#nav").hidden = false;
+  refresh(); refreshQueue();
+  statusTimer = setInterval(refresh, 3000);
+  queueTimer = setInterval(refreshQueue, 15000);
+  snapTimer = setInterval(() => { snapTick = Date.now(); updateSnapshots(); }, 4000);
+  route();
+}
+
+window.addEventListener("hashchange", route);
+function route() {
+  if (!getKey()) return;
+  const h = decodeURIComponent(location.hash.slice(1)) || "printers";
+  const [tab, a, b] = h.split("/");
+  document.querySelectorAll("nav a").forEach(x => x.classList.toggle("on", x.dataset.tab === (tab === "project" || tab === "print" ? "library" : tab)));
+  if (tab !== "printers") stopAllRtc();
+  if (tab === "library") showLibrary();
+  else if (tab === "project") showProject(a);
+  else if (tab === "print") showPrint(a, +b);
+  else if (tab === "queue") showQueue();
+  else showPrinters();
+  window.scrollTo(0, 0);
+}
+
+async function refresh() {
+  try {
+    status = await api("/api/phone/status");
+    const conn = $("#conn"); if (conn) conn.textContent = "";
+    if (view === "printers") renderPrinters();
+    if (view === "print") renderPrintChoices();
+    const b = $("#qbadge"); b.hidden = !status.queued; b.textContent = status.queued || "";
+  } catch (e) { const conn = $("#conn"); if (conn) conn.textContent = "Can't reach the server: " + e.message; }
+}
+async function refreshQueue() { try { queue = await api("/api/queue/list"); if (view === "queue") renderQueue(); } catch {} }
+
+const head = (title, back) => `<header>${back ? `<button class="back" onclick="history.back()" aria-label="Back">‹</button>` : `<img src="/phone/icon.png" alt="">`}
+  <h1>${esc(title)}</h1><span class="sub">${esc(status?.server || "")}</span></header><div id="conn" class="err" style="margin:-6px 2px 10px"></div>`;
+
+// ---- printers ---------------------------------------------------------------------------------
+const stateOf = p => !p.online ? "offline" : p.canResume ? "paused" : p.canPause ? "printing" : /error/i.test(p.status) ? "error" : "idle";
+const current = name => status?.printers.find(x => x.name === name);
+
+function showPrinters() {
+  view = "printers";
+  $("#app").innerHTML = head("ForgeControl") + `<div id="printers">${status ? "" : `<div class="banner">Loading…</div>`}</div>
+    <div id="alerts"></div>
+    <div class="faint" style="text-align:center;margin-top:18px">
+      <button onclick="forget()" style="min-height:36px;padding:6px 12px;font-weight:400">Unpair this phone</button></div>`;
+  if (status) renderPrinters();
+}
+
+function renderPrinters() {
+  const box = $("#printers"); if (!box) return;
+  if (box.querySelector(".banner")) box.innerHTML = "";
+  for (const p of status.printers) {
+    let card = document.getElementById(idOf(p.name));
+    if (!card) { card = document.createElement("div"); card.className = "card"; card.id = idOf(p.name); box.appendChild(card); buildCard(card, p); }
+    fillCard(card, p);
+  }
+  renderAlerts();
+}
+
+// Phone alerts come through the ntfy app. Android subscribes from a link; on iPhone the topic is added by hand.
+function renderAlerts() {
+  const box = $("#alerts"); if (!box) return;
+  const a = status?.alerts;
+  const key = a ? a.server + "/" + a.topic : "";
+  if (box.dataset.k === key) return;
+  box.dataset.k = key;
+  if (!a) { box.innerHTML = ""; return; }
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const dflt = a.server === "ntfy.sh";
+  box.innerHTML = `<div class="card"><div class="name">🔔 Alerts on this phone</div>
+    <div class="muted" style="margin-top:4px">Get a notification when a print finishes, fails or needs you, even with this page closed.
+      Install the free <b>ntfy</b> app first.</div>
+    ${ios
+      ? `<ol class="muted" style="padding-left:20px;margin:10px 0 0">
+           <li>In ntfy, tap <b>+</b>.</li>
+           <li>Paste the topic${dflt ? "" : `, tick <b>Use another server</b> and type <b>${esc(a.server)}</b>`}, then <b>Subscribe</b>.</li></ol>
+         <div class="buttons"><button class="primary grow" id="copyTopic">Copy topic</button></div>`
+      : `<div class="buttons"><a class="grow" href="${esc(a.link)}"><button class="primary" style="width:100%">Get alerts in ntfy</button></a>
+           <button id="copyTopic">Copy topic</button></div>`}
+    <div class="faint" style="margin-top:8px;overflow-wrap:anywhere">Topic: ${esc(a.topic)}</div></div>`;
+  $("#copyTopic").onclick = async () => {
+    // The page is plain http over Tailscale, where browsers hide navigator.clipboard: fall back to a selected field.
+    let ok = false;
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(a.topic); ok = true; } } catch {}
+    if (!ok) {
+      const t = document.createElement("input"); t.value = a.topic; t.readOnly = true;
+      t.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+      document.body.appendChild(t); t.focus(); t.setSelectionRange(0, t.value.length);
+      try { ok = document.execCommand("copy"); } catch {}
+      t.remove();
+    }
+    toast(ok ? "Topic copied" : "Couldn't copy: press and hold the topic below to copy it");
+  };
+}
+
+function buildCard(card, p) {
+  card.innerHTML = `
+    <div class="row"><div class="name"></div><span class="pill"></span></div>
+    <div class="cam"><img alt="Camera"><video muted playsinline autoplay hidden></video><span class="tag"></span><div class="none" hidden>No camera</div><button class="camswitch" hidden></button></div>
+    <div class="job"></div><div class="muted jobsub"></div>
+    <div class="bar"><div></div></div>
+    <div class="stats"></div>
+    <div class="tools"></div>
+    <div class="next" hidden><div class="muted nexttext"></div>
+      <div class="buttons" style="margin-top:8px"><button class="primary grow startnext">Bed is clear, start next</button></div></div>
+    <div class="buttons">
+      <button class="pause grow">Pause</button><button class="resume grow">Resume</button>
+      <button class="cancel danger grow">Cancel</button><button class="light">💡</button>
+    </div>
+    <div class="err msg"></div>`;
+  $(".name", card).textContent = p.name;
+  $(".cam img", card).onload = () => { $(".cam img", card).dataset.ok = "1"; $(".cam .none", card).hidden = true; };
+  $(".cam", card).onclick = () => { live[p.name] = !live[p.name]; setCam(card, current(p.name)); };
+  $(".camswitch", card).onclick = e => {
+    e.stopPropagation();
+    useUsb(p.name, !useUsb(p.name));
+    stopRtc(p.name, card);
+    delete $(".cam img", card).dataset.ok;
+    $(".cam img", card).removeAttribute("src");
+    setCam(card, current(p.name));
+  };
+  $(".pause", card).onclick = () => act(p.name, "pause");
+  $(".resume", card).onclick = () => act(p.name, "resume");
+  $(".light", card).onclick = () => act(p.name, "light");
+  $(".cancel", card).onclick = () => {
+    if (!armed[p.name]) { armed[p.name] = setTimeout(() => { armed[p.name] = 0; fillCard(card, current(p.name)); }, 5000); fillCard(card, current(p.name)); return; }
+    clearTimeout(armed[p.name]); armed[p.name] = 0; act(p.name, "cancel");
+  };
+  $(".startnext", card).onclick = () => startNext(p.name);
+  setCam(card, p);
+}
+
+// The camera: a snapshot every few seconds; tapped, live H.264 video over WebRTC straight from the printer (smooth at
+// a fraction of the data), or its MJPEG stream if WebRTC can't connect.
+// A USB camera plugged into the printer: picked per printer on this phone, and the printer's own camera whenever the
+// USB one isn't there.
+function useUsb(name, on) {
+  const k = "usbcam:" + name;
+  if (on === undefined) return localStorage.getItem(k) === "1";
+  if (on) localStorage.setItem(k, "1"); else localStorage.removeItem(k);
+}
+function camOf(p) {
+  const usb = !!p.usbSnapshot && useUsb(p.name);
+  return { usb, snapshot: usb ? p.usbSnapshot : p.snapshot, stream: usb ? p.usbStream : p.stream };
+}
+
+function setCam(card, p) {
+  const img = $(".cam img", card), video = $(".cam video", card), tag = $(".cam .tag", card);
+  const sw = $(".camswitch", card), c = camOf(p);
+  sw.hidden = !p.usbSnapshot;
+  sw.textContent = c.usb ? "📷 USB" : "📷 Built-in";
+  // The USB camera went away while it was showing: drop back to the printer's own.
+  if (rtc[p.name] && rtc[p.name].usb !== c.usb) stopRtc(p.name, card);
+  p = { ...p, snapshot: c.snapshot, stream: c.stream };
+  if (!p.snapshot) { img.removeAttribute("src"); $(".cam .none", card).hidden = false; return; }
+  if (live[p.name] && !document.hidden) {
+    tag.textContent = rtc[p.name]?.playing ? "● Live · tap to stop" : rtc[p.name]?.mjpeg ? "● Live · tap to stop" : "Connecting…";
+    if (!rtc[p.name]) startRtc(card, p);
+    return;
+  }
+  stopRtc(p.name, card);
+  tag.textContent = "Tap for live video";
+  const next = new Image();
+  next.onload = () => { if (!live[p.name]) img.src = next.src; };
+  next.onerror = () => { if (!img.dataset.ok) $(".cam .none", card).hidden = false; };
+  next.src = p.snapshot + "?t=" + snapTick;
+}
+
+async function startRtc(card, p) {
+  const video = $(".cam video", card), img = $(".cam img", card), tag = $(".cam .tag", card);
+  const usb = camOf(p).usb;
+  const s = rtc[p.name] = { pc: null, playing: false, mjpeg: false, usb };
+  const fallback = why => {
+    if (rtc[p.name] !== s || s.playing || s.mjpeg) return;
+    try { s.pc?.close(); } catch {}
+    s.mjpeg = true; video.hidden = true; img.src = p.stream; tag.textContent = "● Live · tap to stop";
+  };
+  const timer = setTimeout(() => fallback("timeout"), 12000);
+  try {
+    if (!window.RTCPeerConnection) throw new Error("no WebRTC");
+    const post = b => api(`/api/phone/webrtc/${encodeURIComponent(p.name)}${usb ? "?cam=usb" : ""}`, b);
+    const offer = await post({ type: "request", iceServers: [], keepAlive: true });
+    if (rtc[p.name] !== s) return;
+    const pc = s.pc = new RTCPeerConnection({ iceServers: [] });
+    pc.ondatachannel = e => { e.channel.onmessage = () => { try { e.channel.send("pong"); } catch {} }; };
+    pc.ontrack = e => { video.srcObject = e.streams[0] || new MediaStream([e.track]); video.play().catch(() => {}); };
+    pc.onicecandidate = e => {
+      if (e.candidate && e.candidate.candidate)
+        post({ type: "remote_candidate", id: offer.id, candidates: [{ candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }] }).catch(() => {});
+    };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === "failed") fallback("failed"); };
+    video.onplaying = () => { if (rtc[p.name] !== s) return; s.playing = true; clearTimeout(timer); video.hidden = false; tag.textContent = "● Live · tap to stop"; };
+    await pc.setRemoteDescription({ type: "offer", sdp: offer.sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await post({ type: "answer", id: offer.id, sdp: answer.sdp });
+  } catch { clearTimeout(timer); fallback("error"); }
+}
+
+function stopRtc(name, card) {
+  const s = rtc[name]; if (!s) return;
+  delete rtc[name];
+  try { s.pc?.close(); } catch {}
+  if (card) { const v = $(".cam video", card); v.srcObject = null; v.hidden = true; }
+}
+function stopAllRtc() { for (const n of Object.keys(rtc)) { stopRtc(n, document.getElementById(idOf(n))); live[n] = false; } }
+
+function updateSnapshots() {
+  if (!status || document.hidden || view !== "printers") return;
+  for (const p of status.printers) { const card = document.getElementById(idOf(p.name)); if (card && !live[p.name]) setCam(card, p); }
+}
+
+function fillCard(card, p) {
+  const st = stateOf(p);
+  const pill = $(".pill", card);
+  pill.className = "pill " + st;
+  pill.textContent = p.online ? (p.status || "Ready") : "Offline";
+  $(".job", card).textContent = p.job || (p.online ? "Not printing" : "");
+  $(".jobsub", card).textContent = p.jobSub || "";
+  $(".bar", card).hidden = !p.job;
+  $(".bar > div", card).style.width = Math.round((p.progress || 0) * 100) + "%";
+  const stats = [];
+  if (p.job) stats.push(`<span><b>${Math.round((p.progress || 0) * 100)}%</b></span>`);
+  if (p.timeLeft) stats.push(`<span>${esc(p.timeLeft)}</span>`);
+  if (p.eta) stats.push(`<span>${esc(p.eta)}</span>`);
+  if (p.bed) stats.push(`<span>${esc(p.bed)}</span>`);
+  if (p.chamber) stats.push(`<span>${esc(p.chamber)}</span>`);
+  $(".stats", card).innerHTML = stats.join("");
+  $(".tools", card).innerHTML = p.online ? p.tools.map(t => `
+    <div class="tool${t.active ? " active" : ""}">
+      <div class="t">${esc(t.label)}</div>
+      <div class="temp">${esc(t.temp || "–")}</div>
+      <div class="fil">${t.color ? `<span class="dot" style="background:${esc(t.color)}"></span>` : ""}${esc(t.filament || "Empty")}</div>
+    </div>`).join("") : "";
+  const b = busy[p.name] || p.busy;
+  $(".pause", card).hidden = !p.canPause; $(".pause", card).disabled = b;
+  $(".resume", card).hidden = !p.canResume; $(".resume", card).disabled = b;
+  const cancel = $(".cancel", card);
+  cancel.hidden = !p.canCancel; cancel.disabled = b;
+  cancel.classList.toggle("armed", !!armed[p.name]);
+  cancel.textContent = armed[p.name] ? "Tap again to cancel" : "Cancel";
+  const light = $(".light", card);
+  light.hidden = !p.hasLight; light.disabled = b || !p.online;
+  light.textContent = p.lightOn ? "💡 On" : "💡 Off";
+  $(".next", card).hidden = !p.nextUp;
+  $(".nexttext", card).textContent = p.nextUp || "";
+  $(".startnext", card).disabled = b;
+  $(".msg", card).textContent = notice[p.name] || p.error || "";
+}
+
+async function act(name, action) {
+  busy[name] = true; notice[name] = ""; const card = document.getElementById(idOf(name)); if (card) fillCard(card, current(name));
+  try { await api("/api/phone/action", { printer: name, action }); }
+  catch (e) { notice[name] = e.message; setTimeout(() => { notice[name] = ""; }, 8000); }
+  busy[name] = false; refresh();
+}
+
+async function startNext(name) {
+  busy[name] = true; notice[name] = "Starting the next plate (re-slicing first if needed)…";
+  const card = document.getElementById(idOf(name)); if (card) fillCard(card, current(name));
+  try { await api("/api/runs/next", { printer: name }); notice[name] = ""; toast("Started on " + name + "."); }
+  catch (e) { notice[name] = e.message; setTimeout(() => { notice[name] = ""; }, 8000); }
+  busy[name] = false; refresh(); refreshQueue();
+}
+
+// ---- library ----------------------------------------------------------------------------------
+let libSearch = "", libCollection = "";
+try { libCollection = localStorage.getItem("forgecontrol.phone.collection") || ""; } catch {}
+
+async function loadProjects(force) {
+  if (projects && !force) return projects;
+  projects = await api("/api/projects");
+  return projects;
+}
+
+const proj = folder => projects?.find(x => x.folder === folder);
+const plateThumb = (pr, i) => pr.project.plates[i]?.thumbnail || "cover.png";
+const colours = list => `<span class="dots">${(list || []).map(c => `<span class="dot" style="background:${esc(c)}"></span>`).join("")}</span>`;
+
+function subtitle(pr) {
+  const p = pr.project;
+  if (p.plates.length > 1) {
+    const printed = new Set((p.history || []).map(h => h.plate)).size;
+    return `${p.plates.length} plates · ${printed} printed`;
+  }
+  const n = (p.history || []).length;
+  return n === 0 ? "Not printed yet" : n === 1 ? "Printed once" : `Printed ${n}×`;
+}
+
+async function showLibrary() {
+  view = "library";
+  $("#app").innerHTML = head("Library") + `
+    <div class="filters"><input type="search" id="lsearch" placeholder="Search" aria-label="Search the Library">
+      <select id="lcoll" aria-label="Collection"></select></div>
+    <div id="lib"><div class="banner">Loading…</div></div>`;
+  $("#lsearch").value = libSearch;
+  $("#lsearch").oninput = () => { libSearch = $("#lsearch").value; renderLibrary(); };
+  $("#lcoll").onchange = () => { libCollection = $("#lcoll").value; try { localStorage.setItem("forgecontrol.phone.collection", libCollection); } catch {} renderLibrary(); };
+  try { await loadProjects(true); if (view === "library") renderLibrary(); }
+  catch (e) { $("#lib").innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
+}
+
+function renderLibrary() {
+  const all = projects || [];
+  const cols = [...new Set(all.flatMap(x => x.project.collections || []))].sort((a, b) => a.localeCompare(b));
+  if (libCollection && !cols.includes(libCollection)) libCollection = "";
+  $("#lcoll").innerHTML = `<option value="">All projects</option>` + cols.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  $("#lcoll").value = libCollection;
+  $("#lcoll").hidden = cols.length === 0;
+  const q = libSearch.trim().toLowerCase();
+  const shown = all.filter(x => (!libCollection || (x.project.collections || []).includes(libCollection))
+    && (!q || x.project.name.toLowerCase().includes(q) || (x.project.collections || []).some(c => c.toLowerCase().includes(q))))
+    .sort((a, b) => a.project.number - b.project.number);
+  $("#lib").innerHTML = shown.length === 0 ? `<div class="banner">${all.length ? "Nothing matches." : "The Library is empty."}</div>`
+    : `<div class="grid">${shown.map(x => `
+      <a class="tile" href="#${x.project.plates.length > 1 ? "project/" + encodeURIComponent(x.folder) : "print/" + encodeURIComponent(x.folder) + "/0"}">
+        ${picImg("pic", x.folder, "cover.png")}
+        <div class="txt"><div class="title">#${x.project.number} ${esc(x.project.name)}</div><div class="faint">${esc(subtitle(x))}</div></div>
+      </a>`).join("")}</div>`;
+}
+
+async function showProject(folder) {
+  view = "project";
+  $("#app").innerHTML = head("Project", true) + `<div id="pv"><div class="banner">Loading…</div></div>`;
+  try { await loadProjects(); } catch (e) { $("#pv").innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
+  const pr = proj(folder);
+  if (!pr) { $("#pv").innerHTML = `<div class="banner">That project isn't in the Library any more.</div>`; return; }
+  const p = pr.project;
+  $("h1").textContent = `#${p.number} ${p.name}`;
+  const printedPlates = new Set((p.history || []).map(h => h.plate));
+  $("#pv").innerHTML = `${picImg("hero", folder, "cover.png")}
+    <div class="card">${p.plates.map((pl, i) => `
+      <a class="plate" href="#print/${encodeURIComponent(folder)}/${i}">
+        ${picImg("thumb", folder, plateThumb(pr, i))}
+        <div class="grow" style="min-width:0"><div class="title">${esc(pl.name || "Plate " + (i + 1))}</div>
+          <div class="faint">${dur(pl.estimatedSeconds)} · ${Math.round(pl.weightG)} g · ${printedPlates.has(i) ? "printed" : "not printed yet"}</div></div>
+        ${colours(pl.filaments.map(f => f.color))}<span class="chev">›</span>
+      </a>`).join("")}</div>`;
+}
+
+// ---- printing a plate ---------------------------------------------------------------------------
+let printCtx = null;   // { folder, plate, printer, check, bed, armedAnyway }
+
+async function showPrint(folder, plate) {
+  view = "print";
+  $("#app").innerHTML = head("Print", true) + `<div id="pr"><div class="banner">Loading…</div></div>`;
+  try { await loadProjects(); } catch (e) { $("#pr").innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
+  const pr = proj(folder);
+  if (!pr || !pr.project.plates[plate]) { $("#pr").innerHTML = `<div class="banner">That plate isn't in the Library any more.</div>`; return; }
+  const p = pr.project, pl = p.plates[plate], multi = p.plates.length > 1;
+  $("h1").textContent = multi ? (pl.name || "Plate " + (plate + 1)) : `#${p.number} ${p.name}`;
+  const keep = printCtx && printCtx.folder === folder && printCtx.plate === plate ? printCtx.printer : null;
+  printCtx = { folder, plate, printer: keep, check: null, bed: false, anyway: 0 };
+  $("#pr").innerHTML = `
+    ${picImg("hero", folder, plateThumb(pr, plate))}
+    <div class="card">
+      ${multi ? `<div class="faint">#${p.number} ${esc(p.name)}</div>` : ""}
+      <div class="row" style="margin-top:2px"><div class="grow muted">${dur(pl.estimatedSeconds)} · ${Math.round(pl.weightG)} g</div>${colours(pl.filaments.map(f => f.color))}</div>
+    </div>
+    <h2>Printer</h2><div class="seg" id="printers"></div>
+    <div class="card" id="checkCard" style="margin-top:14px" hidden></div>
+    <div id="printActions" hidden>
+      <label class="bed"><input type="checkbox" id="bed"> The bed is clear</label>
+      <div class="buttons"><button class="primary grow" id="printBtn">Print</button><button class="grow" id="queueBtn">Add to queue</button></div>
+      <div class="err" id="printErr"></div>
+    </div>`;
+  $("#bed").onchange = () => { printCtx.bed = $("#bed").checked; renderPrintButtons(); };
+  $("#printBtn").onclick = doPrint;
+  $("#queueBtn").onclick = doQueue;
+  renderPrintChoices();
+  if (!printCtx.printer && status) {
+    const free = status.printers.find(x => x.canStart);
+    if (free) choosePrinter(free.name);
+  } else if (printCtx.printer) choosePrinter(printCtx.printer);
+}
+
+function renderPrintChoices() {
+  const box = $("#printers"); if (!box || !status || !printCtx) return;
+  // The buttons are made once and then updated in place (a button replaced mid-tap loses the tap).
+  const names = status.printers.map(x => x.name).join("|");
+  if (box.dataset.names !== names) {
+    box.dataset.names = names;
+    box.innerHTML = status.printers.map(x => `<button data-n="${esc(x.name)}">${esc(x.name)}<span class="s"></span></button>`).join("");
+    box.querySelectorAll("button").forEach(b => b.onclick = () => choosePrinter(b.dataset.n));
+  }
+  box.querySelectorAll("button").forEach(b => {
+    const x = current(b.dataset.n); if (!x) return;
+    b.classList.toggle("on", x.name === printCtx.printer);
+    $(".s", b).textContent = !x.online ? "Offline" : x.canStart ? "Ready" : x.canPause || x.canResume ? "Printing · can queue" : (x.status || "Busy");
+  });
+  renderPrintButtons();
+}
+
+async function choosePrinter(name) {
+  printCtx.printer = name; printCtx.check = null; printCtx.anyway = 0;
+  renderPrintChoices();
+  const card = $("#checkCard"); card.hidden = false; card.innerHTML = `<div class="faint">Checking ${esc(name)}…</div>`;
+  $("#printActions").hidden = false; $("#printErr").textContent = "";
+  try {
+    const c = await api("/api/phone/check", { folder: printCtx.folder, plate: printCtx.plate, printer: name });
+    if (!printCtx || printCtx.printer !== name) return;
+    printCtx.check = c;
+    card.innerHTML = `
+      <div class="muted" style="margin-bottom:8px">${esc(c.summary)}</div>
+      ${c.problem ? `<div class="err" style="margin:0 0 8px">${esc(c.problem)}</div>` : ""}
+      ${c.rows.length === 0 ? `<div class="faint">No filament details were saved with this plate.</div>` : c.rows.map(r => `
+        <div class="check"><span class="h">T${r.head}</span>
+          <div><div><span class="dot" style="background:${esc(r.needColor || "transparent")}"></span> ${esc(r.needType)} <span class="faint">${esc(r.needName)}</span></div>
+            <div class="faint">${r.head !== r.tool ? `sliced as T${r.tool} · ` : ""}loaded: ${r.loadedColor ? `<span class="dot" style="background:${esc(r.loadedColor)}"></span> ` : ""}${esc(r.loaded || "nothing")}</div></div>
+          <div class="v ${r.ok && !r.verdict.includes("⚠") ? "ok" : "warn"}">${esc(r.verdict)}</div></div>`).join("")}`;
+  } catch (e) { card.innerHTML = `<div class="err" style="margin:0">${esc(e.message)}</div>`; }
+  renderPrintButtons();
+}
+
+function renderPrintButtons() {
+  const pb = $("#printBtn"), qb = $("#queueBtn"); if (!pb || !printCtx) return;
+  const c = printCtx.check, p = current(printCtx.printer);
+  const blocked = !c || !!c.problem;
+  pb.disabled = blocked || !p?.canStart || !printCtx.bed;
+  pb.textContent = printCtx.anyway ? "Tap again to print anyway" : c && c.mismatches > 0 ? `Print (${c.mismatches} don't match)` : "Print";
+  pb.classList.toggle("armed", !!printCtx.anyway);
+  qb.disabled = blocked;
+  $("#bed").disabled = !p?.canStart;
+  if (p && !p.canStart && !blocked) $("#printErr").textContent = `${p.name} is busy: Add to queue puts it next in line.`;
+  else if ($("#printErr").textContent.endsWith("next in line.")) $("#printErr").textContent = "";
+}
+
+async function doPrint() {
+  const c = printCtx.check;
+  if (c.mismatches > 0 && !printCtx.anyway) {
+    printCtx.anyway = setTimeout(() => { printCtx.anyway = 0; renderPrintButtons(); }, 5000);
+    renderPrintButtons(); return;
+  }
+  clearTimeout(printCtx.anyway); printCtx.anyway = 0;
+  const name = printCtx.printer;
+  $("#printBtn").disabled = $("#queueBtn").disabled = true;
+  $("#printErr").textContent = c.action === "Reslice" ? "Re-slicing for " + name + " and starting…" : "Sending to " + name + "…";
+  try {
+    await api("/api/print", { folder: printCtx.folder, plate: printCtx.plate, printer: name, moves: c.moves });
+    toast("Printing on " + name + ".");
+    location.hash = "#printers";
+  } catch (e) { $("#printErr").textContent = e.message; renderPrintButtons(); }
+}
+
+async function doQueue() {
+  const c = printCtx.check, name = printCtx.printer;
+  $("#printBtn").disabled = $("#queueBtn").disabled = true;
+  try {
+    const r = await api("/api/queue", { folder: printCtx.folder, plate: printCtx.plate, printer: name, moves: c.moves });
+    toast(`Added to ${name}'s queue (${r.waiting} waiting).`);
+    refreshQueue();
+    history.back();
+  } catch (e) { $("#printErr").textContent = e.message; renderPrintButtons(); }
+}
+
+// ---- queue ------------------------------------------------------------------------------------
+function showQueue() {
+  view = "queue";
+  $("#app").innerHTML = head("Queue") + `<div class="card" id="queue"><div class="faint">Loading…</div></div>`;
+  renderQueue(); refreshQueue();
+}
+
+function renderQueue() {
+  const el = $("#queue"); if (!el) return;
+  const waiting = (queue || []).filter(q => q.status !== "done");
+  if (!waiting.length) { el.innerHTML = `<div class="faint">Nothing waiting.</div>`; return; }
+  el.innerHTML = waiting.map(q => {
+    const who = q.status === "printing" ? `● Printing on ${esc(q.printer || "")}` : `Waiting for ${esc(q.for || "any free printer")}`;
+    return `<div class="q">${picImg("thumb", q.folder, q.thumb || "cover.png")}
+      <div class="main"><div class="title">#${q.number} ${esc(q.project)}${q.multiPlate ? " · " + esc(q.plateLabel) : ""}</div>
+      <div class="muted">${who}${q.seconds ? " · " + dur(q.seconds) : ""}</div></div>${colours(q.colors)}</div>`;
+  }).join("");
+}
+
+function forget() { setKey(null); stopTimers(); stopAllRtc(); status = null; projects = null; showPair("Unpaired. To remove it from the server too: Server and clients → Remove."); }
+
+// Pause the camera and updates while the page isn't on screen (saves the phone's data and battery).
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopTimers(); stopAllRtc();
+    document.querySelectorAll(".cam img").forEach(img => img.removeAttribute("src"));
+  } else if (getKey()) start();
+});
+
+start();
+</script>
+</body>
+</html>
+""";
+}

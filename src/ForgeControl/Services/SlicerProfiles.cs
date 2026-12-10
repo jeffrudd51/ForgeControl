@@ -1,0 +1,233 @@
+using System.IO;
+using System.Text.Json.Nodes;
+
+namespace ForgeControl.Services;
+
+/// <summary>
+/// Reads our slicer's presets straight from disk: your own (%APPDATA%\ForgeControl\slicer\user\…) and the slicer's
+/// built-in ones (resources\profiles). User presets only store what differs from their parent, so <see cref="Flatten"/>
+/// walks the "inherits" chain to build the full setting list the command-line slicer needs. (The name is from when
+/// this was the slicer; the slicer itself isn't read any more.)
+/// </summary>
+public static class SlicerProfiles
+{
+    /// <summary>The slicer's settings folder (<see cref="Slicers.DataDir"/>).</summary>
+    public static string AppData => Slicers.DataDir;
+
+    /// <summary>orca-slicer.exe, or null when the slicer isn't set up.</summary>
+    public static string? Exe => Slicers.Exe;
+
+    /// <summary>What messages call the slicer.</summary>
+    public const string SlicerName = "Forge Slicer";
+
+    /// <summary>The Library card menu's "Open in the slicer".</summary>
+    public const string OpenInLabel = "Open in Forge Slicer";
+
+    static string? ResourcesDir => Exe is { } e ? Path.Combine(Path.GetDirectoryName(e)!, "resources", "profiles") : null;
+
+    /// <summary>Your own preset folders (user\default\filament, user\&lt;account&gt;\filament …).</summary>
+    static IEnumerable<string> UserDirs(string type)
+    {
+        var user = Path.Combine(AppData, "user");
+        if (!Directory.Exists(user)) yield break;
+        foreach (var d in Directory.EnumerateDirectories(user))
+        {
+            var t = Path.Combine(d, type);
+            if (Directory.Exists(t)) yield return t;
+        }
+    }
+
+    // Your own presets are few and change: read them all, again after Reload. The slicer's built-in ones are ~15,000 files
+    // that only change when the slicer is updated: list their file names once and read a file only when a chain needs it.
+    static readonly object Gate = new();
+    static readonly Dictionary<string, Dictionary<string, (JsonObject Json, string File)>> UserIndex = new();
+    static string? _builtInRoot;
+    static readonly Dictionary<string, Dictionary<string, List<string>>> BuiltInByStem = new();   // type → file name → files
+    static readonly Dictionary<string, Dictionary<string, (JsonObject Json, string File)>> BuiltInByName = new();   // full read, only if needed
+    static readonly Dictionary<string, JsonObject?> Parsed = new(StringComparer.OrdinalIgnoreCase);
+
+    static JsonObject? Parse(string file)
+    {
+        if (Parsed.TryGetValue(file, out var j)) return j;
+        try { j = JsonNode.Parse(File.ReadAllText(file)) as JsonObject; } catch { j = null; }
+        return Parsed[file] = j;
+    }
+
+    static string? NameOf(JsonObject? j) => j?["name"] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+
+    static Dictionary<string, (JsonObject Json, string File)> User(string type)
+    {
+        if (UserIndex.TryGetValue(type, out var map)) return map;
+        map = new(StringComparer.Ordinal);
+        foreach (var f in UserDirs(type).SelectMany(d => Directory.EnumerateFiles(d, "*.json")))
+        {
+            try
+            {
+                if (JsonNode.Parse(File.ReadAllText(f)) is JsonObject j && NameOf(j) is { } n && !map.ContainsKey(n)) map[n] = (j, f);
+            }
+            catch { /* not a preset */ }
+        }
+        return UserIndex[type] = map;
+    }
+
+    /// <summary>Built-in files of a type (vendor\filament\x.json, OrcaFilamentLibrary\filament\SUNLU\x.json) by file name.</summary>
+    static Dictionary<string, List<string>> Stems(string type)
+    {
+        var res = ResourcesDir;
+        if (res != _builtInRoot) { BuiltInByStem.Clear(); BuiltInByName.Clear(); Parsed.Clear(); _builtInRoot = res; }
+        if (BuiltInByStem.TryGetValue(type, out var stems)) return stems;
+        stems = new(StringComparer.Ordinal);
+        if (res != null && Directory.Exists(res))
+        {
+            var marker = $"{Path.DirectorySeparatorChar}{type}{Path.DirectorySeparatorChar}";
+            foreach (var f in Directory.EnumerateFiles(res, "*.json", SearchOption.AllDirectories).Where(f => f.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+            {
+                var stem = Path.GetFileNameWithoutExtension(f);
+                if (!stems.TryGetValue(stem, out var list)) stems[stem] = list = new();
+                list.Add(f);
+            }
+        }
+        return BuiltInByStem[type] = stems;
+    }
+
+    /// <summary>A preset by name: yours first (they win), then the slicer's built-in ones.</summary>
+    static (JsonObject Json, string File)? Find(string type, string name)
+    {
+        lock (Gate)
+        {
+            if (User(type).TryGetValue(name, out var u)) return u;
+            // Built-in files are almost always named after their preset.
+            if (Stems(type).TryGetValue(name, out var files))
+                foreach (var f in files)
+                    if (Parse(f) is { } j && NameOf(j) == name) return (j, f);
+            // Otherwise read them all, once (kept until the slicer changes).
+            if (!BuiltInByName.TryGetValue(type, out var all))
+            {
+                all = new(StringComparer.Ordinal);
+                foreach (var f in Stems(type).Values.SelectMany(x => x))
+                    if (Parse(f) is { } j && NameOf(j) is { } n && !all.ContainsKey(n)) all[n] = (j, f);
+                BuiltInByName[type] = all;
+            }
+            return all.TryGetValue(name, out var b) ? b : null;
+        }
+    }
+
+    /// <summary>Forget your presets as read, so edits made in the slicer are picked up (the built-in ones stay).</summary>
+    public static void Reload() { Slicers.Refresh(); lock (Gate) UserIndex.Clear(); }
+
+    /// <summary>The preset's file (for cache keys: a changed file means a new slice).</summary>
+    public static string? FileOf(string type, string name) => Find(type, name)?.File;
+
+    /// <summary>Every setting of a preset, parents first, the preset's own values on top.</summary>
+    public static JsonObject Flatten(string type, string name)
+    {
+        var chain = new List<JsonObject>();
+        for (var n = name; !string.IsNullOrEmpty(n);)
+        {
+            if (Find(type, n) is not { } p) throw new InvalidOperationException($"{SlicerName} {type} profile \"{n}\" wasn't found.");
+            chain.Insert(0, p.Json);
+            if (chain.Count > 20) break;
+            n = p.Json["inherits"]?.GetValue<string>();
+        }
+        var full = new JsonObject();
+        foreach (var p in chain)
+            foreach (var (k, v) in p)
+            {
+                // An empty list (the slicer's own window can save "default_filament_colour": []) crashes its command line:
+                // keep the parent's value, or leave it out so the slicer uses its default.
+                if (v is JsonArray { Count: 0 }) continue;
+                full[k] = v?.DeepClone();
+            }
+        full.Remove("inherits");
+        full["name"] = name;
+        full["from"] = "User";
+        // Saved presets leave the type out: without it the slicer's command line loads every saved preset to work it out,
+        // and one broken preset anywhere then stops the whole job.
+        full["type"] = type;
+        return full;
+    }
+
+    static string Str(JsonNode? n) => n switch
+    {
+        JsonArray a => a.Count > 0 ? a[0]?.ToString() ?? "" : "",
+        null => "",
+        _ => n.ToString(),
+    };
+
+    // ---- printers --------------------------------------------------------------------------
+
+    /// <summary>Your slicer printer profile whose print host is this printer ("Work - Snapmaker U1 (0.4 nozzle)" ↔ 100.68.0.26).</summary>
+    public static string? MachineFor(string host)
+    {
+        var matches = MachineProfiles().Where(m => m.Host.Equals(host, StringComparison.OrdinalIgnoreCase)).Select(m => m.Name)
+                                       .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        if (matches.Count > 1 && Warned.Add(host + "|" + string.Join("|", matches)))
+            Log.Warn($"Slicer: {matches.Count} printer profiles send to {host} ({string.Join(", ", matches)}); using \"{matches[0]}\". " +
+                     "Keep one per printer so its Z offset is the one used.");
+        return matches.FirstOrDefault();
+    }
+
+    static readonly HashSet<string> Warned = new();
+
+    /// <summary>Your own the slicer printer profiles and the address each one sends prints to.</summary>
+    public static List<(string Name, string Host)> MachineProfiles()
+    {
+        var list = new List<(string, string)>();
+        foreach (var dir in UserDirs("machine"))
+            foreach (var f in Directory.EnumerateFiles(dir, "*.json"))
+            {
+                try
+                {
+                    if (JsonNode.Parse(File.ReadAllText(f)) is not JsonObject j || j["name"]?.GetValue<string>() is not { Length: > 0 } n) continue;
+                    var ph = (j["print_host"]?.GetValue<string>() ?? "").Replace("http://", "").Replace("https://", "").Split('/', ':')[0];
+                    list.Add((n, ph));
+                }
+                catch (Exception e) { if (Warned.Add(f)) Log.Warn($"Slicer: the printer profile {Path.GetFileName(f)} can't be read", e); }
+            }
+        return list;
+    }
+
+    public static double ZOffset(string machine)
+    {
+        try { return double.TryParse(Str(Flatten("machine", machine)["z_offset"]), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var z) ? z : 0; }
+        catch { return 0; }
+    }
+
+    // ---- choices for converting a project ---------------------------------------------------
+
+    /// <summary>Names of your own presets of a type.</summary>
+    public static List<string> UserNames(string type)
+    {
+        lock (Gate) return User(type).Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The preset it's built on ("Snapmaker PLA Basic @U1"), or "" for a built-in one.</summary>
+    public static string ParentOf(string type, string name) => Find(type, name)?.Json["inherits"]?.ToString() ?? "";
+
+    /// <summary>A filament preset's material ("PLA", "PETG"), "" if it can't be read.</summary>
+    public static string FilamentType(string name)
+    {
+        try { return Str(Flatten("filament", name)["filament_type"]); } catch { return ""; }
+    }
+
+    // ---- filaments -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Snapmaker's own filament presets for the U1 with a 0.4 nozzle ("Snapmaker PLA Silk @U1", "Generic PETG @U1 0.4
+    /// nozzle"): the ones a new preset of yours is built on. Not the "base" ones (not selectable) or other nozzles.
+    /// </summary>
+    public static List<string> U1Filaments()
+    {
+        if (ResourcesDir is not { } res) return new();
+        var dir = Path.Combine(res, "Snapmaker", "filament");
+        if (!Directory.Exists(dir)) return new();
+        return Directory.EnumerateFiles(dir, "*@U1*.json").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+            .Where(n => !n.EndsWith(" base", StringComparison.OrdinalIgnoreCase) && (!n.Contains(" nozzle") || n.EndsWith("0.4 nozzle")))
+            .Where(n => Find("filament", n) != null)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>"Sunlu PETG (Claude 2026-11-02)" → "Sunlu PETG".</summary>
+    public static string Pretty(string name) =>
+        System.Text.RegularExpressions.Regex.Replace(name, @"\s*\((Claude|AI)[^)]*\)\s*$", "").Replace(" @System", "").Trim();
+}

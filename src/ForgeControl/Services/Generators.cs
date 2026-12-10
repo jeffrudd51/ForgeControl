@@ -1,0 +1,336 @@
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace ForgeControl.Services;
+
+/// <summary>
+/// One piece of a generated model and the filament (1-based, in the order given) it prints with. Pieces of the same
+/// <c>Group</c> are one object (letters on their plate); different groups print as separate objects (a box and its lid).
+/// </summary>
+public sealed record GeneratedPart(string Name, Mesh Mesh, int Filament = 1, string Group = "main");
+
+/// <summary>A generated model, sliced and ready: the gcode for the printer, the slicer project to tweak it, the estimates.</summary>
+public sealed record GeneratedPrint(string Title, string Gcode, string Project, double Minutes, double Grams);
+
+/// <summary>
+/// The Tools generators and the filament swatch: models made in code, laid out and sliced by the slicer's command line with
+/// your presets (several filaments for a two-color piece), then renumbered to the toolheads chosen.
+/// </summary>
+public static class Generators
+{
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static string Root => Path.Combine(AppSettings.LocalFolder, "generators");
+
+    /// <summary>
+    /// Slices the parts with your printer profile, a process preset and one filament preset per color; heads[i] is the
+    /// toolhead filament i+1 prints from. <paramref name="tweak"/> changes the process for this print only (vase mode…).
+    /// </summary>
+    public static async Task<GeneratedPrint> SliceAsync(string title, IReadOnlyList<GeneratedPart> parts, string machineName, string processName,
+                                                       IReadOnlyList<string> filaments, IReadOnlyList<int> heads, int headCount,
+                                                       Action<JsonObject>? tweak, IProgress<string>? status, CancellationToken ct,
+                                                       IReadOnlyList<System.Windows.Media.Color>? colors = null)
+    {
+        if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't installed on this PC.");
+        if (filaments.Count == 0 || filaments.Count != heads.Count) throw new ArgumentException("One toolhead per filament.");
+        SlicerProfiles.Reload();
+        var work = Path.Combine(Root, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4]);
+        Directory.CreateDirectory(work);
+        Cleanup();
+
+        var machine = SlicerProfiles.Flatten("machine", machineName);
+        var process = SlicerProfiles.Flatten("process", processName);
+        // The process is used with your own printer profile, not the one it was made for.
+        process["compatible_printers"] = new JsonArray(JsonValue.Create(machineName));
+        process["compatible_printers_condition"] = "";
+        tweak?.Invoke(process);
+        var files = new List<string>();
+        void Write(string name, JsonObject o) { var f = Path.Combine(work, name); File.WriteAllText(f, o.ToJsonString()); files.Add(f); }
+        Write("machine.json", machine);
+        Write("process.json", process);
+        var filFiles = new List<string>();
+        for (var i = 0; i < filaments.Count; i++)
+        {
+            var f = Path.Combine(work, $"filament_{i + 1}.json");
+            await File.WriteAllTextAsync(f, SlicerProfiles.Flatten("filament", filaments[i]).ToJsonString(), ct);
+            filFiles.Add(f);
+        }
+        var stls = new List<string>();
+        foreach (var p in parts)
+        {
+            var f = Path.Combine(work, p.Name + ".stl");
+            p.Mesh.WriteStl(f);
+            stls.Add(f);
+        }
+
+        // 1. Lay it out as a slicer project (what Open in slicer opens), parts joined into one object when there are several.
+        status?.Report($"Laying out {title}…");
+        var safe = ProjectStore.SafeName(title) is { Length: > 0 } s ? s : "Generated";
+        var project = Path.Combine(work, safe + ".3mf");
+        var args = new List<string> { "--load-settings", $"{files[0]};{files[1]}", "--load-filaments", string.Join(";", filFiles),
+                                      "--arrange", "1", "--export-3mf", Path.GetFileName(project), "--outputdir", work };
+        args.AddRange(stls);
+        await RunAsync("laying it out", work, ct, args.ToArray());
+        if (!File.Exists(project)) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} didn't lay it out. Its log is in {work}.");
+        if (parts.GroupBy(p => p.Group).Any(g => g.Count() > 1))
+        {
+            var byName = parts.ToDictionary(p => p.Name + ".stl", p => p, StringComparer.OrdinalIgnoreCase);
+            Slicer3mf.JoinAsParts(project, n => byName.TryGetValue(n, out var p) ? p.Group : n, n => byName.TryGetValue(n, out var p) ? p.Filament : 1);
+        }
+
+        // 2. Slice it. A prime tower the slicer left on the model is moved, as when converting.
+        status?.Report($"Slicing {title} with {SlicerProfiles.SlicerName}…");
+        var outDir = Path.Combine(work, "out");
+        Directory.CreateDirectory(outDir);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await RunAsync("slicing", work, ct, "--slice", "0", "--load-settings", files[0], "--outputdir", outDir, project);
+                break;
+            }
+            catch (InvalidOperationException) when (attempt <= 3 && ProjectConverter.TowerConflictPlate(work) is int plate
+                                                    && ProjectConverter.MovePrimeTower(project, plate, machine, attempt))
+            {
+                status?.Report("Moving the prime tower off the model and slicing again…");
+            }
+        }
+        var sliced = Directory.EnumerateFiles(outDir, "*.gcode").FirstOrDefault()
+                     ?? throw new InvalidOperationException($"{SlicerProfiles.SlicerName} sliced nothing. Its log is in {work}.");
+
+        // 3. The picture for the printer's screen (drawn here: the slicer's was made before the parts were joined), and the toolheads chosen.
+        var picture = Preview(parts, colors);
+        if (picture.Length > 0) ProjectConverter.AddThumbnails(sliced, picture, ProjectConverter.ThumbnailSizes(machine));
+        else
+            using (var zip = ZipFile.OpenRead(project))
+                if (ProjectConverter.ReadBytes(zip, "Metadata/plate_1.png") is { } png)
+                    ProjectConverter.AddThumbnails(sliced, png, ProjectConverter.ThumbnailSizes(machine));
+        var final = Path.Combine(work, safe + ".gcode");
+        var moves = heads.Select((h, i) => (i, h)).ToDictionary(x => x.i, x => x.h);
+        if (GcodeRemap.Permutation(moves, Math.Max(4, headCount)) is { } perm)
+            await Task.Run(() => GcodeRemap.Apply(sliced, final, perm), ct);
+        else File.Copy(sliced, final, true);
+
+        var (minutes, grams) = Estimates(final);
+        Log.Info($"Generated {title}: {parts.Count} part(s), {filaments.Count} filament(s), {minutes:0} min, {grams:0.#} g");
+        return new GeneratedPrint(title, final, project, minutes, grams);
+    }
+
+    /// <summary>The slicer's command line now and then crashes on a run that works the next time: one more try before giving up.</summary>
+    static async Task RunAsync(string step, string work, CancellationToken ct, params string[] args)
+    {
+        try { await ProjectConverter.RunSlicerAsync(step, work, ct, args); }
+        catch (InvalidOperationException e) when (e.Message.Contains("crashed"))
+        {
+            Log.Warn($"Generators: {SlicerProfiles.SlicerName} crashed while {step}; trying once more");
+            await ProjectConverter.RunSlicerAsync(step, work, ct, args);
+        }
+    }
+
+    /// <summary>A picture of the parts in their filaments' colors; separate objects (box, lid) side by side.</summary>
+    public static byte[] Preview(IReadOnlyList<GeneratedPart> parts, IReadOnlyList<System.Windows.Media.Color>? colors)
+    {
+        try
+        {
+            var list = new List<(Mesh, System.Windows.Media.Color, double)>();
+            double x = 0;
+            foreach (var group in parts.GroupBy(p => p.Group))
+            {
+                var minX = group.SelectMany(p => p.Mesh.Faces).SelectMany(t => t).Select(v => (double)v.X).DefaultIfEmpty(0).Min();
+                var maxX = group.SelectMany(p => p.Mesh.Faces).SelectMany(t => t).Select(v => (double)v.X).DefaultIfEmpty(0).Max();
+                foreach (var p in group)
+                {
+                    var c = colors != null && p.Filament - 1 < colors.Count ? colors[p.Filament - 1]
+                          : p.Filament == 1 ? System.Windows.Media.Color.FromRgb(0xE0, 0x6C, 0x48) : System.Windows.Media.Color.FromRgb(0xF2, 0xF2, 0xF2);
+                    list.Add((p.Mesh, c, x - minX));
+                }
+                x += maxX - minX + 10;
+            }
+            return ModelPreview.Render(list);
+        }
+        catch (Exception e)
+        {
+            Log.Warn("Generators: couldn't draw the preview", e);
+            return Array.Empty<byte>();
+        }
+    }
+
+    internal static (double Minutes, double Grams) Estimates(string gcode)
+    {
+        double minutes = 0, grams = 0;
+        foreach (var l in File.ReadLines(gcode))
+        {
+            if (l.StartsWith("; total filament used [g] = ")) double.TryParse(l[(l.IndexOf('=') + 1)..].Trim(), NumberStyles.Float, Inv, out grams);
+            else if (l.StartsWith("; estimated printing time (normal mode) = ") && minutes == 0)
+                foreach (Match m in Regex.Matches(l, @"(\d+)([dhms])"))
+                    minutes += int.Parse(m.Groups[1].Value, Inv) * m.Groups[2].Value switch { "d" => 1440, "h" => 60, "m" => 1, _ => 1 / 60.0 };
+        }
+        return (Math.Round(minutes), grams);
+    }
+
+    static void Cleanup()
+    {
+        try
+        {
+            foreach (var d in Directory.EnumerateDirectories(Root))
+                if (Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddDays(-7))
+                    try { Directory.Delete(d, true); } catch { }
+        }
+        catch { }
+    }
+
+    static void Set(JsonObject o, string key, string value) =>
+        o[key] = o[key] is JsonArray a && a.Count > 0 ? new JsonArray(a.Select(_ => (JsonNode?)JsonValue.Create(value)).ToArray()) : JsonValue.Create(value);
+
+    // ---- the models -----------------------------------------------------------------------------
+
+    /// <summary>A name plate: rounded plate, the text raised on it, an optional raised border, in one or two colors.</summary>
+    public static List<GeneratedPart> NamePlate(string line1, string line2, string font, double capHeight, bool border, bool twoColors)
+    {
+        const double margin = 6, thick = 3, raise = 1.2;
+        // Two colors: the letters sit exactly on the plate (separate parts mustn't overlap); one color: sunk in a little.
+        var z0 = twoColors ? thick : thick - 0.2;
+        var (w1, h1) = TextMesh.Measure(line1, capHeight, font);
+        var (w2, h2) = line2.Trim().Length > 0 ? TextMesh.Measure(line2, capHeight * 0.6, font) : (0, 0);
+        var textW = Math.Max(w1, w2);
+        var textH = h1 + (h2 > 0 ? h2 + capHeight * 0.35 : 0);
+        double W = textW + 2 * margin + (border ? 4 : 0), H = textH + 2 * margin + (border ? 4 : 0);
+        var plate = new Mesh().Prism(Mesh.RoundedRect(0, 0, W, H, 4), 0, thick);
+        var text = new Mesh();
+        var top = H - margin - (border ? 2 : 0);
+        text.AddText(line1, (W - w1) / 2, top - h1, z0, thick + raise, capHeight, font);
+        if (h2 > 0) text.AddText(line2, (W - w2) / 2, top - h1 - capHeight * 0.35 - h2, z0, thick + raise, capHeight * 0.6, font);
+        if (border)
+        {
+            // A raised frame 1.6 mm wide, 2 mm in from the edge.
+            double b = 2, bw = 1.6;
+            text.Box(b, b, z0, W - b, b + bw, thick + raise).Box(b, H - b - bw, z0, W - b, H - b, thick + raise)
+                .Box(b, b, z0, b + bw, H - b, thick + raise).Box(W - b - bw, b, z0, W - b, H - b, thick + raise);
+        }
+        return twoColors
+            ? new() { new("plate", plate, 1), new("lettering", text, 2) }
+            : new() { new("plate", plate.Merge(text), 1) };
+    }
+
+    /// <summary>The hinge: knuckles 7 mm across around a hole for a 1.75 mm filament pin, 0.4 mm apart along the hinge.</summary>
+    public const double HingeOuter = 3.5, HingeHole = 1.1, HingeGap = 0.4;
+
+    /// <summary>
+    /// A box and its lid, side by side: inside size given, 2 mm walls and floor. The lid either has a lip that drops
+    /// inside the walls, or (<paramref name="hinged"/>) a hinge along the back: knuckles on the box and the lid take
+    /// turns, and a piece of 1.75 mm filament pushed through them is the pin.
+    /// </summary>
+    public static List<GeneratedPart> Box(double w, double d, double h, string label, string font, bool twoColors, bool hinged = false)
+    {
+        const double wall = 2, floor = 2, fit = 0.25, lidTop = 2.4, lip = 5;
+        double W = w + 2 * wall, D = d + 2 * wall, top = floor + h;
+        // Box: floor plus four walls (boxes overlap at the corners; the slicer joins them).
+        var box = new Mesh().Box(0, 0, 0, W, D, floor)
+            .Box(0, 0, 0, W, wall, top).Box(0, D - wall, 0, W, D, top)
+            .Box(0, 0, 0, wall, D, top).Box(W - wall, 0, 0, W, D, top);
+        Mesh lid;
+        if (!hinged)
+        {
+            // Made upside down (top on the plate): a plate, and a lip that drops inside the box walls.
+            double lx0 = wall + fit, ly0 = wall + fit, lx1 = W - wall - fit, ly1 = D - wall - fit;
+            lid = new Mesh().Box(0, 0, 0, W, D, lidTop)
+                .Box(lx0, ly0, 0, lx1, ly0 + 1.6, lidTop + lip).Box(lx0, ly1 - 1.6, 0, lx1, ly1, lidTop + lip)
+                .Box(lx0, ly0, 0, lx0 + 1.6, ly1, lidTop + lip).Box(lx1 - 1.6, ly0, 0, lx1, ly1, lidTop + lip);
+        }
+        else
+        {
+            // Drawn closed, in the box's own coordinates. The hinge runs along X just behind the back wall, a little
+            // under the rim. Box knuckles stand on ribs down the back wall; lid knuckles hang from the lid, so the lid
+            // can be printed top-down with its knuckles pointing up. Lid parts stay in front of (or over) the hinge
+            // line, so it swings up and back freely.
+            const double r = HingeOuter, hole = HingeHole, gap = HingeGap;
+            double yc = D + 0.3 + r, zc = top - r - 0.5;
+            var closed = new Mesh().Box(0, 0, top, W, yc + r * 0.5, top + lidTop)
+                .Box(W / 2 - 10, -4, top, W / 2 + 10, 0.5, top + lidTop);   // a tab to lift it by
+            var n = W >= 80 ? 7 : 5;
+            const double margin = 3;
+            var seg = (W - 2 * margin - (n - 1) * gap) / n;
+            for (var k = 0; k < n; k++)
+            {
+                double x0 = margin + k * (seg + gap), x1 = x0 + seg;
+                if (k % 2 == 0)
+                    box.Tube(x0, x1, yc, zc, r, hole).Box(x0, D - 1, 0, x1, yc + r * 0.5, zc - hole - 0.3);
+                else
+                    closed.Tube(x0, x1, yc, zc, r, hole).Box(x0, D + 0.3, zc + hole + 0.3, x1, yc + r * 0.5, top + 0.2);
+            }
+            // Turned over (180° about the hinge's direction) to print top-down; the slicer places it.
+            lid = closed.Rotated180X(top + lidTop);
+        }
+        var parts = new List<GeneratedPart> { new("box", box, 1, "box") };
+        if (label.Trim().Length > 0)
+        {
+            // Printed upside down, so the label is cut into the lid's top face, mirrored to read right way up: here it
+            // simply stands on the box's front instead (always readable, no supports).
+            var cap = Math.Min(10, h * 0.4);
+            var (lw, _) = TextMesh.Measure(label, cap, font);
+            if (lw > W - 6) cap *= (W - 6) / lw;
+            var (tw, _) = TextMesh.Measure(label, cap, font);
+            var text = new Mesh();
+            text.AddTextFront(label, (W - tw) / 2, floor + (h - cap) / 2, cap, font);
+            if (twoColors) parts.Add(new("label", text, 2, "box")); else parts[0] = new("box", box.Merge(text), 1, "box");
+        }
+        parts.Add(new("lid", lid, 1, "lid"));
+        return parts;
+    }
+
+    /// <summary>
+    /// A filament swatch: an 80 × 40 card with the filament's name and settings raised on top, and a strip of steps
+    /// (0.4 to 2 mm) along the bottom that shows how see-through it is. Printed with ironing on, at this filament's
+    /// own ironing flow when it has been calibrated.
+    /// </summary>
+    public static (List<GeneratedPart> Parts, List<string> Lines) Swatch(string preset)
+    {
+        var flat = SlicerProfiles.Flatten("filament", preset);
+        string V(string k)
+        {
+            var n = flat[k];
+            var s = n is JsonArray a ? a.FirstOrDefault()?.ToString() ?? "" : n?.ToString() ?? "";
+            return s == "nil" ? "" : s;
+        }
+        var lines = new List<string> { SlicerProfiles.Pretty(preset) };
+        var l2 = new List<string>();
+        if (V("nozzle_temperature") is { Length: > 0 } t) l2.Add($"{t}°C");
+        if (V("hot_plate_temp") is { Length: > 0 } b) l2.Add($"bed {b}°");
+        if (V("filament_flow_ratio") is { Length: > 0 } f) l2.Add($"flow {f}");
+        lines.Add(string.Join("  ", l2));
+        var l3 = new List<string>();
+        if (V("enable_pressure_advance") == "1" && V("pressure_advance") is { Length: > 0 } pa) l3.Add($"PA {pa}");
+        if (V("filament_retraction_length") is { Length: > 0 } r) l3.Add($"retract {r}");
+        if (V("filament_ironing_flow") is { Length: > 0 } ir) l3.Add($"iron {ir}");
+        if (V("filament_max_volumetric_speed") is { Length: > 0 } mv) l3.Add($"max {mv}");
+        if (l3.Count > 0) lines.Add(string.Join("  ", l3));
+
+        const double W = 80, H = 40, thick = 2.0, raise = 0.6, font = 5.0, small = 3.0;
+        var card = new Mesh().Prism(Mesh.RoundedRect(0, 10, W, H, 3), 0, thick);
+        // Five steps, 0.4 → 2.0 mm, under the card.
+        for (var i = 0; i < 5; i++) card.Box(i * 16, 0.5, 0, (i + 1) * 16, 10.2, 0.4 * (i + 1));
+        var text = new Mesh();
+        var y = H - 4.5 - font;
+        var sizes = new[] { font, small, small };
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var cap = sizes[i];
+            var (w, _) = TextMesh.Measure(lines[i], cap);
+            if (w > W - 8) { cap *= (W - 8) / w; (w, _) = TextMesh.Measure(lines[i], cap); }
+            if (w > 0) text.AddText(lines[i], 4, y, thick - 0.2, thick + raise, cap);
+            y -= (i == 0 ? font : small) + 3.2;
+        }
+        return (new() { new("swatch", card.Merge(text), 1) }, lines);
+    }
+
+    /// <summary>Process changes for a swatch: ironed top, solid, no brim.</summary>
+    public static void SwatchProcess(JsonObject p)
+    {
+        Set(p, "ironing_type", "top");
+        Set(p, "top_shell_layers", "4");
+        Set(p, "sparse_infill_density", "100%");
+        Set(p, "brim_type", "no_brim");
+    }
+}

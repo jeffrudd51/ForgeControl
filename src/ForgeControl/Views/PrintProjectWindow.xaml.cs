@@ -1,0 +1,702 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using ForgeControl.Services;
+using ForgeControl.ViewModels;
+
+namespace ForgeControl.Views;
+
+/// <summary>
+/// Print one plate of a Gallery project: pick a printer, check each slot holds the filament you want
+/// (the material has to match, the color is up to you; a filament can print from another head with the same material), then upload if needed and start. The print is recorded in the
+/// project's history when it finishes.
+/// </summary>
+public partial class PrintProjectWindow : Window
+{
+    static readonly Dictionary<string, PrintProjectWindow> OpenWindows = new();
+
+    ProjectInfo _project;
+    readonly int _plateIndex;
+    readonly ObservableCollection<PrinterViewModel> _printers;
+    readonly HashSet<PrinterViewModel> _watched = new();
+    PrinterViewModel? _printer;
+    PlateInfo? _plate;
+    bool _busy, _started;
+    int _mismatches;
+
+    /// <summary>Client: the project's folder name on the server (everything is asked of the server). Null = this PC's own Gallery.</summary>
+    string? _remote;
+
+    static string ServerName => App.Settings.HubName ?? "the server";
+
+    /// <summary>Closes print windows of these project folders (null: all), after they were renumbered.</summary>
+    public static void CloseFor(ISet<string>? folders)
+    {
+        foreach (var (key, w) in OpenWindows.ToList())
+            if (folders == null || folders.Contains(key[..key.LastIndexOf('|')])) { if (!w._busy) w.Close(); }
+    }
+
+    public static void Open(Window owner, ProjectInfo project, int plate, ObservableCollection<PrinterViewModel> printers, string? remote = null)
+    {
+        var key = $"{remote ?? project.Folder}|{plate}";
+        if (OpenWindows.TryGetValue(key, out var w)) { w.Activate(); return; }
+        w = new PrintProjectWindow(project, plate, printers, remote) { Owner = owner };
+        OpenWindows[key] = w;
+        w.Closed += (_, _) => OpenWindows.Remove(key);
+        w.Show();
+    }
+
+    PrintProjectWindow(ProjectInfo project, int plate, ObservableCollection<PrinterViewModel> printers, string? remote)
+    {
+        InitializeComponent();
+        WindowHelper.KeepOwnerInFront(this);
+        _remote = remote;
+        if (remote != null)
+        {
+            // On a client the project lives on the server: no folder to open here.
+            OpenFolderButton.Visibility = Visibility.Collapsed;
+        }
+        AddProjectButton.Content = $"Add {SlicerProfiles.SlicerName} project…";
+        _project = project;
+        _plateIndex = plate;
+        _printers = printers;
+        _plate = plate < project.Plates.Count ? project.Plates[plate] : null;
+        var multi = project.Plates.Count > 1;
+        ExportButton.Content = multi ? "Export plate…" : "Export…";
+        Title = multi ? $"Print plate {plate + 1} · {project.Title}" : $"Print again · {project.Title}";
+
+        ProjectName.Text = multi ? project.PlateLabel(plate) : $"#{project.Number}  {project.Title}";
+        var pic = project.PlateThumbnail(plate);
+        void ShowPicture(string file)
+        {
+            try
+            {
+                var img = new BitmapImage();
+                img.BeginInit();
+                img.CacheOption = BitmapCacheOption.OnLoad;
+                img.StreamSource = new MemoryStream(File.ReadAllBytes(file));
+                img.EndInit();
+                Cover.Source = img;
+            }
+            catch { }
+        }
+        if (remote == null) { if (File.Exists(pic)) ShowPicture(pic); }
+        else
+        {
+            // A client: the picture comes from the server (cached here), fetched if this PC hasn't got it yet.
+            var rel = System.IO.Path.GetRelativePath(project.Folder, pic);
+            Loaded += async (_, _) =>
+            {
+                var file = rel == "cover.png" ? (File.Exists(pic) ? pic : null) : await HubClient.PlateThumbAsync(remote, rel);
+                if (file != null) ShowPicture(file);
+            };
+        }
+        var history = project.History.Where(h => h.Plate == plate).OrderByDescending(h => h.Date).ToList();
+        ProjectHistory.Text = (multi ? $"#{project.Number} {project.Name}  ·  " : "") + (history.Count == 0 ? "Not printed yet" :
+            $"Printed {(history.Count == 1 ? "once" : $"{history.Count} times")} · last {history[0].Date:ddd MMM d} on {App.Settings.CurrentPrinterName(history[0].Printer)}" +
+            $" · {Costing.Money(history.Sum(h => Costing.Of(h, _plate)))} of filament so far");
+        ShowPlate();
+
+        BuildPrinterChoices();
+        printers.CollectionChanged += OnPrintersChanged;
+        Closed += (_, _) =>
+        {
+            printers.CollectionChanged -= OnPrintersChanged;
+            foreach (var p in _watched) p.Changed -= Refresh;
+        };
+        Refresh();
+        // A client: costs use the server's spool prices once they've arrived.
+        if (App.Settings.IsClient) Loaded += async (_, _) => { await Costing.EnsureAsync(); _checklistKey = ""; ShowPlate(); Refresh(); };
+    }
+
+    string? LocalGcode => _plate == null ? null : _project.PlateGcode(_plateIndex);
+
+    void ShowPlate()
+    {
+        if (_plate == null) { ProjectInfo.Text = "This plate has no gcode saved."; return; }
+        var est = TimeSpan.FromSeconds(_plate.EstimatedSeconds);
+        ProjectInfo.Text = string.Join("  ·  ", new[]
+        {
+            System.IO.Path.GetFileName(_plate.Gcode),
+            _plate.EstimatedSeconds > 0 ? (est.TotalHours >= 1 ? $"about {(int)est.TotalHours}h {est.Minutes:00}m" : $"about {est.Minutes}m") : null,
+            _plate.LayerHeight > 0 ? $"{_plate.LayerHeight:0.##} mm layers" : null,
+            Costing.Grams(_plate) is var g && g > 0 ? $"{g:0} g of filament" : null,
+        }.Where(s => s != null));
+        if (_plate.PrinterModel.Length > 0 && !_plate.PrinterModel.Contains("U1", StringComparison.OrdinalIgnoreCase))
+            ProjectInfo.Text += $"\n⚠ Sliced for a {_plate.PrinterModel}, not a Snapmaker U1.";
+    }
+
+    void Plate_Changed(object sender, SelectionChangedEventArgs e) { }
+
+    // ---- printers --------------------------------------------------------------------------
+
+    void OnPrintersChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (_printer != null && !_printers.Contains(_printer)) _printer = null;
+        BuildPrinterChoices();
+        Refresh();
+    }
+
+    void BuildPrinterChoices()
+    {
+        foreach (var p in _watched.Where(p => !_printers.Contains(p)).ToList()) { p.Changed -= Refresh; _watched.Remove(p); }
+        foreach (var p in _printers.Where(p => _watched.Add(p))) p.Changed += Refresh;
+
+        PrinterChoices.Children.Clear();
+        foreach (var p in _printers)
+        {
+            var rb = new RadioButton { Style = (Style)FindResource("PrinterChoice"), GroupName = "Printer", Tag = p, IsChecked = p == _printer };
+            System.Windows.Automation.AutomationProperties.SetName(rb, p.Name);
+            rb.Content = new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold, FontSize = 15 },
+                    new TextBlock { Style = (Style)FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0) },
+                }
+            };
+            rb.Checked += (_, _) => { _printer = p; _checklistKey = ""; Refresh(); };
+            PrinterChoices.Children.Add(rb);
+        }
+        if (_printers.Count == 0)
+            PrinterChoices.Children.Add(new TextBlock { Text = "No printers set up. Add one in ⚙ Settings → Printers." });
+    }
+
+    public static string PrinterState(PrinterViewModel p) =>
+        !p.IsOnline ? "Offline"
+        : p.PrintState is "printing" ? $"Busy: printing {p.Progress:P0}"
+        : p.PrintState is "paused" ? "Busy: paused"
+        : p.AceMoving ? "Busy: MultiACE is moving filament"
+        : "Ready";
+
+    // ---- live refresh ------------------------------------------------------------------------
+
+    void Refresh()
+    {
+        foreach (var rb in PrinterChoices.Children.OfType<RadioButton>())
+        {
+            var p = (PrinterViewModel)rb.Tag;
+            ((TextBlock)((StackPanel)rb.Content).Children[1]).Text = PrinterState(p);
+            rb.IsEnabled = true;   // a busy printer can still take plates in its queue
+        }
+
+        FilamentSection.Visibility = _printer != null ? Visibility.Visible : Visibility.Collapsed;
+        // The rows first: they settle the picks (a 5th+ colour goes on a free head), which the plan then shows.
+        if (_printer != null) { BuildChecklist(_printer); UpdatePlan(_printer); }
+
+        var gcodeOk = _remote != null || (LocalGcode != null && File.Exists(LocalGcode));
+        var planOk = _plan is { Problem: null } && !_updatingPlate;
+        PrintButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { CanStartPrint: true } && BedClear.IsChecked == true;
+        QueueButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer != null;
+        if (!_busy && !_started)
+        {
+            StatusText.Text = !gcodeOk ? "The gcode file is missing from this project's folder."
+                : _printer == null ? "Choose a printer."
+                : !_printer.CanStartPrint ? $"{_printer.Name} can't start a print right now ({PrinterState(_printer).ToLowerInvariant()}). Add to queue: it waits until you clear the bed."
+                : !planOk ? _plan?.Problem ?? ""
+                : BedClear.IsChecked != true ? "Tick \"The bed is clear\" when it is."
+                : _mismatches > 0 ? $"{_mismatches} slot{(_mismatches == 1 ? "" : "s")} don't match what this print was made with. You can still print."
+                : ShortSpools(_printer, Needed(), _moves) is { Count: > 0 } sh
+                    ? $"{string.Join(", ", sh.Keys.Order().Select(h => $"T{h}"))} may run out before the print ends. You can still print."
+                : "Ready to print.";
+            StatusText.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        }
+    }
+
+    string _checklistKey = "";
+
+    /// <summary>The plate's filaments: the toolheads it prints on and the material each needs.</summary>
+    List<FilamentInfo> Needed() => (_plate?.Filaments ?? new()).OrderBy(f => f.Tool).Select(f => new FilamentInfo
+        { Tool = f.Tool, Color = f.Color, WeightG = f.WeightG, Type = f.Type, Name = SlicerProfiles.Pretty(f.Name) }).ToList();
+
+    /// <summary>Sliced toolhead → the head it prints on this time (only the ones moved). Cleared when the printer changes.</summary>
+    readonly Dictionary<int, int> _moves = new();
+    PrinterViewModel? _movesFor;
+
+    void BuildChecklist(PrinterViewModel p)
+    {
+        if (_movesFor != p) { _moves.Clear(); _movesFor = p; }
+        var filaments = Needed();
+        var key = p.Name + "|" + RowsKey(p, filaments, _moves);
+        // Printers report several times a second: only rebuild when what's loaded (or picked) actually changes.
+        if (key == _checklistKey) return;
+        _checklistKey = key;
+        FilamentRows.Children.Clear();
+        if (filaments.Count == 0)
+        {
+            _mismatches = 0;
+            FilamentRows.Children.Add(new TextBlock { Text = "No filament details were saved with this plate.", Style = (Style)FindResource("Caption") });
+            return;
+        }
+        _mismatches = AddRows(FilamentRows, this, p, filaments, _moves, () => { _checklistKey = ""; Refresh(); }, total: true);
+    }
+
+    static int HeadCount(PrinterViewModel p) => p.Tools.Count > 0 ? p.Tools.Count : 4;
+
+    static FilamentInfo On(FilamentInfo f, int head) => new() { Tool = head, Color = f.Color, WeightG = f.WeightG, Type = f.Type, Name = f.Name };
+
+    /// <summary>How many of these filaments don't match what's loaded, with the picks applied.</summary>
+    public static int Mismatches(PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves) =>
+        needed.Count(f => !FilamentCheck.Compare(p, On(f, moves.TryGetValue(f.Tool, out var h) ? h : f.Tool)).Ok);
+
+    /// <summary>What the rows show (loaded per head, and the picks): rebuild only when it changes.</summary>
+    public static string RowsKey(PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves) =>
+        string.Join("|", Enumerable.Range(0, HeadCount(p)).Select(h => FilamentCheck.LoadedFor(p, h))) + "|" +
+        string.Join(",", needed.Select(f => f.Tool + f.Type)) + "|" + string.Join(",", moves.Select(kv => $"{kv.Key}>{kv.Value}")) + "|" +
+        string.Join(",", Enumerable.Range(0, HeadCount(p)).Select(h => PrinterViewModel.GramsLeft(p.SpoolFor(h)) is { } g ? $"{g:0}" : ""));
+
+    /// <summary>
+    /// Heads whose spool (MultiACE's estimate) may not last these filaments: less than they need, or too close to call
+    /// (estimates drift: a spool can run out with a couple of hundred grams still on the books). head → (needed, left).
+    /// </summary>
+    public static Dictionary<int, (double Need, double Left)> ShortSpools(PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves)
+    {
+        var shortOn = new Dictionary<int, (double, double)>();
+        foreach (var g in needed.GroupBy(f => moves.TryGetValue(f.Tool, out var h) ? h : f.Tool))
+            if (g.Key < HeadCount(p) && PrinterViewModel.GramsLeft(p.SpoolFor(g.Key)) is { } left && g.Sum(f => f.WeightG) is var need && Tight(need, left))
+                shortOn[g.Key] = (need, left);
+        return shortOn;
+    }
+
+    /// <summary>Too close to trust: under 15% (and at least 30 g) to spare on the spool's estimate.</summary>
+    public static bool Tight(double need, double left) => need > 0 && need > left - Math.Max(30, need * 0.15);
+
+    /// <summary>"About 120 g left on this spool, and it needs 180 g" / "only about 40 g to spare".</summary>
+    public static string ShortText(double need, double left, string what = "it needs") =>
+        need > left ? $"About {left:0} g left on this spool, and {what} {need:0} g"
+                    : $"About {left:0} g left on this spool and {what} {need:0} g: only about {left - need:0} g to spare, and the estimate can be off";
+
+    /// <summary>
+    /// One row per filament the plate(s) need on this printer, each with a "Print with" list of the other heads holding the
+    /// same material (sliced tool → head goes into <paramref name="moves"/>). Returns how many don't match.
+    /// Used by this window (one plate) and the project window (the plates of a run, per printer).
+    /// </summary>
+    public static int AddRows(Panel target, FrameworkElement res, PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves, Action changed,
+                              bool total = false)
+    {
+        var heads = HeadCount(p);
+        int Target(FilamentInfo f) => moves.TryGetValue(f.Tool, out var h) ? h : f.Tool;
+        bool Taken(FilamentInfo f, int h) => needed.Any(o => o != f && Target(o) == h);
+        // A move that no longer makes sense (that head's material changed, or another filament took it) is dropped.
+        foreach (var (t, h) in moves.ToList())
+            if (needed.FirstOrDefault(f => f.Tool == t) is not { } f || h >= heads || Taken(f, h) || !FilamentCheck.Compare(p, On(f, h)).Ok)
+                moves.Remove(t);
+        // The slicer numbers tools by filament: T4… (a 5th+ color) has no head of its own. It goes on a free head with that material.
+        foreach (var f in needed.Where(f => f.Tool >= heads && !moves.ContainsKey(f.Tool)))
+            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
+                moves[f.Tool] = free;
+        var bad = 0;
+        var shortOn = ShortSpools(p, needed, moves);
+        foreach (var f in needed)
+        {
+            var to = Target(f);
+            // If the spool runs out mid-print: what takes over (another head with the same filament, or a backup slot).
+            var backup = to < heads ? p.RunoutBackup(to) : null;
+            var spoolNote = shortOn.TryGetValue(to, out var s)
+                ? "⚠ " + ShortText(s.Need, s.Left, needed.Count(o => Target(o) == to) > 1 ? "this head's filaments need" : "it needs") +
+                  (backup != null ? $". {backup} takes over if it runs out." : ", and nothing takes over if it runs out.")
+                : null;
+            var backupNote = spoolNote == null && to < heads && !FilamentCheck.LoadedFor(p, to).Empty
+                ? backup != null ? $"If it runs out: {backup} takes over (same filament)." : "If it runs out: no backup, the print pauses."
+                : null;
+            var m = FilamentCheck.Compare(p, On(f, to));
+            if (to >= heads) m = m with { Ok = false, Verdict = $"✗ No toolhead with {f.Type} free for it", VerdictBrush = Colors2.Red };
+            if (!m.Ok) bad++;
+            // Heads with the same material, not printing another of these filaments.
+            var options = Enumerable.Range(0, heads)
+                .Where(h => h == to || (!Taken(f, h) && FilamentCheck.Compare(p, On(f, h)).Ok))
+                .Select(h => (Head: h, Loaded: FilamentCheck.LoadedFor(p, h))).ToList();
+            var picker = options.Count > 1 || (f.Tool >= heads && options.Count > 0) ? HeadPicker(res, f, to, options, moves, changed) : null;
+            var row = ChecklistRow(res, p, m, picker,
+                to != f.Tool ? $"sliced as T{f.Tool}" : null, to >= heads ? $"T{f.Tool}" : null,
+                to < heads ? PrinterViewModel.GramsLeft(p.SpoolFor(to)) : null, spoolNote, backupNote);
+            if (to < heads && m.Ok && CalibrationNote(res, p, to) is { } calib && row.Child is Grid g && g.Children.OfType<StackPanel>().ElementAtOrDefault(1) is { } mid)
+                mid.Children.Add(calib);
+            target.Children.Add(row);
+        }
+        if (total && needed.Sum(f => f.WeightG) is var grams && grams > 0)
+        {
+            // From the spools these heads print from (their prices, or the default per kg): follows the Print with picks.
+            var cost = needed.Sum(f => f.WeightG * (Target(f) < heads ? Costing.PerGramFor(p, Target(f)) : Costing.DefaultPerGram));
+            var line = new TextBlock { Margin = new Thickness(2, 2, 0, 0), FontSize = 14 };
+            line.Inlines.Add(new System.Windows.Documents.Run("Total for this print:  ") { Foreground = (Brush)res.FindResource("TextFillColorSecondaryBrush") });
+            line.Inlines.Add(new System.Windows.Documents.Run(Costing.Money(cost)) { FontWeight = FontWeights.SemiBold });
+            line.Inlines.Add(new System.Windows.Documents.Run($"  of filament  ·  {grams:0.#} g") { Foreground = (Brush)res.FindResource("TextFillColorSecondaryBrush") });
+            target.Children.Add(line);
+        }
+        return bad;
+    }
+
+    /// <summary>
+    /// "Not calibrated yet (2 of 5 steps) · Calibrate it": when the preset for the spool on that head isn't fully
+    /// calibrated. Only a note: it prints either way.
+    /// </summary>
+    static FrameworkElement? CalibrationNote(FrameworkElement res, PrinterViewModel p, int head)
+    {
+        try
+        {
+            var loaded = FilamentCheck.LoadedFor(p, head);
+            if (loaded.Empty || FilamentPicks.PresetFor(loaded) is not { } preset) return null;
+            System.Text.Json.Nodes.JsonObject? flat = null;
+            try { flat = SlicerProfiles.Flatten("filament", preset); } catch { }
+            var n = CalibrationStatus.Done(preset, flat).Count(s => !CalibrationWizard.Optional(s));
+            if (n >= CalibrationStatus.Required) return null;
+            var text = new TextBlock { Style = (Style)res.FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+            text.Inlines.Add(new System.Windows.Documents.Run(n == 0 ? $"{SlicerProfiles.Pretty(preset)} isn't calibrated yet. "
+                                                                     : $"{SlicerProfiles.Pretty(preset)} is partly calibrated ({n} of {CalibrationStatus.Required} steps). "));
+            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("Calibrate it"));
+            link.Click += (_, _) => CalibrationWizardPane.Open(p, head);
+            text.Inlines.Add(link);
+            return text;
+        }
+        catch (Exception e) { Log.Warn($"{p.Name} T{head}: calibration note", e); return null; }
+    }
+
+    /// <summary>"Print with: T3 · slot 4 · Biqu PLA ●": the heads holding the same material.</summary>
+    static FrameworkElement HeadPicker(FrameworkElement res, FilamentInfo f, int current, List<(int Head, LoadedFilament Loaded)> options,
+                                       Dictionary<int, int> moves, Action changed)
+    {
+        var combo = new ComboBox { Width = 340, HorizontalAlignment = HorizontalAlignment.Left, MaxDropDownHeight = 240,
+            ToolTip = "Print this filament from another toolhead with the same material. Whichever head it prints from, if that spool is a different " +
+                      "filament (Silk instead of Basic), the plate is re-sliced with your slicer preset for it." };
+        var sliced = FilamentPicks.OfPreset(f.Name, f.Type);
+        System.Windows.Automation.AutomationProperties.SetName(combo, $"Toolhead for T{f.Tool}");
+        foreach (var (h, l) in options)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, Tag = h };
+            sp.Children.Add(new Ellipse { Width = 12, Height = 12, Fill = l.Color ?? Brushes.Transparent, Stroke = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+            var own = !l.Empty && !sliced.SameAs(FilamentPicks.Of(l));
+            sp.Children.Add(new TextBlock { Text = $"T{h}" + (l.Ace < 0 ? "" : $" · slot {l.Slot + 1}") + $" · {l.Text}" +
+                                                   (own ? "  (its own settings)" : h == f.Tool ? "  (as sliced)" : ""), VerticalAlignment = VerticalAlignment.Center });
+            var item = new ComboBoxItem { Content = sp, Tag = h };
+            combo.Items.Add(item);
+            if (h == current) combo.SelectedItem = item;
+        }
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedItem is not ComboBoxItem { Tag: int h }) return;
+            if (h == f.Tool) moves.Remove(f.Tool); else moves[f.Tool] = h;
+            combo.Dispatcher.BeginInvoke(changed);
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        row.Children.Add(new TextBlock { Text = "Print with", Width = 70, Style = (Style)res.FindResource("Caption"), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(combo);
+        return row;
+    }
+
+    /// <summary>One "T0 · ACE slot 1 · needs … · loaded … · ✓/⚠" row, with the Print with list when there's a choice.</summary>
+    public static Border ChecklistRow(FrameworkElement res, PrinterViewModel p, FilamentMatch m, FrameworkElement? picker = null, string? note = null, string? noHead = null,
+                                      double? gramsLeft = null, string? spoolNote = null, string? backupNote = null)
+    {
+        var f = m.Needed;
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        label.Children.Add(new TextBlock { Text = $"T{f.Tool}", FontWeight = FontWeights.SemiBold, FontSize = 15 });
+        label.Children.Add(new TextBlock { Text = noHead != null ? "no such toolhead" : m.Loaded.Ace < 0 ? "loaded by hand" : $"ACE slot {m.Loaded.Slot + 1}", Style = (Style)res.FindResource("Caption") });
+        if (note != null) label.Children.Add(new TextBlock { Text = note, Style = (Style)res.FindResource("Caption"), Foreground = Colors2.Amber });
+        grid.Children.Add(label);
+
+        var mid = new StackPanel();
+        // What it costs from the spool on that head (its price, or the default per kg).
+        var cost = f.WeightG > 0 && noHead == null ? $"  ·  {Costing.Money(f.WeightG * Costing.PerGramFor(p, f.Tool))}" : "";
+        mid.Children.Add(Line(res, "Needs", Colors2.FromHex(f.Color), $"{f.Label}  ·  {f.WeightG:0.#} g{cost}"));
+        if (noHead == null) mid.Children.Add(Line(res, "Loaded", m.Loaded.Color, m.Loaded.Text + (gramsLeft is { } g && !m.Loaded.Empty ? $"  ·  {g:0} g left" : "")));
+        mid.Children.Add(new TextBlock { Text = m.Verdict, Foreground = m.VerdictBrush, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0) });
+        if (spoolNote != null)
+            mid.Children.Add(new TextBlock { Text = spoolNote, Foreground = Colors2.Amber, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap });
+        else if (backupNote != null)
+            mid.Children.Add(new TextBlock { Text = backupNote, Style = (Style)res.FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap });
+        if (picker != null) mid.Children.Add(picker);
+        Grid.SetColumn(mid, 1);
+        grid.Children.Add(mid);
+
+        if (m.Loaded.Ace < 0) label.ToolTip = "No ACE on this printer: load it, and set the filament, on the printer's screen.";
+
+        return new Border
+        {
+            Child = grid,
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, 0, 0, 8),
+            CornerRadius = new CornerRadius(6),
+            Background = (Brush)res.FindResource("SubtleFillColorSecondaryBrush"),
+        };
+    }
+
+    static FrameworkElement Line(FrameworkElement res, string caption, Brush? color, string text)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };
+        sp.Children.Add(new TextBlock { Text = caption, Width = 56, Style = (Style)res.FindResource("Caption"), VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(new Ellipse { Width = 12, Height = 12, Fill = color ?? Brushes.Transparent, Stroke = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        return sp;
+    }
+
+    void BedClear_Click(object sender, RoutedEventArgs e) => Refresh();
+
+    // ---- how it gets to the printer: as sliced, re-sliced for this printer's profile, or Z shifted ----
+
+    ReslicePlan? _plan;
+    string _planKey = "";
+    int _projectStamp;
+
+    void UpdatePlan(PrinterViewModel p)
+    {
+        var key = $"{p.Name}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
+        if (key == _planKey || _updatingPlate) return;
+        _planKey = key;
+        if (_remote != null) { _ = FetchPlanAsync(p, key); return; }
+        // Changed in the slicer since this plate was sliced: make it again first, so its filaments and picks are current.
+        if (Reslicer.SavedSince(_project, _plateIndex) != null && SlicerProfiles.MachineFor(p.Host) != null) { _ = UpdatePlateAsync(p); return; }
+        try
+        {
+            _plan = Reslicer.Plan(_project, _plateIndex, p);
+            Reslicer.AddPicks(_plan, _project, _plateIndex, p, _moves);
+        }
+        catch (Exception e) { _plan = new ReslicePlan { Problem = "Couldn't read the slicer settings: " + e.Message }; }
+        ShowPlan();
+    }
+
+    bool _updatingPlate;
+
+    async Task UpdatePlateAsync(PrinterViewModel p)
+    {
+        _updatingPlate = true;
+        SliceInfo.Text = $"Updating this plate from your {SlicerProfiles.SlicerName} project, saved after it was sliced…";
+        SliceInfo.Foreground = Colors2.Amber;
+        Refresh();
+        try
+        {
+            if (await Reslicer.UpdateFromSavedAsync(_project, _plateIndex, p, new Progress<string>(s => SliceInfo.Text = s)) is { } fresh)
+            {
+                _project = fresh;
+                _plate = fresh.Plates[_plateIndex];
+                ShowPlate();
+                _moves.Clear();
+                Status($"Updated from your {SlicerProfiles.SlicerName} project: its filaments and time are current.");
+            }
+        }
+        catch (Exception e) { _plan = new ReslicePlan { Problem = e.Message }; ShowPlan(); }
+        finally
+        {
+            _updatingPlate = false;
+            _projectStamp++;
+            _planKey = _checklistKey = "";
+            Refresh();
+        }
+    }
+
+    /// <summary>Client: the server works out the plan (it has the slicer, the profiles and the project).</summary>
+    async Task FetchPlanAsync(PrinterViewModel p, string key)
+    {
+        _plan = null;
+        SliceInfo.Text = $"Asking {ServerName}…";
+        SliceInfo.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        ReslicePlan plan;
+        try
+        {
+            var r = await HubClient.PlanAsync(_remote!, _plateIndex, p.Name, new Dictionary<int, int>(_moves));
+            plan = new ReslicePlan
+            {
+                Action = Enum.TryParse<ReslicePlan.Mode>(r.Action, out var a) ? a : ReslicePlan.Mode.AsSliced,
+                Summary = r.Summary, Problem = r.Problem,
+                SourceProject = r.HasProject ? "on the server" : null,
+            };
+        }
+        catch (Exception e) { plan = new ReslicePlan { Problem = $"Couldn't ask {ServerName}: {e.Message}" }; }
+        if (key != _planKey) return;   // something changed meanwhile; a newer request is on its way
+        _plan = plan;
+        ShowPlan();
+        _checklistKey = "";
+        Refresh();
+    }
+
+    void ShowPlan()
+    {
+        if (_plan == null) return;
+        SliceInfo.Text = _plan.Problem ?? _plan.Summary + (_plan.PicksProblem is { } pp ? "\n⚠ " + pp : "");
+        SliceInfo.Foreground = _plan.Problem != null ? Colors2.Red
+            : _plan.Action == ReslicePlan.Mode.AsSliced && _plan.PicksProblem == null ? (Brush)FindResource("TextFillColorSecondaryBrush") : Colors2.Amber;
+        AddProjectButton.Visibility = _plan.SourceProject == null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void AddProject_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"The {SlicerProfiles.SlicerName} project this print was sliced from",
+            Filter = "Slicer project (*.3mf)|*.3mf",
+            InitialDirectory = SourceModels.LastExportFolder() ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dlg.ShowDialog(this) != true || LocalGcode == null) return;
+        if (_remote != null) { _ = AddRemoteProjectAsync(dlg.FileName); return; }
+        var problem = Reslicer.CheckProject(dlg.FileName, LocalGcode);
+        if (problem != null) { Ask.Show(this, problem, $"Add {SlicerProfiles.SlicerName} project", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        try
+        {
+            var dir = System.IO.Path.Combine(_project.Folder, "model");
+            Directory.CreateDirectory(dir);
+            File.Copy(dlg.FileName, System.IO.Path.Combine(dir, System.IO.Path.GetFileName(dlg.FileName)), true);
+            _projectStamp++;
+            Refresh();
+        }
+        catch (Exception ex) { Ask.Show(this, "Couldn't copy it: " + ex.Message, $"Add {SlicerProfiles.SlicerName} project", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    async Task AddRemoteProjectAsync(string file)
+    {
+        Status($"Sending it to {ServerName} to check…");
+        try
+        {
+            var r = await HubClient.AddSlicerProjectAsync(_remote!, _plateIndex, file);
+            Status(r.Message);
+            _projectStamp++;
+            Refresh();
+        }
+        catch (Exception ex) { Ask.Show(this, ex.Message, $"Add {SlicerProfiles.SlicerName} project", MessageBoxButton.OK, MessageBoxImage.Warning); Status(""); }
+    }
+
+    // ---- print -----------------------------------------------------------------------------
+
+    /// <summary>Export… (a single-plate project) or Export plate… (this plate of a bigger one).</summary>
+    async void Export_Click(object sender, RoutedEventArgs e)
+    {
+        ExportButton.IsEnabled = false;
+        try
+        {
+            await GalleryView.ExportAsync(this, _project, _project.Plates.Count > 1 ? _plateIndex : null, _remote,
+                s => Status(s, s.StartsWith("Couldn't")));
+        }
+        finally { ExportButton.IsEnabled = true; }
+    }
+
+    void Status(string text, bool error = false)
+    {
+        StatusText.Text = text;
+        StatusText.Foreground = error ? Colors2.Red : (Brush)FindResource("TextFillColorSecondaryBrush");
+    }
+
+    async void Print_Click(object sender, RoutedEventArgs e)
+    {
+        if (_printer is not { } p || _plate == null) return;
+        if (_mismatches > 0)
+        {
+            var r = Ask.Show(this,
+                $"{_mismatches} slot{(_mismatches == 1 ? "" : "s")} on {p.Name} don't match what this print was made with.\n\nPrint anyway with what's loaded?",
+                "Print", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (r != MessageBoxResult.Yes) return;
+        }
+
+        _busy = true;
+        Refresh();
+        try
+        {
+            UploadProgress.Value = 0;
+            var upload = new Progress<double>(v => { UploadProgress.Visibility = Visibility.Visible; UploadProgress.Value = v; });
+            if (_remote != null && _moves.Count > 0 && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.10"))
+                throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't move filaments to other toolheads (it would print as sliced). Update {ServerName} to 0.9.10 or newer first.");
+            if (_remote != null)
+            {
+                Status($"{ServerName} is getting it ready and sending it to {p.Name} (re-slicing first if needed)…");
+                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null);
+                lock (HubClient.SentByMe) HubClient.SentByMe[p.Name] = r.RemoteFile;
+            }
+            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null);
+            UploadProgress.Visibility = Visibility.Collapsed;
+
+            _started = true;
+            // Started: back to the printers, showing this one.
+            _busy = false;
+            var projectWindow = Owner as ProjectWindow;
+            if (Application.Current.MainWindow is MainWindow main) { main.ShowPrinters(); main.ScrollTo(p.Name); }
+            Owner = null;
+            Close();
+            projectWindow?.Close();   // printing: nothing more to do in the project (opening it again shows its plates)
+            return;
+        }
+        catch (Exception ex)
+        {
+            UploadProgress.Visibility = Visibility.Collapsed;
+            Status("Couldn't start the print: " + ex.Message, true);
+        }
+        finally
+        {
+            _busy = false;
+            Refresh();
+        }
+    }
+
+    /// <summary>"Add to queue": this plate waits for the chosen printer (with the toolheads picked under Print with).</summary>
+    async void Queue_Click(object sender, RoutedEventArgs e)
+    {
+        if (_printer is not { } p || _plate == null) return;
+        var moves = _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null;
+        var plate = _project.Plates.Count > 1 ? $"Plate {_plateIndex + 1}" : _project.Name;
+        _busy = true;
+        Refresh();
+        try
+        {
+            int waiting;
+            if (_remote != null)
+            {
+                if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.12"))
+                    throw new InvalidOperationException($"{ServerName} runs an older ForgeControl without Add to queue. Update {ServerName} first.");
+                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves)).Waiting;
+                App.SyncPendingSoon();
+            }
+            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves);
+            App.Notify("Added to the queue", $"{plate} waits for {p.Name} ({waiting} waiting). "
+                + (p.CanStartPrint ? "Clear the bed, then click Start next on its card." : "When the print there finishes, clear the bed and click Start next on its card."));
+            _started = true;
+            _busy = false;
+            if (Owner is ProjectWindow pw) pw.RefreshNow();
+            Close();   // back to the project: click another plate to add it
+        }
+        catch (Exception ex) { Status("Couldn't add it: " + ex.Message, true); }
+        finally
+        {
+            _busy = false;
+            if (!_started) Refresh();
+        }
+    }
+
+    void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    async void Rename_Click(object sender, RoutedEventArgs e)
+    {
+        var name = Prompt.Ask(this, "Rename", $"Library name for #{_project.Number}:", _project.Name, NameCleaner.Clean(_project.Name));
+        if (name == null || name == _project.Name) return;
+        try
+        {
+            if (_remote != null)
+            {
+                var r = await HubClient.RenameAsync(_remote, name);
+                _remote = r.Folder;
+                _project.Name = name.Trim();
+                _project.Folder = HubClient.CacheFolder(r.Folder);
+            }
+            else _project = ProjectStore.Rename(_project, name);
+            Title = _project.Plates.Count > 1 ? $"Print plate {_plateIndex + 1} · {_project.Title}" : $"Print again · {_project.Title}";
+            if (_project.Plates.Count <= 1) ProjectName.Text = $"#{_project.Number}  {_project.Name}";
+            if (Application.Current.MainWindow is MainWindow main) main.RefreshGallery();
+        }
+        catch (Exception ex) { Ask.Show(this, "Couldn't rename it: " + ex.Message, "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    void OpenFolder_Click(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_project.Folder}\"") { UseShellExecute = true });
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (_busy) e.Cancel = true;   // don't close mid-upload
+        base.OnClosing(e);
+    }
+}

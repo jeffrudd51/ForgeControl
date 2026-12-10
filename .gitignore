@@ -1,0 +1,20 @@
+# Build output
+bin/
+obj/
+dist/
+build-cache/
+
+# Visual Studio, Rider and other editor state
+.vs/
+.idea/
+*.user
+*.suo
+
+# Logs, crash dumps and local settings
+*.log
+*.dmp
+
+# Working notes and the private release details stay on this PC, not in the public repo
+CLAUDE.md
+REVIEW-NOTES.md
+RELEASING.md

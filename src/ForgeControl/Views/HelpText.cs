@@ -1,0 +1,220 @@
+namespace ForgeControl.Views;
+
+/// <summary>
+/// What every part of ForgeControl does, for ⚙ Settings → Help. Explanations live here instead of in pop-ups: the app
+/// just does things, and this is where to look up how. "Name: text" items show the name in bold.
+/// </summary>
+public static class HelpText
+{
+    public sealed record Section(string Title, string[] Items);
+
+    public static readonly Section[] Sections =
+    {
+        new("Printers tab", new[]
+        {
+            "Live status: job, preview, progress, layer, time left and finish time, bed and chamber, the ACE's temperature and humidity, and all four toolheads with the slot feeding each.",
+            "Camera: smooth live video at up to 30 frames a second. A simpler, slower picture shows while it connects or if it can't. Hover the picture to see its frame rate and connection.",
+            "A USB camera plugged into the printer: a Built-in / USB button appears on the camera (and on the phone page) to switch between them. Each PC and phone remembers its pick, and the printer's own camera comes back by itself if the USB one is unplugged.",
+            "⧉: pops the camera into its own window (pin on top, F11 full screen). ⤢ or a double-click goes full screen; Esc exits.",
+            "💡: turns the chamber light on or off. It comes on by itself before a filament load or unload. Pressed while one is running, it says \"On after the current unload\" and switches when the printer is free.",
+            "Screen (next to Details): opens the printer's touch screen, live, in your browser, where you can use it as if you were standing at the printer.",
+            "Pause / Resume / Cancel: Cancel asks first, since a cancelled print can't be resumed.",
+            "Cameras pause while the window is minimised and while the Library is open, to save the printers' Wi-Fi.",
+            "Rearranging: drag a printer's card (by its camera or any spot that isn't a button) onto another card, and it takes that place. Each PC keeps its own order.",
+        }),
+        new("Printer window (Details on a card)", new[]
+        {
+            "Files: every gcode on the printer with picture, time, filament and size. Print (asks that the bed is clear), Delete (asks first), and Clean up uploads… removes the copies ForgeControl sent (the Library keeps the originals).",
+            "History: the printer's last 200 jobs with totals, and Print again when the file is still there.",
+            "Temperatures: set or turn off each heater, or Cool down. Locked while printing.",
+            "Console & macros: send G-code or run a macro (it asks first while printing, and for restarts). M112 never waits.",
+            "MultiACE and Firmware Config (top right): open the printer's own MultiACE page (printers with an ACE) and the extended firmware's settings page in your browser.",
+        }),
+        new("ACE slots and dryer", new[]
+        {
+            "This spool is (in a slot's window): pick the filament preset you slice that spool with, and its brand, material and type (and colour, if the preset has one) fill in. Then Save. That way the printer, ForgeControl and Forge Slicer all call it the same thing, and plates sliced with that preset match it on every printer.",
+            "Click a slot: set its material, brand and colour by hand, Read RFID tag, Use tag instead, and Load into T# / Unload T# (not while printing).",
+            "Every tracked spool is in the Spools tab, with where it is and what's left.",
+            "Filament left (newer MultiACE firmware): spools with an RFID tag are tracked by the tag chip's own ID, in any slot, every time they go back in. For a spool that isn't tracked yet, pick the spool size and how full it is (Full, ¾, ½, ¼): ForgeControl remembers the spool by its chip ID and starts tracking. Nothing is written to the tag, so factory tags (Anycubic) work as they are. The printer counts the grams down as it prints; the slot and toolhead tiles show what's left, and the Print window warns when a spool may run out. A spool without a tag isn't tracked: stick a blank NFC tag (NTAG215) on it first. Fullness buttons on a tracked spool correct its estimate.",
+            "Write to tag: puts the material, brand and colour shown onto the spool's RFID tag, in the format set in MultiACE (OpenSpool unless changed there; the Anycubic format also keeps the type). The ACE turns the spool to find the tag, so only while the printer is idle. Bambu and Snapmaker tags can't be written.",
+            "Dryer: start or stop drying (your last temperature and hours are remembered), and auto-dry by humidity. It also says how to dry what's loaded in that ACE (Use this fills it in): with several materials, the temperature is the coolest of them, so nothing softens, and the time the longest.",
+            "MultiACE updates: when a newer MultiACE is out (checked about every 12 hours), the printer card shows \"MultiACE x available\". Click it to install it, while the printer is idle. If it asks for a restart, the button says so.",
+            "Unload all and Eject all (next to Dryer, not while printing): Unload all brings every toolhead's filament back to the ACE; Eject all (newer MultiACE firmware) also winds every spool out of the ACE so you can take them off. Both start right away and go in the printer's filament queue (a move that hasn't started can be cancelled in a slot's window).",
+            "Eject spool (in a slot's window): winds that spool out of its slot; a toolhead it feeds is unloaded first. The chamber light comes on before ejects, loads and unloads.",
+        }),
+        new("Saving finished prints", new[]
+        {
+            "Every print is staged when it starts, including ones started from Forge Slicer or the printer's screen.",
+            "When it finishes, the printer card shows Save to Library / Don't save. Save makes a new project, a reprint of an existing one, or a new plate in a project.",
+            "Failed or cancelled prints leave nothing behind. Unsaved ones are cleared after 7 days.",
+            "On a client PC, finished prints are saved on the server: use Save to Library on the printer card's banner.",
+        }),
+        new("Library cards", new[]
+        {
+            "Click a card: a single-plate project opens its Print window; a multi-plate one opens the project window with every plate.",
+            "Projects are always in number order (1, 2, 3…). The search box says how many saved prints there are; search also finds collection names.",
+            "Collections (right-click a card): tick the collections it's in, or New collection… to start one (Christmas, Gifts, Sam's Requests…). A project can be in several.",
+            "Several at once: Select (or Ctrl+click a card), tick the projects (All shown ticks every one on screen; ticks stay while you open other folders), then Add to collection or Take out of collection. Done ends it.",
+            "Collections as folders: the Library shows each collection first, A–Z, as a folder with its projects' pictures, then the projects that aren't in one. Click a folder to open it; All projects goes back. Searching looks through every project, in folders or not.",
+            "Open in Forge Slicer (right-click): opens a working copy of the project's slicer project in the Slicer tab. Save (Ctrl+S) there puts it back into the project, and the previous version is kept in its model\\backup folder (last 5). Save As with a new name offers to make it a new Library project. The next time you print a plate, it's made again from what you saved (a few seconds; its filaments, time and weight update too), so your changes (brim, top surface, filaments, anything) are what prints.",
+            "Open in Forge Slicer needs a slicer project saved with it: add one with Add Forge Slicer project… in its Print window. Otherwise the Library's status line says so.",
+            "Move to #… (right-click): gives the project another number; the ones between shift by one. Not while a project in that range has a queue or a print running.",
+            "Rename…, Open folder, Delete… (to the Recycle Bin; asks first).",
+            "Export… (right-click a card): saves the project as one .forgecontrol file to share or keep, with its plates, pictures and slicer project. Your print history, collections and notes stay behind. In a plate's Print window, Export plate… saves just that plate.",
+            "Importing a shared project: Library → New project, and pick the .forgecontrol file. It becomes a new numbered project, ready to print.",
+            "Moving the Library: Settings › Printers & Library › Library › Change…. Choose an empty or new folder and Move my Library here: your projects, the server's copy of the slicer presets and the queue files go with it. On another drive everything is copied and checked first, then the old folder goes to the Recycle Bin. Not while plates are waiting or printing from the queue.",
+        }),
+        new("Adding projects", new[]
+        {
+            "New project: pick sliced files (.gcode.3mf or .gcode). Each plate's picture, name, time, weight and filaments are read from the file; plates sliced for another printer are flagged.",
+            "Projects for other printers: a MakerWorld, Printables, Bambu Studio or OrcaSlicer .3mf converts for the U1 first, with your own presets: your printer, a U1 process, and one of your filaments per colour. Plates laid out for a bigger bed, or with parts running into each other, are arranged for the U1's bed (the way the slicer's Arrange does) when the designer's layout won't slice.",
+            "Too big for the bed: the Convert window names any model bigger than the U1's build area. Split to fit cuts it into pieces that fit, with pin holes across each cut (print the pins plate too and glue them in), and puts the extra pieces on new plates. It works on single-part, single-colour models; for anything else, Open in Forge Slicer and use its Cut tool.",
+            "Converting: ForgeControl moves the objects onto the U1's plates, Forge Slicer loads your printer, the presets go in and every plate is sliced. The designer's supports, infill, walls and brim come along; speeds and layer height come from your process.",
+            "More than 4 colours: a plate needing more than 4 at once is marked (a U1 can't print it in one go). Colours 5 and up print from a free toolhead with the same material.",
+            "Several files at once: picking several in New project, or a mix of projects and sliced files, opens the import list with them ticked.",
+            "Find models: opens MakerWorld, Printables, Thangs or Makeronline in your browser. Download as you normally would.",
+            "New downloads: a 3MF, STL, STEP or OBJ (or a zip with them in it) that lands in your Downloads folder shows a bar at the top of the Library. Add to Library converts it for the U1 and opens the usual import; Not this one sets it aside. Settings › Printers & Library › Library can turn this off.",
+            "Zips: a 3MF project inside is used first (it keeps the designer's plates and colours). With only STL/STEP/OBJ files, Forge Slicer lays them out on as many U1 plates as needed. The page you downloaded it from and the designer's readme and license go into the project's notes. The Library picture is always the sliced plate.",
+            "Bare models come with no colours or settings: they print in one filament with the process you choose. Change them later with Open in Forge Slicer.",
+            "Import folder…: lists every project in a folder and its subfolders. Tick what you want, or All new. Files already in the Library are hidden (recognised by their contents, even renamed or moved); Show ones already in the Library lists them.",
+        }),
+        new("Printing from the Library", new[]
+        {
+            "Printer: a busy one can still be picked, for Add to queue.",
+            "Filament: per toolhead, what the plate needs against what's loaded. The material must match; the colour is up to you.",
+            "Grams left: for tracked spools (Filament left, in the slot window), each row shows what's left, and warns if the plate needs more than that. You can still print.",
+            "If it runs out: each row says what takes over if that spool runs out mid-print: another toolhead loaded with the same filament and colour (the printer's own auto-replenish), or a backup ACE slot (MultiACE's Quad Replenish: with several ACEs, the same slot on another one). Otherwise the print pauses. When a backup takes over, or a head runs out with none, you get a notification.",
+            "Enough filament? Each row warns when the spool's estimate is less than the plate needs, or too close to trust (under 15% to spare, at least 30 g), since estimates can be off. The phone's print check warns the same way. You can still print.",
+            "Print with: another toolhead holding the same material. If its spool is the same filament, the gcode is just renumbered for that head. If it's a different filament (PLA Silk instead of PLA Basic), the plate is re-sliced with your preset for that spool, so it prints with that filament's settings; the list marks those heads \"its own settings\". This needs the plate's slicer project.",
+            "For this printer: slicer project saved after the plate was sliced → the plate is made again from it first; then sliced with this printer's profile → sent as is; sliced for the other printer with its slicer project → re-sliced in the background; no slicer project → only the Z offset is moved.",
+            "Print: tick The bed is clear → Print. It's uploaded to the printer's ForgeControl folder and starts.",
+        }),
+        new("Multi-plate projects and the queue", new[]
+        {
+            "Tick several plates → Start: they wait in the project's pool for any free printer, longest first.",
+            "Add to queue (in a plate's window): puts that plate at the end of one printer's queue.",
+            "After each plate the printer card names the next one and asks you to clear the bed: Bed is clear, start next. Nothing starts by itself.",
+            "A queued plate that fails or is cancelled goes back to the front of its queue.",
+            "Queue tab: every printer's queue in order and each project's pool. ▲ ▼ reorder, ⇄ gives a plate to another printer or the pool, ✕ takes it off, Start now on a ready printer's next plate.",
+        }),
+        new("Spools", new[]
+        {
+            "Every tracked spool: its colour and filament, which printer and slot it's in (green dot) or On the shelf, about how much is left of its size, and its pressure advance once calibrated.",
+            "A spool is tracked once it has an RFID tag (a factory one is fine): in a slot's window, under Filament left, pick its size and how full it is. Spools without a chip need a blank NFC sticker (NTAG215) first.",
+            "Move a spool to the other printer and it carries its grams and pressure advance with it: ForgeControl gives that printer the spool's count when the tag is read there. (Both printers need the newer MultiACE firmware.)",
+            "Measure PA (on a spool that's in a printer): the printer measures the spool's pressure advance itself, with its own flow calibration on the toolhead it's loaded in (a few minutes, no test print), and stores it on the spool; the printer uses it whenever that spool loads, and every print ForgeControl sends uses it on that toolhead (in place of the preset's value the slicer writes). Measure pressure advance for loaded spools does every spool in a printer that has none yet, one at a time per printer. The spool must be loaded into its toolhead, and the printer idle.",
+            "How full is it?: correct the estimate (Full, ¾, ½, ¼, nearly empty) or the size it had when new. Delete: takes it off the list and off the printers' spool lists (after asking).",
+            "Prices: Set price on a spool card (what the spool cost). Spools without one count at the price per kg at the top of the tab. The Print window shows what each filament costs from the spool it prints from; the Library and Stats show what prints cost. A new spool of a filament you've priced before (same brand, material and type) starts with the same price per kg. Find price on a spool card searches Amazon for that filament (brand, material and type), so you can see today's price and type it in.",
+            "A spool that runs out mid-print leaves the list by itself, once its ACE slot is empty too. If the filament broke and the slot still holds some, the spool stays.",
+            "Filters: All, In a printer, On the shelf, Running low (under 100 g or 15%). The list is kept on the server; paired PCs show the same.",
+            "Running low on a printer card: a toolhead tile whose spool is under 100 g or 15% shows its grams in amber, with \"running low\", so you can order more before it runs out (Find price on its spool card).",
+        }),
+        new("Stats", new[]
+        {
+            "Prints, hours, filament and % finished across every printer, for 30 days, 90 days, 12 months or all time.",
+            "Hours printing per week or month, by printer (hover a column; Show numbers lists them), per-printer totals, and the most printed Library projects.",
+            "ACE humidity: each ACE's humidity over the last day, week or month, with the times it was drying shaded. ForgeControl notes it every 10 minutes (the server keeps 60 days).",
+            "It comes from each printer's own history, so prints started anywhere count. An offline printer is left out until it's back.",
+        }),
+        new("Slicer tab", new[]
+        {
+            "Where it is: the Slicer tab appears when Forge Slicer is set up on this PC. The slicer runs inside the tab, next to your printers, so you can save and print without another window.",
+            "It starts by itself when ForgeControl starts, hidden. The tab shows it after a few seconds, and the status line counts the seconds. If the slicer closes, open the tab again to start it.",
+            "Save: a bar above the slicer says where the file went. Add to Library makes it a Library project with the name you choose, and later saves of it go to the Library too. Without it, the file stays where the slicer saved it.",
+            "Print in the slicer keeps the plate in your Library first and opens the print window, where you pick the printer, the toolheads and their spools. If no Library folder is chosen yet, it asks you to choose one first.",
+            "Calibration: the calibration wizard opens over this tab. Its temperature, flow and pressure advance tests are set up here, and the wizard prints them on the toolhead you are testing.",
+        }),
+        new("Calibration wizard (Tools → Calibration wizard…)", new[]
+        {
+            "The wizard sits in the right pane, beside the Slicer tab. It takes a spool from new to perfectly tuned, step by step: temperature, flow, fine flow, pressure advance, retraction, ironing, cooling and (optional) max speed. Pick the printer and toolhead; the spool's preset is picked for you. Choose The printer instead for the first layer (Z offset) and toolhead alignment, which the U1 runs on its own screen: the wizard opens that screen and keeps the date you did it.",
+            "The bar at the top shows how far along it is. Done steps show the value now in the preset (215 °C, flow 0.98, PA 0.032…); click any step to do it again. Mark done keeps the value the preset has now and counts that test as done, so a setting that is already good needs no print; Skip leaves it for later. Cooling is kept only when the preset has the overhang fan on, because a fan speed that never runs does nothing; when it is off, the note names the nozzle that is off (Standard or High Flow). The first layer is done once for the printer, in The printer, not once for each spool.",
+            "Each step goes Set up › Print › Read › Save. Temperature, flow and pressure advance are the slicer's own tests, set up and sliced in the Slicer tab: check the preview, then click Use this test and print in the wizard (or Print in the slicer). The others are made in the wizard itself, with Make and print.",
+            "Before printing it checks the printer is free and the right filament is on that toolhead. Clear the bed when the step says so, before you click: the print starts by itself as soon as the checks pass, with no second click. A check that fails says which, and keeps the Print button.",
+            "Pressure advance, the quick way: Measure on the printer lets MultiACE measure it in the nozzle (a few minutes, nothing printed on the bed). The value goes on the spool and into the preset. It needs a spool MultiACE knows (RFID tag). The printed pattern is still the one to trust for the sharpest corners.",
+            "While something on a printer isn't calibrated yet, its camera shows a note at the bottom left (a spool, the first layer, the toolheads); it's hidden while printing and gone once it's all done. Click it to carry on in the wizard. The print window also notes when a spool's preset isn't calibrated yet, with a Calibrate it link; it prints either way.",
+            "While it prints, the wizard shows its progress. When it's done it shows a picture from the camera taken just before the bed lowered, the guide to reading it, and the choices in the order you see them (towers from the top block down).",
+            "Ask Claude: Claude looks through the printer's camera (and its USB camera too, when one is plugged in), at the end of the print and now, goes through the part against the guide, and says which to pick and why. No phone photos needed.",
+            "Silk and metal-silk filaments are tuned for the brightest, most even shine (a hotter range); matte ones for an even matte face (a cooler one).",
+            "When every step is done, a summary shows all the values saved in the preset. Calibrate another spool moves on to the next toolhead.",
+        }),
+        new("Tools: filament calibration (One test…)", new[]
+        {
+            "Do the tests in the order they're numbered (first layer, temperature, cooling, flow, fine flow, pressure advance, retraction, max flow, ironing): each builds on the ones before. Tests already saved into the chosen preset are ticked (the first-layer test once per printer), and the next one is picked for you.",
+            "First layer (Z offset): one 150 × 150 mm sheet, a single layer at your current height (about 10 minutes). Look at all of it: if it looks the same everywhere, pick how it looks (lines apart = too high, merged and flat = just right, rough or ridged = too low) and the change goes into your printer preset. If one corner or edge looks different from the rest, that's the bed (or its mesh), not the Z offset. Ask Claude to check: it gets a picture from the printer's camera, your photos (Add a photo…) and the bed mesh the printer measured, and tells you what to pick and why, or what to check on the bed. After saving, print it again to confirm.",
+            "Tools → Calibrate a filament…: pick the printer, the toolhead with the spool, its filament preset and a test. ForgeControl makes a small test print with that preset; nothing prints until you press Print.",
+            "Flow: nine numbered patches from −8% to +8%; pick the smoothest top. Fine flow: nine more only 0.5% apart around that, to get tops just right. Pressure advance: a thin square tower with heights numbered up the front; pick the number where the corners are sharpest. It's saved in the preset and on the spool in the ACE. Temperature: blocks 5 °C apart, labelled, each with an overhang point on the left, a bridge and a stringing spike; pick the coolest block that passes all four checks. Cooling: the same tower with the part fan stronger each block up; pick the best overhang and bridge whose layers still hold. Max flow: a vase that speeds up, with heights numbered; pick where the wall first goes bad.",
+            "Reading a test: each result step lists what to check on every part and which way it's off (too much or too little). Ask Claude works on every test: add a phone photo or two and it goes through the print with you. If the ACE has a pressure advance stored on the spool, the tests print with it, the way your prints will.",
+            "Enter what you see (now, or later from Tools → Test prints) and Save to the preset: the value goes into your preset with a note of where it came from, and your other PCs get it. A built-in preset gets a new preset of yours built on it instead.",
+            "Retraction: two towers the nozzle jumps between, retraction longer every 4 mm (labelled); pick the shortest with no strings. Ironing: nine numbered patches with ironed tops, 4% to 26% ironing flow; pick the smoothest. Both are saved in the filament's preset.",
+            "Pressure advance with newer MultiACE firmware: the value is also stored on the spool in that slot (when it has one), so the printer applies the same value whenever that spool loads, on any head.",
+            "PETG, ABS and ASA get three pressure advance towers (so each cools) and a wider range; TPU a slow tower with a much wider range.",
+            "The tests need the printer's printer preset (the one that sends to its address) and a 0.4 mm nozzle. A changed preset shows in the Slicer tab once the slicer is restarted.",
+        }),
+        new("Tools: filament path calibration", new[]
+        {
+            "Measures each ACE slot's route to its toolhead, with MultiACE's own calibration (newer firmware): pick the printer and slot, Start. A toolhead with filament in it is unloaded first.",
+            "1. The slot feeds until the toolhead's sensor sees it. 2. Pull it back until the tip is clear of the toolhead (or just past the hub, if there is one) with the ◀ / ▶ buttons, then Mark here. With no hub, \"find it with the toolhead sensor\" does this step for you. 3. It goes back to the ACE, measuring the way.",
+            "Save for this slot writes the three lengths (with MultiACE's margins) for that slot. Next goes on to the next slot. When all are done, Restart Klipper so the printer uses them.",
+            "Cancel sends the filament back to the ACE and saves nothing.",
+        }),
+        new("Tools: process wizard, swatches and generators", new[]
+        {
+            "Process settings wizard: pick a layer height, what matters most (best looking, balanced, fastest), how strong, and supports, ironing and brim. It shows what it changes, built on Snapmaker's own U1 preset for that height, and saves a named process preset (synced to your other PCs).",
+            "Filament swatch: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.",
+            "Make something: a name plate (letters, and a border, in a second color from another toolhead if you like) or a box with a lid (and a label on its front). Sizes are sliders; the picture shows the spools' colors.",
+            "Box: the lid drops in, or tick Hinged for a lid on a hinge along the back. Its knuckles print with the box and the lid; push a piece of 1.75 mm filament through them as the pin and trim the ends.",
+            "Make it lays it out and slices it with your presets; then Print, or Open in Forge Slicer to change anything first.",
+        }),
+        new("Notifications and the tray", new[]
+        {
+            "Alerts: finished, failed, cancelled elsewhere, paused on its own (runout, jam), printer or ACE problems, offline mid-print, and first layer done (off by default). Choose them in Settings → Notifications.",
+            "Alert cards appear bottom-right without stealing focus, with a camera snapshot. They close by themselves: news after 12 seconds, failures and problems after a minute. Hovering over a card keeps it open.",
+            "Missed one? The bell at the top right (between Claude and ?) lists the alerts from the last 3 days, newest first. It turns red with a count when alerts came in that you haven't looked at; opening it clears that. Click an alert to go to its printer; Clear all empties the list.",
+            "Quiet hours: alerts go silently to Windows' notification center.",
+            "Phone alerts: Settings → Notifications → Phone alerts sends the same alerts to your phones through the free ntfy app, even with every window closed. The server (or a single PC) sends them. On a phone, open the phone page and tap Get alerts in ntfy (Android), or Copy topic and add it in ntfy with + (iPhone). Anyone who knows the topic can read the alerts, so keep it to yourself. Camera snapshots are off unless you turn them on, since they're uploaded to the ntfy server.",
+            "Tray: every printer's status; closing the window keeps ForgeControl running there (Settings → Startup & updates). Exit from the tray menu.",
+        }),
+        new("Claude", new[]
+        {
+            "The Claude button opens a side panel running Claude Code with your own account. It asks before doing anything to a printer.",
+            "Asking first: by default Claude reads printers, files and slicer presets without asking, and shows an Allow card before anything risky: printer commands, deleting files or changing the Library. Settings → Claude can make it ask before every command instead.",
+            "Permission cards: Allow, Always allow (that kind of command, such as every Get-Content) or Deny. Raw printer commands always ask. Stop interrupts; New chat starts fresh. The chat stays on screen after an update or restart, and the conversation carries on where it left off.",
+            "No card for ForgeControl's own actions: when you ask, Claude can print a Library plate or a file it sliced, queue a plate, start the next one (\"the bed is clear\"), nudge the Z offset (0.1 mm a step, 0.5 mm in all), set temperatures, the fan, speed and flow, and pause or resume. ForgeControl does these itself, with its own checks (printer ready, the right filament loaded), and notes each in the printer's notes. Settings → Claude → ask before everything brings their card back.",
+            "Trust (top of the Claude panel): no cards at all, raw G-code included. Click it and pick For 3 hours (ends after 3 hours or on New chat) or Until I turn it off (stays on for new chats and after a restart). Click it again to turn it off.",
+            "Model and thinking: pick them in Settings → Claude. Opus with Thorough thinking is the default.",
+        }),
+        new("Server and clients", new[]
+        {
+            "One PC (the server) keeps the Library, history and queues; the others (clients) connect to it over Tailscale. Cameras and live status come straight from the printers either way.",
+            "Set up: Settings → Server & clients → Set up…. Pair Device on the server shows a 6-digit code to type on the client.",
+            "Slicer presets: the server's presets are the master copy. Clients are kept in step every 30 s and their edits sent back; the Slicer tab picks up changed presets by itself.",
+            "Make this PC the server…: moves the Library, profiles, queues and settings to this PC; the other PCs follow by themselves.",
+        }),
+        new("Phone page", new[]
+        {
+            "On a phone with Tailscale, open the address shown in Settings → Server & clients → Set up… (http://<server>:7130/phone). Add it to the home screen to use it like an app.",
+            "Pairing: the first time, it asks for a code: on the server, Pair Device, and type the 6-digit code on the phone. The phone is then listed with the paired PCs (Remove there to lock it out).",
+            "Printers tab: status, progress, time left and finish time, temperatures and each toolhead's filament. The camera refreshes every few seconds; tap it for smooth live video straight from the printer, and tap again to stop.",
+            "Buttons: Pause, Resume, Cancel (tap twice), the light, and Bed is clear, start next when a plate is waiting.",
+            "Library tab: search or pick a collection, open a project, pick a plate and a printer. The check is the PC's Print window's: sent as is or re-sliced, each filament against what's loaded, 5th+ colours moved to a free toolhead. Tick The bed is clear and Print, or Add to queue when the printer is busy. A filament that doesn't match asks for a second tap.",
+            "Queue tab: the plates waiting and printing, in order.",
+            "Alerts on this phone: when phone alerts are on, the Printers tab shows how to get them in the ntfy app.",
+            "The page stops the camera and updates while the phone's screen is off or the page is in the background.",
+        }),
+        new("Updates", new[]
+        {
+            "ForgeControl checks for an update once a day. Check now (Settings → Startup & updates) checks straight away; Update restarts it, and prints keep going.",
+            "Client PCs follow their server: once the server runs a newer version, a client installs it by itself and restarts, as soon as only its main window is open. A window says so first (with a cheerful line): it updates when the 30-second countdown ends or right away with Update now; Not now skips it, and Update stays offered at the top right.",
+            "What's new: after each update, a window lists the 10 latest releases, newest first. The ones you just got are tagged New; scroll down for earlier ones. What's new in Settings → Startup & updates shows it again.",
+            "New PCs install from the download link; the installer is the same file as the app.",
+        }),
+        new("When something's wrong", new[]
+        {
+            "Diagnostics (Settings): says what's down and why. Copy diagnostics gives a report to paste in a message (no keys or tokens); Open log has the details.",
+            "A client can't reach the server: check Tailscale on both PCs and that the server is running.",
+            "\"Not paired\": Pair Device on the server, then Disconnect and connect again on the client.",
+            "The slicer doesn't show synced presets: restart it (it reads presets only when it starts).",
+            "SmartScreen blocks the installer: More info → Run anyway.",
+        }),
+    };
+}

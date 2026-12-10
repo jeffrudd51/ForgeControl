@@ -1,0 +1,83 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using ForgeControl.Services;
+using ForgeControl.ViewModels;
+
+namespace ForgeControl.Views;
+
+/// <summary>The process settings wizard: layer height, what matters, strength and extras → a named the slicer process preset.</summary>
+public partial class ProcessWizardWindow : Window
+{
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    double _height = 0.20;
+    string _suggested = "";
+    bool _nameEdited, _ready;
+
+    public ProcessWizardWindow()
+    {
+        InitializeComponent();
+        MaxHeight = SystemParameters.WorkArea.Height - 20;   // taller than the screen: it scrolls
+        foreach (var h in ProcessWizard.Heights)
+        {
+            var r = new RadioButton { Content = $"{h.ToString("0.00", Inv)} mm", GroupName = "Height", IsChecked = Math.Abs(h - _height) < 0.001 };
+            var height = h;
+            r.Checked += (_, _) => { _height = height; Changed(this, new RoutedEventArgs()); };
+            HeightPanel.Children.Add(r);
+        }
+        _ready = true;
+        Changed(this, new RoutedEventArgs());
+    }
+
+    ProcessChoices Choices => new(
+        _height,
+        GoalQuality.IsChecked == true ? ProcessGoal.Quality : GoalFast.IsChecked == true ? ProcessGoal.Fast : ProcessGoal.Balanced,
+        StrengthLight.IsChecked == true ? ProcessStrength.Light : StrengthStrong.IsChecked == true ? ProcessStrength.Strong : ProcessStrength.Standard,
+        SupportsBox.IsChecked == true,
+        BrimOff.IsChecked == true ? BrimChoice.Off : BrimAlways.IsChecked == true ? BrimChoice.Always : BrimChoice.Auto,
+        IroningBox.IsChecked == true);
+
+    void Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        var c = Choices;
+        var baseName = ProcessWizard.BaseFor(c);
+        BaseText.Text = $"Built on {baseName}";
+        try
+        {
+            var flat = SlicerProfiles.Flatten("process", baseName);
+            var lines = ProcessWizard.BaseFacts(flat, c).Concat(ProcessWizard.Changes(c, flat).Select(x => x.Shown).Where(s => s.Length > 0));
+            SummaryText.Text = string.Join("\n", lines.Select(l => "• " + l));
+            SaveButton.IsEnabled = true;
+            Note.Text = "";
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = "";
+            SaveButton.IsEnabled = false;
+            Note.Text = $"{SlicerProfiles.SlicerName}'s presets can't be read on this PC: {ex.Message}";
+            Note.Foreground = Colors2.Red;
+        }
+        _suggested = ProcessWizard.SuggestedName(c);
+        if (!_nameEdited) { NameBox.Text = _suggested; _nameEdited = false; }
+    }
+
+    void Name_Changed(object sender, TextChangedEventArgs e) => _nameEdited = NameBox.Text != _suggested;
+
+    void Save_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ProcessWizard.Save(NameBox.Text, Choices);
+            Note.Text = $"Saved \"{NameBox.Text.Trim()}\" in {SlicerProfiles.SlicerName}'s process presets. Your other PCs get it too, and the Slicer tab picks it up by itself.";
+            Note.Foreground = Colors2.Green;
+        }
+        catch (Exception ex)
+        {
+            Note.Text = ex.Message;
+            Note.Foreground = Colors2.Red;
+        }
+    }
+
+    void Close_Click(object sender, RoutedEventArgs e) => Close();
+}

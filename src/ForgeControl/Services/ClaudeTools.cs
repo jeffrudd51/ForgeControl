@@ -1,0 +1,660 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Windows;
+using ForgeControl.ViewModels;
+
+namespace ForgeControl.Services;
+
+/// <summary>
+/// ForgeControl's own tools for the Claude panel: slicing (<see cref="ClaudeSlicer"/>), printing (a Library plate, a
+/// sliced file, the queue) and the
+/// tweaks Claude makes while you print (Z offset, temperatures, fan, speed, flow, pause/resume). ForgeControl carries
+/// each one out with the same checks as its own buttons and within set limits, so they can run without an Allow card;
+/// anything outside them (raw G-code, macros, config files) still goes through the card.
+/// </summary>
+public static class ClaudeTools
+{
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    /// <summary>Limits: Z offset per step and in total (from where it was when Claude first moved it), temperatures, percentages.</summary>
+    public const double ZStepMax = 0.1, ZTotalMax = 0.5, NozzleMin = 150, NozzleMax = 300, BedMax = 110;
+    public const int SpeedMin = 50, SpeedMax = 200, FlowMin = 80, FlowMax = 120;
+
+    static readonly Dictionary<string, double> ZBase = new(StringComparer.OrdinalIgnoreCase);
+
+    static JsonObject Str(string desc) => new() { ["type"] = "string", ["description"] = desc };
+    static JsonObject Num(string desc) => new() { ["type"] = "number", ["description"] = desc };
+    static JsonObject Tool(string name, string desc, JsonObject props, params string[] required) => new()
+    {
+        ["name"] = name,
+        ["description"] = desc,
+        ["inputSchema"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = props,
+            ["required"] = new JsonArray(required.Select(r => (JsonNode?)JsonValue.Create(r)).ToArray()),
+        },
+    };
+
+    const string Ask = " Only when the person asked for it in the chat.";
+
+    /// <summary>Design commands per call.</summary>
+    public const int DesignMaxSteps = 10;
+
+    public static JsonArray List() => new()
+    {
+        Tool("printers", "Every printer: state, current print and progress, each toolhead's loaded filament, plates waiting in its queue.", new JsonObject()),
+        Tool("library", "Find Library projects: number, name, plates (1-based) with their filaments and time. Empty query lists the newest 40.",
+            new JsonObject { ["query"] = Str("Words in the name, a collection, or a filament; optional") }),
+        Tool("print_plate", "Print a Library project's plate on a printer, the way ForgeControl's Print button does (re-sliced for that printer and your spools when needed, recorded in the Library). The printer must be idle and the filaments loaded must match." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["project"] = Num("Project number (#)"), ["plate"] = Num("Plate number, 1-based (1 for a one-plate project)") },
+            "printer", "project", "plate"),
+        Tool("print_file", "Print a gcode file sliced for the U1 in Forge Slicer. The printer must be idle and each toolhead the file uses must hold the right material." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["gcode_path"] = Str("Full path of the .gcode file on this PC") },
+            "printer", "gcode_path"),
+        Tool("queue_plate", "Put a Library plate at the end of a printer's queue (it starts when the person says the bed is clear)." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["project"] = Num("Project number"), ["plate"] = Num("Plate number, 1-based") },
+            "printer", "project", "plate"),
+        Tool("start_next", "Start the next plate waiting in a printer's queue: for \"the bed is clear\"." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name") }, "printer"),
+        Tool("z_offset", $"Nudge the Z offset live (SET_GCODE_OFFSET Z_ADJUST, during a print or before one). Positive raises the nozzle. At most {ZStepMax} mm a step and {ZTotalMax} mm in total from where it was. To keep a new offset for every print, change z_offset in the printer's slicer printer preset instead." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["change_mm"] = Num("Change in mm, e.g. -0.02 to squish more") }, "printer", "change_mm"),
+        Tool("set_temperature", $"Set a heater's target: a toolhead (T0–T3) {NozzleMin}–{NozzleMax} °C or 0 for off, or the bed 0–{BedMax} °C." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["heater"] = Str("T0, T1, T2, T3 or bed"), ["celsius"] = Num("Target °C") },
+            "printer", "heater", "celsius"),
+        Tool("set_fan", "Set the part cooling fan, 0–100 %." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["percent"] = Num("0–100") }, "printer", "percent"),
+        Tool("set_speed", $"Set the print speed factor, {SpeedMin}–{SpeedMax} % (100 = as sliced)." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["percent"] = Num($"{SpeedMin}–{SpeedMax}") }, "printer", "percent"),
+        Tool("set_flow", $"Set the extrusion (flow) factor, {FlowMin}–{FlowMax} % (100 = as sliced), for the active toolhead." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["percent"] = Num($"{FlowMin}–{FlowMax}") }, "printer", "percent"),
+        Tool("pause", "Pause the printer's print." + Ask, new JsonObject { ["printer"] = Str("Printer name") }, "printer"),
+        Tool("resume", "Resume the printer's paused print." + Ask, new JsonObject { ["printer"] = Str("Printer name") }, "printer"),
+        Tool("slicer_presets", "The slicer's presets: each printer's printer preset and the filament preset matching each loaded spool, then every process and filament preset for the U1.", new JsonObject()),
+        Tool("slice_model", "Slice a model or project (.stl, .3mf, .obj, .step) for a printer in the background with Forge Slicer. Uses that printer's printer preset, the process preset given, and a filament preset per filament (by default the preset matching the spool loaded on that toolhead). Nothing is sent to the printer: it returns the gcode path(s) and estimates; print with print_file. Slow for big models (minutes).",
+            new JsonObject
+            {
+                ["printer"] = Str("Printer name"),
+                ["model_path"] = Str("Full path of the model or project file on this PC"),
+                ["process"] = Str("Process preset name, from slicer_presets"),
+                ["filaments"] = Arr("Filament preset names in the model's filament order (filament 1 first); optional, then the loaded spools' presets are used", "string"),
+                ["toolheads"] = Arr("Toolhead number (0–3) for each filament, in the same order; optional, default T0, T1…", "number"),
+                ["changes"] = new JsonObject { ["type"] = "object", ["description"] = "Process settings to change for this slice only, by the slicer's setting names, e.g. {\"layer_height\": 0.12, \"sparse_infill_density\": \"20%\", \"enable_support\": true}; optional" },
+            },
+            "printer", "model_path", "process"),
+        Tool("open_in_slicer", "Open a model or project (for example slice_model's project) in ForgeControl's Slicer tab, for the person to look at or change. Opening a project there may ask about the one already open." + Ask,
+            new JsonObject { ["path"] = Str("Full path of the file on this PC") }, "path"),
+        Tool("design_commands", "The Design tab's commands (Forge Slicer's parametric CAD: sketches, extrude, revolve, fillet, chamfer, holes, booleans, patterns, shell…) with their parameters. Read this before the first `design` call.", new JsonObject()),
+        Tool("design", $"Model a mechanical part (brackets, boxes, clips, hinges, mounts) in the Slicer tab's Design tab, where the person watches it being built: runs up to {DesignMaxSteps} Design commands, in order, and returns each answer (stops at the first that fails). For figures and other organic shapes use sculpt instead. Starts the slicer if needed. Check your work with describe_scene / measure / mass_properties.",
+            new JsonObject
+            {
+                ["steps"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "Commands to run in order, e.g. [{\"method\":\"sketch_begin\",\"params\":{...}}, …]",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject { ["method"] = Str("Command name, from design_commands"), ["params"] = new JsonObject { ["type"] = "object", ["description"] = "Its parameters" } },
+                        ["required"] = new JsonArray("method"),
+                    },
+                },
+            },
+            "steps"),
+        Tool("sculpt", "Sculpt an organic part (a figure, animal, character, mini, handle, anything rounded and blended) as one smooth printable mesh: soft shapes melted together, or carved out, with optional textures and up to 4 colours. Saves an STL and a preview picture (front, side, top, three-quarter) to read and check, plus close-up pictures where asked. Run it again with changes until the pictures look right, then open_in_slicer the STL (or, with colours, the project it makes). Sizes in mm, Z up, the bed is Z = 0, the figure faces -Y (front) and X = 0 is its middle, left to right. Shapes apply in order; each melts into what came before by its blend.",
+            new JsonObject
+            {
+                ["name"] = Str("File name for the part, e.g. \"raccoon body\""),
+                ["shapes"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "Each: {\"type\":\"sphere\",\"center\":[x,y,z],\"radius\":r} | {\"type\":\"ellipsoid\",\"center\":[..],\"radii\":[rx,ry,rz],\"rotate\":[ax,ay,az] degrees, optional} | {\"type\":\"capsule\",\"from\":[..],\"to\":[..],\"radius\":r,\"radius_to\":r2 optional, tapers: limbs, tails, ears} | {\"type\":\"cylinder\",\"from\":[..],\"to\":[..],\"radius\":r, flat ends: pins, holes} | {\"type\":\"box\",\"center\":[..],\"size\":[x,y,z],\"round\":r optional,\"rotate\":[..] optional} | {\"type\":\"torus\",\"center\":[..],\"radius\":ring,\"thickness\":tube radius,\"rotate\":[..] optional} | {\"type\":\"cone\",\"from\":[..],\"to\":[..],\"radius\":r at from,\"radius_to\":r at to (default 0, a point), flat ends: horns, spikes, hats, noses} | {\"type\":\"wedge\",\"center\":[..],\"size\":[width x, thickness y, height z],\"round\":r optional,\"rotate\":[..] optional, a triangle with its point up (+Z), base width along X, pushed through Y: beaks, ears, cat ears, fins} | {\"type\":\"tube\",\"points\":[[x,y,z],[..],..] 2 or more,\"radius\":r,\"radius_to\":r at the end optional, a smooth curve through the points: tails, horns, hair locks, arms and legs in a pose, scarves}. " +
+                        "Any shape may add: \"subtract\": true (carve it out: eye sockets, mouths, holes); \"blend\": mm (how softly it melts in; 0 = a sharp join; default: smooth); \"mirror\": true (also its mirror image across X = 0: build one eye, ear, arm or leg and get the matching pair); \"color\": 1-4 (the filament slot it prints in, default 1; later shapes paint over earlier ones, so add eyes, buttons and clothes after the body); \"texture\": {\"type\":\"bumps|stone|scales|fur|grooves\",\"depth\":mm (default 0.4),\"size\":mm across a feature (default 1.5),\"direction\":[x,y,z] for fur and grooves (which way they run, default up)}.",
+                    ["items"] = new JsonObject { ["type"] = "object" },
+                },
+                ["smooth"] = Num("Default blend in mm (default 2): bigger melts shapes together more"),
+                ["flat_bottom"] = new JsonObject { ["type"] = "boolean", ["description"] = "Cut flat at Z = 0 so it stands on the bed (default true)" },
+                ["detail_mm"] = Num("Mesh step in mm (default: from the size and textures, 0.12 mm for a mini, about 0.3 mm for a 75 mm figure); smaller is finer and slower"),
+                ["close_ups"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "Zoomed pictures to check small details (a face, hands, a texture): each {\"center\":[x,y,z],\"size\":mm across,\"label\":\"face\"}. Up to 4.",
+                    ["items"] = new JsonObject { ["type"] = "object" },
+                },
+                ["printer"] = Str("With colours: the printer whose spools the colour project uses (default: the first printer with a slicer printer preset)"),
+            },
+            "name", "shapes"),
+        Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture.",
+            new JsonObject
+            {
+                ["description"] = Str("What to draw: the subject, pose, clothing, details"),
+                ["name"] = Str("File name, e.g. \"red fox\""),
+                ["seed"] = Num("A different number gives a different picture of the same description (default 1)"),
+            },
+            "description", "name"),
+        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with this PC's own 3D AI, scaled to the height asked, on a flat base. Takes 1–3 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (parts the picture can't see, like the back, take the nearest colour it can: check the preview). Saves the STL, the project and a four-view preview: read it and compare with the picture; if the shape is off, try another seed or a clearer picture. Then open_in_slicer the project (or the STL for one colour).",
+            new JsonObject
+            {
+                ["picture"] = Str("The picture's path (PNG or JPG). Best: one object, whole, plain background"),
+                ["name"] = Str("File name, e.g. \"red fox\""),
+                ["height_mm"] = Num("How tall the print is, in mm"),
+                ["seed"] = Num("A different number gives a different model from the same picture (default 1)"),
+                ["detail"] = Str("\"high\" (default, finer, slower) or \"normal\""),
+                ["colors"] = Num("Most filament colours to paint it with, 1 to 4 (default 4; fewer if the picture has fewer). 1 = plain, one colour"),
+                ["printer"] = Str("The printer whose spools and printer preset the colours are matched to (default: the first with a printer preset)"),
+            },
+            "picture", "name", "height_mm"),
+        Tool("design_new","Start a new, empty design in the Design tab. It drops the design open there (not what's on the plates in Prepare)." + Ask, new JsonObject()),
+        Tool("design_to_prepare", "Send the design to the Prepare tab, like the Design tab's Commit to Plate button: the part is added to the current plate, ready to slice there (or save the project and use slice_model). Nothing is printed.",
+            new JsonObject { ["separate"] = new JsonObject { ["type"] = "boolean", ["description"] = "Several bodies: each as its own object (true) or together as one assembly (false, the default)" } }),
+    };
+
+    static JsonObject Arr(string desc, string itemType) => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = itemType }, ["description"] = desc };
+
+    // ---- checks (pure, so they can be tested) --------------------------------------------------------
+
+    /// <summary>Why a Z step isn't allowed, or null: a step over the limit, or a total that strays too far from the start.</summary>
+    public static string? ZProblem(double change, double current, double start)
+    {
+        if (double.IsNaN(change) || Math.Abs(change) > ZStepMax + 1e-9) return $"Z steps are {ZStepMax} mm at most (asked {change:0.###}).";
+        if (Math.Abs(current + change - start) > ZTotalMax + 1e-9)
+            return $"That would take the Z offset {current + change - start:+0.###;-0.###} mm from where it was ({start:0.###}); the limit is ±{ZTotalMax} mm. Change z_offset in the slicer printer preset for a bigger change.";
+        return null;
+    }
+
+    public static string? TemperatureProblem(string heater, double c)
+    {
+        if (heater.Equals("bed", StringComparison.OrdinalIgnoreCase))
+            return c is < 0 or > BedMax ? $"The bed takes 0–{BedMax} °C." : null;
+        if (!Regex.IsMatch(heater, @"^T[0-3]$", RegexOptions.IgnoreCase)) return "Heater is T0, T1, T2, T3 or bed.";
+        return c == 0 || c is >= NozzleMin and <= NozzleMax ? null : $"A toolhead takes {NozzleMin}–{NozzleMax} °C, or 0 to turn it off.";
+    }
+
+    /// <summary>Klipper's name for a heater: T0 → extruder, T2 → extruder2, bed → heater_bed.</summary>
+    public static string HeaterName(string heater) =>
+        heater.Equals("bed", StringComparison.OrdinalIgnoreCase) ? "heater_bed" : heater[1] == '0' ? "extruder" : "extruder" + heater[1];
+
+    /// <summary>
+    /// Why a gcode file can't be sent this way, or null: it must be a .gcode the slicer (or OrcaSlicer) sliced for a U1.
+    /// Returns the materials it needs per toolhead it uses.
+    /// </summary>
+    public static (string? Problem, Dictionary<int, string> Needs) CheckFile(string path)
+    {
+        var needs = new Dictionary<int, string>();
+        if (!path.EndsWith(".gcode", StringComparison.OrdinalIgnoreCase)) return ("Only .gcode files can be printed this way.", needs);
+        if (!File.Exists(path)) return ($"There's no file at {path}.", needs);
+        bool ours = false, u1 = false;
+        var types = new List<string>();
+        var tools = new SortedSet<int>();
+        foreach (var l in File.ReadLines(path))
+        {
+            if (l.StartsWith("; generated by ") && (l.Contains("Forca", StringComparison.OrdinalIgnoreCase) || l.Contains("OrcaSlicer"))) ours = true;
+            else if (l.StartsWith("; printer_model = ") && l.Contains("U1")) u1 = true;
+            else if (l.StartsWith("; filament_type = ")) types = l[18..].Split(';').Select(x => x.Trim().Trim('"')).ToList();
+            else if (l.Length >= 2 && l[0] == 'T' && char.IsDigit(l[1]) && int.TryParse(l.AsSpan(1).Trim().ToString().Split(' ', ';')[0], out var t)) tools.Add(t);
+        }
+        if (!ours) return ("That file wasn't sliced by Forge Slicer.", needs);
+        if (!u1) return ("That file wasn't sliced for a Snapmaker U1.", needs);
+        if (tools.Count == 0) tools.Add(0);
+        foreach (var t in tools) needs[t] = t < types.Count ? types[t] : "";
+        return (null, needs);
+    }
+
+    // ---- running them -------------------------------------------------------------------------------
+
+    static IList<PrinterViewModel> Printers => ((App)Application.Current).Printers;
+
+    static PrinterViewModel FindPrinter(JsonObject a)
+    {
+        var name = a["printer"]?.ToString() ?? "";
+        return Printers.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+               ?? throw new InvalidOperationException($"No printer called \"{name}\". The printers are: {string.Join(", ", Printers.Select(p => p.Name))}.");
+    }
+
+    static double N(JsonObject a, string key) =>
+        a[key] is JsonValue v && (v.TryGetValue<double>(out var d) || double.TryParse(v.ToString(), NumberStyles.Float, Inv, out d))
+            ? d : throw new InvalidOperationException($"\"{key}\" needs a number.");
+
+    static double N(JsonArray a, int i) =>
+        a[i] is JsonValue v && (v.TryGetValue<double>(out var d) || double.TryParse(v.ToString(), NumberStyles.Float, Inv, out d))
+            ? d : throw new InvalidOperationException("A point needs [x, y, z] in mm.");
+
+    /// <summary>The colour of the spool on toolhead <paramref name="head"/>, for a sculpt's pictures; null when unknown.</summary>
+    static (byte, byte, byte)? SpoolTint(PrinterViewModel p, int head)
+    {
+        if (FilamentCheck.LoadedFor(p, head) is not { Empty: false, Color: System.Windows.Media.SolidColorBrush b }) return null;
+        var c = b.Color;
+        // Black would vanish against the picture's dark background: a dark grey still reads as black.
+        return c.R * 0.3 + c.G * 0.59 + c.B * 0.11 < 55 ? ((byte)Math.Max(c.R, (byte)62), (byte)Math.Max(c.G, (byte)62), (byte)Math.Max(c.B, (byte)68)) : (c.R, c.G, c.B);
+    }
+
+    /// <summary>Runs a tool on the UI thread (printers and the queue live there). Returns the text for Claude, and whether it failed.</summary>
+    public static async Task<(string Text, bool Error)> CallAsync(string name, JsonObject args)
+    {
+        try
+        {
+            if (Application.Current is not { } app) throw new InvalidOperationException("ForgeControl isn't running.");
+            var text = await app.Dispatcher.InvokeAsync(() => RunAsync(name, args)).Task.Unwrap();
+            return (text, false);
+        }
+        catch (Exception e)
+        {
+            Log.Info($"Claude tool {name}: not done: {e.Message}");
+            return (e.Message, true);
+        }
+    }
+
+    static async Task<string> RunAsync(string name, JsonObject a)
+    {
+        switch (name)
+        {
+            case "printers": return PrintersText();
+            case "library": return await LibraryText(a["query"]?.ToString() ?? "");
+            case "print_plate": return await PrintPlateAsync(FindPrinter(a), (int)N(a, "project"), (int)N(a, "plate"));
+            case "print_file": return await PrintFileAsync(FindPrinter(a), a["gcode_path"]?.ToString() ?? "");
+            case "queue_plate": return await QueuePlateAsync(FindPrinter(a), (int)N(a, "project"), (int)N(a, "plate"));
+            case "start_next": return await StartNextAsync(FindPrinter(a));
+            case "z_offset": return await ZOffsetAsync(FindPrinter(a), N(a, "change_mm"));
+            case "set_temperature":
+            {
+                var p = FindPrinter(a);
+                var heater = a["heater"]?.ToString()?.Trim() ?? "";
+                var c = N(a, "celsius");
+                if (TemperatureProblem(heater, c) is { } bad) throw new InvalidOperationException(bad);
+                Online(p);
+                await p.GcodeAsync($"SET_HEATER_TEMPERATURE HEATER={HeaterName(heater)} TARGET={c.ToString("0", Inv)}");
+                return Done(p, $"{(heater.Equals("bed", StringComparison.OrdinalIgnoreCase) ? "Bed" : heater.ToUpperInvariant())} set to {c:0} °C");
+            }
+            case "set_fan":
+            {
+                var p = FindPrinter(a);
+                var pct = N(a, "percent");
+                if (pct is < 0 or > 100) throw new InvalidOperationException("The fan takes 0–100 %.");
+                Online(p);
+                await p.GcodeAsync($"M106 S{Math.Round(pct * 2.55).ToString(Inv)}");
+                return Done(p, $"Part fan set to {pct:0} %");
+            }
+            case "set_speed":
+            {
+                var p = FindPrinter(a);
+                var pct = N(a, "percent");
+                if (pct is < SpeedMin or > SpeedMax) throw new InvalidOperationException($"Speed takes {SpeedMin}–{SpeedMax} %.");
+                Online(p);
+                await p.GcodeAsync($"M220 S{pct.ToString("0", Inv)}");
+                return Done(p, $"Speed set to {pct:0} %");
+            }
+            case "set_flow":
+            {
+                var p = FindPrinter(a);
+                var pct = N(a, "percent");
+                if (pct is < FlowMin or > FlowMax) throw new InvalidOperationException($"Flow takes {FlowMin}–{FlowMax} %.");
+                Online(p);
+                await p.GcodeAsync($"M221 S{pct.ToString("0", Inv)}");
+                return Done(p, $"Flow set to {pct:0} %");
+            }
+            case "pause":
+            {
+                var p = FindPrinter(a);
+                if (!p.PhoneAction("pause")) throw new InvalidOperationException($"{p.Name} can't pause now ({p.StatusText}).");
+                return Done(p, "Paused");
+            }
+            case "resume":
+            {
+                var p = FindPrinter(a);
+                if (!p.PhoneAction("resume")) throw new InvalidOperationException($"{p.Name} can't resume now ({p.StatusText}).");
+                return Done(p, "Resumed");
+            }
+            case "slicer_presets": return ClaudeSlicer.PresetsText(Printers);
+            case "slice_model":
+            {
+                var p = FindPrinter(a);
+                var model = a["model_path"]?.ToString() ?? "";
+                var process = a["process"]?.ToString() ?? "";
+                if (process.Trim().Length == 0) throw new InvalidOperationException("Name a process preset (see slicer_presets).");
+                var filaments = (a["filaments"] as JsonArray)?.Select(x => x?.ToString() ?? "").ToList();
+                var heads = (a["toolheads"] as JsonArray)?.Select(x => x is JsonValue v && v.TryGetValue<double>(out var d) ? (int)d
+                    : int.TryParse(x?.ToString().TrimStart('T', 't'), out var t) ? t : throw new InvalidOperationException("Toolheads are numbers 0–3.")).ToList();
+                var r = await ClaudeSlicer.SliceAsync(p, model, process.Trim(), filaments, heads, a["changes"] as JsonObject);
+                return ClaudeSlicer.Describe(r, p.Name);
+            }
+            case "open_in_slicer":
+            {
+                var path = a["path"]?.ToString() ?? "";
+                if (!File.Exists(path)) throw new InvalidOperationException($"There's no file at {path}.");
+                if (!ForgeControl.MainWindow.TryOpenInSlicer(path)) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't set up on this PC.");
+                Log.Info($"Claude opened {path} in the Slicer tab");
+                return $"Opened {Path.GetFileName(path)} in the Slicer tab.";
+            }
+            case "design_commands": return await DesignAsync([("describe_tools", null)], show: false);
+            case "design":
+            {
+                var steps = (a["steps"] as JsonArray ?? throw new InvalidOperationException("\"steps\" needs a list of commands."))
+                    .Select(s => (s?["method"]?.ToString() is { Length: > 0 } m ? m : throw new InvalidOperationException("Each step needs a \"method\"."),
+                                  s?["params"]))
+                    .ToList();
+                if (steps.Count == 0) throw new InvalidOperationException("No steps given.");
+                // A long batch outlasts the wait on Claude's side, which then reports a failure for work that was done.
+                if (steps.Count > DesignMaxSteps) throw new InvalidOperationException($"At most {DesignMaxSteps} steps a call ({steps.Count} given): nothing was run. Split them up.");
+                return await DesignAsync(steps, show: true);
+            }
+            case "design_new": return await DesignAsync([("new_design", null)], show: true);
+            case "sculpt":
+            {
+                var shapes = a["shapes"] as JsonArray ?? throw new InvalidOperationException("\"shapes\" needs a list of shapes.");
+                var smooth = a["smooth"] is null ? 2 : N(a, "smooth");
+                var flat = a["flat_bottom"] is not JsonValue fv || !fv.TryGetValue<bool>(out var fb) || fb;
+                var detail = a["detail_mm"] is null ? 0 : N(a, "detail_mm");
+                if (detail is < 0 or > 0 and < 0.1) throw new InvalidOperationException("detail_mm is 0.1 mm or more.");
+                var model = Sculpt.Parse(shapes, Math.Max(0, smooth), flat, detail);
+                var partName = a["name"]?.ToString() ?? "sculpt";
+                var folder = Path.Combine(ClaudeWorkspace.Folder, "designs");
+                var closeUps = new List<Sculpt.CloseUp>();
+                if (a["close_ups"] is JsonArray cus)
+                {
+                    if (cus.Count > 4) throw new InvalidOperationException("Up to 4 close-ups a sculpt.");
+                    foreach (var cu in cus.OfType<JsonObject>())
+                    {
+                        if (cu["center"] is not JsonArray { Count: 3 } c) throw new InvalidOperationException("A close-up needs \"center\": [x, y, z].");
+                        var size = N(cu, "size");
+                        if (size is < 2 or > 500) throw new InvalidOperationException("A close-up's size is 2 to 500 mm across.");
+                        closeUps.Add(new Sculpt.CloseUp(new Sculpt.V(N(c, 0), N(c, 1), N(c, 2)), size, cu["label"]?.ToString() ?? ""));
+                    }
+                }
+                // With colours: the printer whose spools print them (read here, on the UI thread), for the pictures and the project.
+                var colors = model.Colors;
+                PrinterViewModel? printer = null;
+                List<string>? presets = null;
+                Func<int, (byte, byte, byte)?>? tints = null;
+                string? note = null;
+                if (colors.Count > 1)
+                {
+                    printer = a["printer"] is { } pn ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
+                    if (printer == null) note = "no printer has a slicer printer preset";
+                    else
+                    {
+                        var p = printer;
+                        var spoolTints = Enumerable.Range(1, 4).ToDictionary(slot => slot, slot => SpoolTint(p, slot - 1));
+                        tints = slot => spoolTints[slot];
+                        presets = Enumerable.Range(1, colors.Max()).Select(slot => FilamentPicks.PresetFor(FilamentCheck.LoadedFor(p, slot - 1))
+                                                                                    ?? ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase))
+                                                                                    ?? "").ToList();
+                        if (presets.Any(f => f.Length == 0)) { note = "no filament preset to use"; presets = null; }
+                    }
+                }
+                var r = await Task.Run(() => Sculpt.Make(partName, model, folder, default, closeUps, tints));
+                if (r.ColorStls.Count > 1)
+                {
+                    if (printer != null && presets != null)
+                        try { r.Project = await ClaudeSlicer.AssembleAsync(printer, partName, r.ColorStls, presets, folder); }
+                        catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no colour project", e); }
+                    else r.ProjectNote = note;
+                }
+                Log.Info($"Claude sculpted {Path.GetFileName(r.Stl)} ({shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.ColorStls.Count)} colour(s))");
+                return Sculpt.Describe(r);
+            }
+            case "generate_picture":
+            {
+                var description = a["description"]?.ToString()?.Trim() ?? "";
+                if (description.Length == 0) throw new InvalidOperationException("Describe what to draw.");
+                var seed = a["seed"] is null ? 1 : (int)N(a, "seed");
+                var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? "") is { Length: > 0 } sn ? sn : "picture";
+                var png = Path.Combine(ClaudeWorkspace.Folder, "designs", $"{safe} picture {seed}.png");
+                var (made, seconds) = await Generator3D.PictureAsync(description, png, seed);
+                Log.Info($"Claude drew a picture for a model ({seconds:0} s): {Path.GetFileName(made)}");
+                return $"Picture: {made}\nPreview: {made} (the picture to make the model from). Read it: one whole object on a plain background, the pose and details asked for? " +
+                       "If not, change the description or seed and run again; if so, model_from_picture with it.";
+            }
+            case "model_from_picture":
+            {
+                var picture = a["picture"]?.ToString()?.Trim().Trim('"') ?? "";
+                if (!File.Exists(picture)) throw new InvalidOperationException($"There's no picture at {picture}.");
+                var height = N(a, "height_mm");
+                if (height is < 5 or > 300) throw new InvalidOperationException("height_mm is 5 to 300 mm.");
+                var seed = a["seed"] is null ? 1 : (int)N(a, "seed");
+                var high = !string.Equals(a["detail"]?.ToString(), "normal", StringComparison.OrdinalIgnoreCase);
+                var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? "") is { Length: > 0 } sn ? sn : "model";
+                var folder = Path.Combine(ClaudeWorkspace.Folder, "designs");
+                var stl = Path.Combine(folder, safe + ".stl");
+                var most = a["colors"] is null ? 4 : (int)N(a, "colors");
+                if (most is < 1 or > 4) throw new InvalidOperationException("colors is 1 to 4.");
+
+                // The printer whose spools the colours go to (read here, on the UI thread).
+                PrinterViewModel? printer = null;
+                var loaded = new List<(PictureColors.Rgb? Color, string Text, string? Preset)>();
+                if (most > 1)
+                {
+                    printer = a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
+                    if (printer != null)
+                        for (var head = 0; head < 4; head++)
+                        {
+                            var l = FilamentCheck.LoadedFor(printer, head);
+                            PictureColors.Rgb? c = !l.Empty && l.Color is System.Windows.Media.SolidColorBrush b ? new PictureColors.Rgb(b.Color.R, b.Color.G, b.Color.B) : null;
+                            loaded.Add((c, l.Empty ? "nothing" : l.Text, FilamentPicks.PresetFor(l)));
+                        }
+                }
+                var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
+
+                var made = await Generator3D.ModelAsync(picture, stl, height, seed, high);
+                var png = Path.Combine(folder, safe + "-preview.png");
+                var mesh = await Task.Run(() => Sculpt.Picture(stl, png));
+                var size = mesh.Max - mesh.Min;
+                var pieces = mesh.Pieces();
+                Log.Info($"Claude made a model from a picture ({made.Seconds:0} s, {made.Triangles} triangles): {Path.GetFileName(stl)}");
+
+                // Colours from the picture, as filaments, and a project with them painted on.
+                var colourLines = new List<string>();
+                string? project = null;
+                if (most > 1)
+                    try
+                    {
+                        var cut = await Task.Run(() => PictureColors.Load(File.Exists(made.Cutout) ? made.Cutout : picture));
+                        var main = await Task.Run(() => PictureColors.MainColors(cut, most));
+                        if (main.Count < 2) colourLines.Add("The picture has one main colour: left plain.");
+                        else
+                        {
+                            var palette = main.Select(m => m.Color).ToList();
+                            var to = PictureColors.MatchSlots(palette, loaded.Select(l => l.Color).ToList());
+                            var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette));
+                            var slot = painted.Select(p => to[p - 1]).ToArray();
+                            var slots = to.Max();
+                            var colours = new string[slots];
+                            var presets = new string[slots];
+                            for (var s = 1; s <= slots; s++)
+                            {
+                                var p = Array.IndexOf(to, s);
+                                var spool = s - 1 < loaded.Count ? loaded[s - 1] : default;
+                                colours[s - 1] = p >= 0 ? palette[p].Hex : spool.Color?.Hex ?? "#FFFFFF";
+                                presets[s - 1] = spool.Preset ?? pla ?? "";
+                            }
+                            var tints = Enumerable.Range(1, slots).Select(s => Array.IndexOf(to, s) is var p and >= 0 ? palette[p] : new PictureColors.Rgb(200, 200, 200)).ToList();
+                            await Task.Run(() => Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(mesh, slot, tints), 480), 960, 960, png));
+                            var paintedFile = Path.Combine(folder, safe + "-painted.3mf");
+                            await Task.Run(() => PictureColors.Write3mf(mesh, slot, paintedFile, safe));
+                            for (var p = 0; p < palette.Count; p++)
+                            {
+                                var s = to[p];
+                                var spool = s - 1 < loaded.Count ? loaded[s - 1] : default;
+                                var match = spool.Color is { } sc && PictureColors.Difference(palette[p], sc) < 30;
+                                colourLines.Add(string.Format(Inv, "Filament {0} (T{1}): {2} {3:P0} of the picture; {4}", s, s - 1, palette[p].Hex, main[p].Share,
+                                    printer == null ? "no printer to match spools from"
+                                    : match ? $"T{s - 1} holds {spool.Text}, a good match"
+                                    : $"T{s - 1} holds {spool.Text}: load a spool of about this colour, or say which colour to use instead"));
+                            }
+                            if (printer == null) colourLines.Add($"No project made: no printer has a printer preset. The painted model is {paintedFile} (it opens painted in the slicer).");
+                            else if (presets.Any(f => f.Length == 0)) colourLines.Add($"No project made: no filament preset to use. The painted model is {paintedFile}.");
+                            else
+                                try { project = await ClaudeSlicer.PaintedProjectAsync(printer, safe, paintedFile, presets, colours, folder); }
+                                catch (Exception e) { colourLines.Add($"No project made ({e.Message}). The painted model is {paintedFile}."); Log.Warn("Claude model: no colour project", e); }
+                            Log.Info($"Claude coloured {Path.GetFileName(stl)} from its picture: {string.Join(", ", palette.Select((c, i) => $"{c.Hex}→{to[i]}"))}");
+                        }
+                    }
+                    catch (Exception e) { colourLines.Add($"Couldn't colour it ({e.Message}): it's one colour."); Log.Warn("Claude model: colouring failed", e); }
+
+                return string.Join("\n",
+                    $"Saved {stl}",
+                    string.Format(Inv, "Size {0:0.0} × {1:0.0} × {2:0.0} mm (X × Y × Z), {3:0.0} cm³ (about {4:0} g solid), {5:N0} triangles, {6}.",
+                        size.X, size.Y, size.Z, mesh.Volume / 1000, mesh.Volume / 1000 * 1.25, mesh.Triangles.Count,
+                        made.Watertight ? "closed (printable as it is)" : "not fully closed (the slicer usually repairs that)"),
+                    pieces.Count > 1 ? $"{pieces.Count} separate pieces: the slicer prints them all, but small ones may be stray bits." : "One piece.",
+                    $"The cut-out picture it was made from: {made.Cutout}",
+                    string.Join("\n", colourLines),
+                    project != null ? $"Project with the colours painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
+                    $"Preview: {png} (top row: front, right side; bottom row: top, three-quarter view; grid lines 10 mm apart{(project != null ? "; in the picture's colours" : "")}). Compare it with the picture before sending it on.")
+                    .Replace("\n\n", "\n");
+            }
+            case "design_to_prepare":
+            {
+                var separate = a["separate"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+                var text = await DesignAsync([("commit_to_plate", new JsonObject { ["separate"] = separate })], show: false);
+                Log.Info("Claude sent its design to Prepare in the Slicer tab");
+                return text + "The design is on the current plate in the Prepare tab.";
+            }
+            default: throw new InvalidOperationException($"There's no ForgeControl tool called {name}.");
+        }
+    }
+
+    /// <summary>
+    /// Runs Design tab commands in the Slicer tab's slicer (started and shown first). <paramref name="show"/>: switch the
+    /// slicer to its Design tab first, so the person sees the part being built.
+    /// </summary>
+    static async Task<string> DesignAsync(List<(string Method, JsonNode? Params)> steps, bool show)
+    {
+        if (!ForgeControl.MainWindow.TryShowSlicer()) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't set up on this PC.");
+        var all = show ? [("show_design", (JsonNode?)null), .. steps] : steps;
+        // The slicer may be starting (a minute or so).
+        var done = await DesignControl.RunAsync(all, TimeSpan.FromSeconds(120));
+        if (show && done.Count > 0 && done[0].Error == null) done.RemoveAt(0);
+        var text = DesignControl.Describe(done, steps.Count);
+        if (done.Count > 0 && done[^1].Error != null) throw new InvalidOperationException(text);   // marked as failed for Claude
+        return text;
+    }
+
+    static void Online(PrinterViewModel p)
+    {
+        if (!p.IsOnline) throw new InvalidOperationException($"{p.Name} isn't connected.");
+    }
+
+    /// <summary>Logged, and noted in that printer's notes.md in Claude's folder, so the change is never a mystery later.</summary>
+    static string Done(PrinterViewModel p, string what)
+    {
+        Log.Info($"Claude on {p.Name}: {what}");
+        try
+        {
+            var dir = Path.Combine(ClaudeWorkspace.Folder, new string(p.Name.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '-').ToArray()));
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "notes.md"), $"- {DateTime.Now:yyyy-MM-dd HH:mm} (ForgeControl tool) {what}\n");
+        }
+        catch { /* the log has it */ }
+        return $"{what} on {p.Name}.";
+    }
+
+    static string PrintersText()
+    {
+        var lines = new List<string>();
+        foreach (var p in Printers)
+        {
+            var heads = Enumerable.Range(0, p.Tools.Count > 0 ? p.Tools.Count : 4).Select(h => $"T{h} {FilamentCheck.LoadedFor(p, h).Text}");
+            var queued = App.Settings.IsClient ? "" : $"; {App.Runs.WaitingFor(p.Name)} plate(s) queued";
+            lines.Add($"{p.Name}: {(p.IsOnline ? p.StatusText : "offline")}{(p.CanStartPrint ? " (ready to print)" : "")}{queued}; {string.Join(", ", heads)}");
+        }
+        return string.Join("\n", lines);
+    }
+
+    sealed record Found(ProjectInfo Project, string? RemoteFolder);
+
+    static async Task<List<Found>> AllProjects()
+    {
+        if (App.Settings.IsClient)
+            return (await HubClient.ProjectsAsync()).Select(h => new Found(h.Project, h.Folder)).ToList();
+        var root = App.Settings.ProjectsFolder;
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) throw new InvalidOperationException("The Library folder isn't set up on this PC.");
+        return (await Task.Run(() => ProjectStore.List(root))).Select(p => new Found(p, null)).ToList();
+    }
+
+    static async Task<Found> Project(int number)
+    {
+        var all = await AllProjects();
+        return all.FirstOrDefault(f => f.Project.Number == number) ?? throw new InvalidOperationException($"There's no Library project #{number}.");
+    }
+
+    static async Task<string> LibraryText(string query)
+    {
+        var all = await AllProjects();
+        var q = query.Trim();
+        var hits = (q.Length == 0 ? all.OrderByDescending(f => f.Project.Number)
+                    : all.Where(f => f.Project.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                                     || f.Project.Collections.Any(c => c.Contains(q, StringComparison.OrdinalIgnoreCase))
+                                     || f.Project.Plates.Any(pl => pl.Filaments.Any(x => x.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))))
+                   .Take(40).ToList();
+        if (hits.Count == 0) return "Nothing in the Library matches that.";
+        return string.Join("\n", hits.Select(f =>
+        {
+            var p = f.Project;
+            var plates = p.Plates.Select((pl, i) => $"plate {i + 1}: {string.Join(" + ", pl.Filaments.Select(x => $"T{x.Tool} {x.Type}"))}, {pl.EstimatedSeconds / 60:0} min");
+            return $"#{p.Number} {p.Name}{(p.Collections.Count > 0 ? $" [{string.Join(", ", p.Collections)}]" : "")}: {string.Join("; ", plates)}";
+        }));
+    }
+
+    static void FilamentsMatch(PrinterViewModel p, IEnumerable<FilamentInfo> needed)
+    {
+        var bad = needed.Select(f => FilamentCheck.Compare(p, f)).Where(m => !m.Ok)
+                        .Select(m => $"T{m.Needed.Tool} needs {m.Needed.Type}, has {m.Loaded.Text}").ToList();
+        if (bad.Count > 0)
+            throw new InvalidOperationException($"Not started on {p.Name}: {string.Join("; ", bad)}. Load the right spool, or print it from ForgeControl's Print window to pick other toolheads.");
+    }
+
+    static async Task<string> PrintPlateAsync(PrinterViewModel p, int number, int plate)
+    {
+        var f = await Project(number);
+        var i = plate - 1;
+        if (i < 0 || i >= f.Project.Plates.Count) throw new InvalidOperationException($"#{number} has {f.Project.Plates.Count} plate(s).");
+        if (!p.CanStartPrint) throw new InvalidOperationException($"{p.Name} isn't ready to print ({p.StatusText}).");
+        FilamentsMatch(p, f.Project.Plates[i].Filaments);
+        string file;
+        if (f.RemoteFolder != null) file = (await HubClient.PrintAsync(f.RemoteFolder, i, p.Name)).RemoteFile;
+        else file = await App.Runs.PrintOneAsync(f.Project, i, p);
+        return Done(p, $"Started #{number} {f.Project.Name}{(f.Project.Plates.Count > 1 ? $" plate {plate}" : "")} ({Path.GetFileName(file)})");
+    }
+
+    static async Task<string> PrintFileAsync(PrinterViewModel p, string path)
+    {
+        var (problem, needs) = CheckFile(path);
+        if (problem != null) throw new InvalidOperationException(problem);
+        if (!p.CanStartPrint) throw new InvalidOperationException($"{p.Name} isn't ready to print ({p.StatusText}).");
+        FilamentsMatch(p, needs.Select(kv => new FilamentInfo { Tool = kv.Key, Type = kv.Value }).Where(x => x.Type.Length > 0));
+        var remote = await PrintService.StartAsync(p, path);
+        return Done(p, $"Started {Path.GetFileName(path)} ({remote})");
+    }
+
+    static async Task<string> QueuePlateAsync(PrinterViewModel p, int number, int plate)
+    {
+        var f = await Project(number);
+        var i = plate - 1;
+        if (i < 0 || i >= f.Project.Plates.Count) throw new InvalidOperationException($"#{number} has {f.Project.Plates.Count} plate(s).");
+        if (f.RemoteFolder != null) await HubClient.QueueAsync(f.RemoteFolder, i, p.Name, null);
+        else App.Runs.Enqueue(f.Project, i, p.Name, null);
+        return Done(p, $"Queued #{number} {f.Project.Name}{(f.Project.Plates.Count > 1 ? $" plate {plate}" : "")}");
+    }
+
+    static async Task<string> StartNextAsync(PrinterViewModel p)
+    {
+        string? file;
+        if (App.Settings.IsClient) file = (await HubClient.StartNextAsync(p.Name)).RemoteFile;
+        else file = await App.Runs.StartNextOnAsync(p, JobOrigins.Server);
+        if (string.IsNullOrEmpty(file)) return $"Nothing is waiting in {p.Name}'s queue.";
+        return Done(p, $"Bed clear: started the next plate ({Path.GetFileName(file)})");
+    }
+
+    static async Task<string> ZOffsetAsync(PrinterViewModel p, double change)
+    {
+        Online(p);
+        var reply = await p.Moonraker.CallAsync("printer.objects.query", new JsonObject { ["objects"] = new JsonObject { ["gcode_move"] = new JsonArray("homing_origin") } });
+        var current = reply?["status"]?["gcode_move"]?["homing_origin"] is JsonArray o && o.Count > 2 && o[2] is JsonValue z ? z.GetValue<double>() : 0;
+        if (!ZBase.TryGetValue(p.Name, out var start)) start = ZBase[p.Name] = current;
+        if (ZProblem(change, current, start) is { } bad) throw new InvalidOperationException(bad);
+        await p.GcodeAsync($"SET_GCODE_OFFSET Z_ADJUST={change.ToString("0.###", Inv)} MOVE=1");
+        return Done(p, $"Z offset {change:+0.###;-0.###} mm (now {current + change:0.###})");
+    }
+}

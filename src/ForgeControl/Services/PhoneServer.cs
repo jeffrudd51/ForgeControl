@@ -1,0 +1,201 @@
+using System.Windows;
+using System.Windows.Media;
+using ForgeControl.ViewModels;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace ForgeControl.Services;
+
+// ---- What the phone page reads -------------------------------------------------------------------
+public sealed record PhoneTool(string Label, string Temp, string Target, bool Active, string Filament, string? Color);
+public sealed record PhonePrinter(string Name, bool Online, string Status, string Job, string JobSub, double Progress, string TimeLeft,
+                                  string Eta, string Bed, string Chamber, bool CanPause, bool CanResume, bool CanCancel, bool Busy,
+                                  string Error, string? NextUp, bool HasLight, bool LightOn, string Snapshot, string Stream,
+                                  List<PhoneTool> Tools, bool CanStart, string? UsbSnapshot = null, string? UsbStream = null);
+public sealed record PhoneStatus(string Server, string Version, List<PhonePrinter> Printers, int Queued, PhoneAlertSetup? Alerts);
+/// <summary>How this phone subscribes to phone alerts (null while they're off): the ntfy server, topic and Android link.</summary>
+public sealed record PhoneAlertSetup(string Server, string Topic, string Link);
+public sealed record PhoneActionRequest(string Printer, string Action);
+public sealed record PhoneCheckRequest(string Folder, int Plate, string Printer);
+/// <summary>One filament a plate needs on a printer: the head it prints from, what's loaded there, ✓ or why not.</summary>
+public sealed record PhoneCheckRow(int Tool, int Head, string NeedType, string NeedName, string? NeedColor, string Loaded,
+                                   string? LoadedColor, bool Ok, string Verdict);
+/// <summary>A plate on a printer before printing: what happens to the file, the filament check, and the toolhead
+/// moves to print with (5th+ colours onto a free head with the same material), as the PC's Print window does.</summary>
+public sealed record PhoneCheck(string Action, string Summary, string? Problem, List<PhoneCheckRow> Rows, Dictionary<int, int> Moves,
+                                int Mismatches, bool CanStart, string State);
+
+/// <summary>
+/// The phone page (<c>http://server:7130/phone</c>): a page for a phone on your Tailscale, paired with the same 6-digit
+/// code as a PC (it's listed with the paired PCs and removed the same way). It shows each printer live, its camera,
+/// the queue, and the buttons that matter away from a PC: pause, resume, cancel (tapped twice), the light and
+/// "Bed is clear, start next". The page itself holds no data; everything it shows needs the phone's key.
+/// </summary>
+public static class PhoneServer
+{
+    /// <summary>The page itself: served to anyone who reaches the server (it asks for a pairing code first).</summary>
+    public const string PagePath = "/phone";
+
+    static App TheApp => (App)Application.Current;
+    static Task<T> Ui<T>(Func<T> f) => Application.Current.Dispatcher.InvokeAsync(f).Task;
+
+    public static void Map(WebApplication app, AppSettings s)
+    {
+        app.MapGet(PagePath, () => Results.Content(PhonePage.Html, "text/html; charset=utf-8"));
+        app.MapGet("/phone/icon.png", () => Results.File(Icon.Value, "image/png"));
+        // Made on the UI thread (WPF drawing), once.
+        foreach (var path in TouchIconPaths)
+            app.MapGet(path, async () => Results.File(await Ui(() => TouchIcon.Value), "image/png"));
+
+        app.MapGet("/api/phone/status", () => Ui(() => new PhoneStatus(HubServer.HubName, Installer.Version,
+            TheApp.Printers.Select(p => Describe(p, s)).ToList(), App.Runs.TotalWaiting,
+            PhoneAlerts.SubscribeLink(s) is { } link ? new PhoneAlertSetup(PhoneAlerts.ServerName(s), s.Notifications.PhoneTopic!, link) : null)));
+
+        app.MapPost("/api/phone/check", (PhoneCheckRequest r) => Ui<IResult>(() => Check(r, s)));
+
+        app.MapPost("/api/phone/webrtc/{printer}", (string printer, HttpRequest req) => RelayWebRtc(printer, req, s));
+
+        app.MapPost("/api/phone/action", (PhoneActionRequest r, HttpContext ctx) => Ui<IResult>(() =>
+        {
+            if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } p)
+                return Results.Json(new HubError($"There's no printer called {r.Printer}."), statusCode: 404);
+            if (!p.PhoneAction(r.Action))
+                return Results.Json(new HubError($"{p.Name} can't {r.Action} right now."), statusCode: 409);
+            Log.Info($"Phone ({(ctx.Items["client"] as PairedClient)?.Name}): {r.Action} on {p.Name}");
+            return Results.Json(new SaveReply("", "Done."));
+        }));
+    }
+
+    static PhonePrinter Describe(PrinterViewModel p, AppSettings s)
+    {
+        var cfg = s.Printers.FirstOrDefault(c => c.Name == p.Name);
+        var web = cfg == null ? "" : $"http://{cfg.Host}:{cfg.WebPort}";
+        return new PhonePrinter(p.Name, p.IsOnline, p.StatusText, p.HasJob ? p.JobTitle : "", p.HasJob ? p.JobSubtitle : "",
+            p.Progress, p.TimeLeftText, p.EtaText, p.BedText, p.ChamberText, p.CanPause, p.CanResume, p.CanCancel, p.Busy,
+            p.ErrorText, p.HasNextUp ? p.NextUpText : null, p.HasLight, p.LightOn,
+            web.Length > 0 ? web + "/webcam/snapshot.jpg" : "", web.Length > 0 ? web + "/webcam/stream.mjpg" : "",
+            p.Tools.Select(t => new PhoneTool(t.Label, t.TempText, t.TargetText, t.IsActive, t.HasFilament ? t.FilamentText : "",
+                t.HasFilament && t.FilamentBrush is SolidColorBrush b ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : null)).ToList(),
+            p.CanStartPrint,
+            // A USB camera plugged into the printer: the phone offers a switch to it.
+            web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/snapshot.jpg" : null,
+            web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/stream.mjpg" : null);
+    }
+
+    static string? Hex(Brush? b) => b is SolidColorBrush s ? $"#{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : null;
+
+    static IResult Check(PhoneCheckRequest r, AppSettings s)
+    {
+        var root = s.ProjectsFolder;
+        if (string.IsNullOrEmpty(root) || r.Folder.Contains("..") || r.Folder.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0
+            || ProjectStore.Load(System.IO.Path.Combine(root, r.Folder)) is not { } project || r.Plate < 0 || r.Plate >= project.Plates.Count)
+            return Results.Json(new HubError("No such project."), statusCode: 404);
+        if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } p)
+            return Results.Json(new HubError($"There's no printer called {r.Printer}."), statusCode: 404);
+
+        var needed = project.Plates[r.Plate].Filaments.OrderBy(f => f.Tool).ToList();
+        var heads = p.Tools.Count > 0 ? p.Tools.Count : 4;
+        var moves = new Dictionary<int, int>();
+        static FilamentInfo On(FilamentInfo f, int head) => new() { Tool = head, Color = f.Color, WeightG = f.WeightG, Type = f.Type, Name = f.Name };
+        int Target(FilamentInfo f) => moves.TryGetValue(f.Tool, out var h) ? h : f.Tool;
+        bool Taken(FilamentInfo f, int h) => needed.Any(o => o != f && Target(o) == h);
+        // A 5th+ colour (T4…) has no head of its own: a free head holding that material, as the Print window picks.
+        foreach (var f in needed.Where(f => f.Tool >= heads))
+            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
+                moves[f.Tool] = free;
+        // A spool that may not last the plate (or is too close to call), as the Print window warns.
+        var shortOn = Views.PrintProjectWindow.ShortSpools(p, needed, moves);
+        var rows = needed.Select(f =>
+        {
+            var to = Target(f);
+            var m = FilamentCheck.Compare(p, On(f, to));
+            var ok = m.Ok && to < heads;
+            var verdict = to >= heads ? $"No toolhead with {f.Type} free for it" : m.Verdict;
+            if (to < heads && shortOn.TryGetValue(to, out var s))
+            {
+                var backup = p.RunoutBackup(to);
+                verdict += " · ⚠ " + Views.PrintProjectWindow.ShortText(s.Need, s.Left) +
+                           (backup != null ? $". {backup} takes over if it runs out." : ", and nothing takes over if it runs out.");
+            }
+            return new PhoneCheckRow(f.Tool, to, f.Type, SlicerProfiles.Pretty(f.Name), f.Color, to < heads ? m.Loaded.Text : "",
+                to < heads ? Hex(m.Loaded.Color) : null, ok, verdict);
+        }).ToList();
+        var plan = Reslicer.Plan(project, r.Plate, p);
+        return Results.Json(new PhoneCheck(plan.Action.ToString(), plan.Summary, plan.Problem, rows, moves, rows.Count(x => !x.Ok),
+            p.CanStartPrint, Views.PrintProjectWindow.PrinterState(p)));
+    }
+
+    static readonly System.Net.Http.HttpClient Http =new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    /// <summary>
+    /// The phone's live camera: WebRTC set-up messages passed to the printer's camera service and its answers back (the
+    /// phone's page can't call the printer itself: another address). The video then goes straight from the printer to
+    /// the phone over Tailscale: H.264, smooth at a fraction of MJPEG's data.
+    /// </summary>
+    static async Task<IResult> RelayWebRtc(string printer, HttpRequest req, AppSettings s)
+    {
+        var cfg = s.Printers.FirstOrDefault(c => c.Name == printer);
+        if (cfg == null) return Results.Json(new HubError($"There's no printer called {printer}."), statusCode: 404);
+        using var body = new System.IO.StreamReader(req.Body);
+        var json = await body.ReadToEndAsync();
+        if (json.Length > 64 * 1024) return Results.Json(new HubError("Too big."), statusCode: 413);
+        try
+        {
+            var cam = req.Query["cam"] == "usb" ? "webcam2" : "webcam";
+            using var r = await Http.PostAsync($"http://{cfg.Host}:{cfg.WebPort}/{cam}/webrtc",
+                new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+            var text = await r.Content.ReadAsStringAsync();
+            return Results.Content(text.Length > 0 ? text : "{}", "application/json", statusCode: (int)r.StatusCode);
+        }
+        catch (Exception e) { return Results.Json(new HubError($"{printer}'s camera didn't answer: {e.Message}"), statusCode: 502); }
+    }
+
+    /// <summary>The app's icon for the phone's home screen.</summary>
+    static readonly Lazy<byte[]> Icon = new(() =>
+    {
+        try
+        {
+            var res = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.png"));
+            using var ms = new System.IO.MemoryStream();
+            res!.Stream.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch { return []; }
+    });
+
+    /// <summary>
+    /// The home-screen icon for iPhones and iPads: 180×180 and square with no see-through corners (iOS rounds them
+    /// itself and turns transparency black). The app icon's own dark background fills the corners.
+    /// </summary>
+    static readonly Lazy<byte[]> TouchIcon = new(() =>
+    {
+        try
+        {
+            if (Icon.Value.Length == 0) return [];
+            var src = new System.Windows.Media.Imaging.BitmapImage();
+            src.BeginInit();
+            src.StreamSource = new System.IO.MemoryStream(Icon.Value);
+            src.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            src.EndInit();
+            const int size = 180;
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                var bg = new LinearGradientBrush(Color.FromRgb(0x17, 0x1B, 0x22), Color.FromRgb(0x0A, 0x0C, 0x10), 90);
+                dc.DrawRectangle(bg, null, new Rect(0, 0, size, size));
+                dc.DrawImage(src, new Rect(0, 0, size, size));
+            }
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(visual);
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+            using var ms = new System.IO.MemoryStream();
+            png.Save(ms);
+            return ms.ToArray();
+        }
+        catch (Exception e) { Log.Warn("Couldn't make the phone's home-screen icon", e); return Icon.Value; }
+    });
+
+    /// <summary>Where iOS looks for a home-screen icon: the page's link, and the site's root as a fallback.</summary>
+    public static readonly string[] TouchIconPaths = { "/phone/apple-touch-icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png" };
+}

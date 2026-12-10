@@ -1,0 +1,103 @@
+using System.ComponentModel;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
+using ForgeControl.Views;
+using Xunit;
+using Xunit.Sdk;
+
+namespace ForgeControl.Tests;
+
+/// <summary>
+/// The printer card, built for real on a window thread with the app's own styles and converters. The logic tests cannot
+/// see a binding that names the wrong property, a converter key that does not exist, or a banner that never hides.
+/// </summary>
+public class PrinterCardUiTests
+{
+    [Fact]
+    public void The_save_banner_follows_HasPending_and_the_card_has_its_grips()
+    {
+        Exception? failed = null;
+        UiHost.Run(() =>
+        {
+            try
+            {
+                var printer = new StubPrinter { Name = "Mr. Gutsy", Host = "10.0.0.9" };
+                var card = new PrinterCard { DataContext = printer, Width = 480 };
+                card.Measure(new Size(480, 3000));
+                card.Arrange(new Rect(0, 0, 480, 3000));
+                card.UpdateLayout();
+
+                var banner = Assert.IsAssignableFrom<FrameworkElement>(card.FindName("PendingBanner"));
+                Assert.Equal(Visibility.Collapsed, banner.Visibility);
+
+                printer.HasPending = true;
+                card.UpdateLayout();
+                Assert.Equal(Visibility.Visible, banner.Visibility);
+
+                // The two grips that make the cards narrower or wider.
+                Assert.IsType<Thumb>(card.FindName("ResizeCorner"));
+                Assert.IsType<Thumb>(card.FindName("ResizeSide"));
+            }
+            catch (Exception e) { failed = e; }
+        });
+        if (failed != null) throw new XunitException("The printer card failed: " + failed);
+    }
+
+    /// <summary>A card's data, with only what this test looks at; other bindings find nothing and leave it blank.</summary>
+    sealed class StubPrinter : INotifyPropertyChanged
+    {
+        public string Name { get; set; } = "";
+        public string Host { get; set; } = "";
+        public string StatusText { get; set; } = "Idle";
+
+        bool _hasPending;
+        public bool HasPending
+        {
+            get => _hasPending;
+            set { _hasPending = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasPending))); }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    /// <summary>One window thread with the app's resources, shared by the tests that need a real control.</summary>
+    static class UiHost
+    {
+        static readonly object Gate = new();
+        static Dispatcher? _dispatcher;
+
+        public static void Run(Action work)
+        {
+            lock (Gate)
+            {
+                if (_dispatcher == null)
+                {
+                    var ready = new ManualResetEventSlim();
+                    Exception? failed = null;
+                    var thread = new Thread(() =>
+                    {
+                        try
+                        {
+                            // App.xaml's own resources (styles, converters, brushes). The ";component" form names the
+                            // ForgeControl assembly, so it is found from the test exe too, and the relative
+                            // "/Assets/Brand.xaml" inside App.xaml resolves in that same assembly.
+                            _ = Application.LoadComponent(new Uri("/ForgeControl;component/App.xaml", UriKind.Relative));
+                            _dispatcher = Dispatcher.CurrentDispatcher;
+                        }
+                        catch (Exception e) { failed = e; }
+                        ready.Set();
+                        if (failed == null) Dispatcher.Run();
+                    }) { IsBackground = true, Name = "printer card test" };
+                    thread.SetApartmentState(ApartmentState.STA);
+                    thread.Start();
+                    if (!ready.Wait(TimeSpan.FromSeconds(30))) throw new XunitException("The window thread didn't start.");
+                    if (failed != null) throw new XunitException("The app's resources did not load: " + failed);
+                }
+            }
+            _dispatcher!.Invoke(work);
+        }
+    }
+}

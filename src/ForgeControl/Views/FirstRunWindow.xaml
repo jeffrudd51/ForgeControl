@@ -1,0 +1,138 @@
+<Window x:Class="ForgeControl.Views.FirstRunWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:ForgeControl.Views"
+        Title="ForgeControl Setup" Width="700" Height="640" MinWidth="540" MinHeight="480"
+        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/Assets/app.ico">
+    <Window.Resources>
+        <Style x:Key="H" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style x:Key="Lead" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </Style>
+        <Style x:Key="Choice" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+            <Setter Property="Margin" Value="0,6"/>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Grid Margin="30,24,30,16">
+
+                <!-- 1. What is this PC -->
+                <StackPanel x:Name="RolePage">
+                    <TextBlock Text="Welcome to ForgeControl" Style="{StaticResource H}"/>
+                    <TextBlock x:Name="WelcomeVersion" Style="{StaticResource Caption}" Margin="0,0,0,12"/>
+                    <TextBlock Style="{StaticResource Lead}"
+                               Text="Let&apos;s get ForgeControl ready. First, choose how this PC will be used."/>
+                    <RadioButton x:Name="StandaloneRadio" GroupName="Role" Style="{StaticResource Choice}" IsChecked="True">
+                        <StackPanel>
+                            <TextBlock Text="ForgeControl" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                       Text="A single PC. Your printers, Library and settings all live here. You can make it a server later if you add more PCs."/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="HubRadio" GroupName="Role" Style="{StaticResource Choice}">
+                        <StackPanel>
+                            <TextBlock Text="ForgeControl Server" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                       Text="The central PC. It keeps the Library and queues, slices with Forge Slicer and stays on. Your other PCs and phones connect to it over Tailscale."/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ClientRadio" GroupName="Role" Style="{StaticResource Choice}">
+                        <StackPanel>
+                            <TextBlock Text="ForgeControl Client" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                       Text="Connects to your ForgeControl Server and works with its Library, queues and printers."/>
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+
+                <!-- Client: connect to the hub -->
+                <StackPanel x:Name="ConnectPage" Visibility="Collapsed">
+                    <TextBlock Text="Connect to your server" Style="{StaticResource H}"/>
+                    <TextBlock Style="{StaticResource Lead}"
+                               Text="On the server, open ⚙ Settings › Server &amp; clients › Set up… and choose Pair Device. Enter the address and 6-digit code it shows."/>
+                    <TextBlock Text="Server address" Style="{StaticResource Caption}"/>
+                    <TextBox x:Name="AddressBox" Margin="0,4,0,12" AutomationProperties.Name="Server address"/>
+                    <TextBlock Text="Pairing code" Style="{StaticResource Caption}"/>
+                    <DockPanel Margin="0,4,0,0">
+                        <Button x:Name="ConnectButton" DockPanel.Dock="Right" Content="Connect" Padding="18,5" Margin="8,0,0,0" Click="Connect_Click"/>
+                        <TextBox x:Name="CodeBox" FontFamily="Consolas" FontSize="16" MaxLength="7" AutomationProperties.Name="Pairing code"/>
+                    </DockPanel>
+                    <TextBlock x:Name="ConnectStatus" TextWrapping="Wrap" Margin="0,14,0,0"/>
+                </StackPanel>
+
+                <!-- Hub / just this PC: the Gallery folder -->
+                <StackPanel x:Name="FolderPage" Visibility="Collapsed">
+                    <TextBlock Text="Choose a location for your Library" Style="{StaticResource H}"/>
+                    <TextBlock x:Name="FolderLead" Style="{StaticResource Lead}"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse…" Padding="14,5" Margin="8,0,0,0" Click="Browse_Click"/>
+                        <TextBox x:Name="FolderBox" TextChanged="Folder_Changed" AutomationProperties.Name="Projects folder"/>
+                    </DockPanel>
+                    <TextBlock x:Name="FolderHint" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <!-- Printers -->
+                <StackPanel x:Name="PrintersPage" Visibility="Collapsed">
+                    <TextBlock Text="Your printers" Style="{StaticResource H}"/>
+                    <TextBlock Style="{StaticResource Lead}"
+                               Text="Add each printer with a name and its address on your network. Use Test to confirm ForgeControl can reach it."/>
+                    <v:PrintersEditor x:Name="Editor"/>
+                </StackPanel>
+
+                <!-- Forge Slicer -->
+                <StackPanel x:Name="SlicerPage" Visibility="Collapsed">
+                    <TextBlock Text="Forge Slicer" Style="{StaticResource H}"/>
+                    <TextBlock Style="{StaticResource Lead}"
+                               Text="ForgeControl&apos;s own slicer (in the Slicer tab) converts and re-slices projects in the background, with your own presets. Each printer uses the slicer printer preset whose print host is that printer&apos;s address."/>
+                    <TextBlock x:Name="SlicerFound" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="ProfileList" Margin="0,10,0,0"/>
+                    <Button Content="Check again" Padding="14,5" Margin="0,12,0,0" HorizontalAlignment="Left" Click="CheckSlicer_Click"/>
+                </StackPanel>
+
+                <!-- Claude -->
+                <StackPanel x:Name="ClaudePage" Visibility="Collapsed">
+                    <TextBlock Text="Claude (optional)" Style="{StaticResource H}"/>
+                    <TextBlock Style="{StaticResource Lead}"
+                               Text="Claude can assist with your printers: checking on prints, reading logs and photos, and preparing jobs. It uses Claude Code with your own Claude account. You can skip this step and set it up later in ⚙ Settings."/>
+                    <v:ClaudeSetupBox/>
+                </StackPanel>
+
+                <!-- Last bits -->
+                <StackPanel x:Name="ExtrasPage" Visibility="Collapsed">
+                    <TextBlock Text="Final settings" Style="{StaticResource H}"/>
+                    <CheckBox x:Name="StartupBox" Content="Start ForgeControl with Windows (in the notification area)" Margin="0,4"/>
+                    <CheckBox x:Name="TrayBox" Content="Keep ForgeControl running in the notification area when its window is closed" Margin="0,4" IsChecked="True"/>
+                    <TextBlock x:Name="HubNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="28,2,0,0" Visibility="Collapsed"
+                               Text="As the server, this PC is kept awake while ForgeControl runs, so your other devices can always reach it."/>
+                    <TextBlock Text="Phone photos (optional)" FontSize="15" FontWeight="SemiBold" Margin="0,20,0,4"/>
+                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Text="If your phone uploads photos of failed prints to a folder on this PC (Nextcloud, OneDrive or similar), choose it for each printer so Claude can review them. Leave blank to skip."/>
+                    <StackPanel x:Name="PhotoRows"/>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <Border Grid.Row="1" Padding="30,12" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <DockPanel LastChildFill="False">
+                <TextBlock x:Name="StepText" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                <Button x:Name="NextButton" DockPanel.Dock="Right" Content="Next" Padding="26,6" Margin="8,0,0,0"
+                        Style="{DynamicResource AccentButtonStyle}" Click="Next_Click" IsDefault="True"/>
+                <Button x:Name="BackButton" DockPanel.Dock="Right" Content="Back" Padding="16,6" Margin="8,0,0,0" Click="Back_Click"/>
+                <Button DockPanel.Dock="Right" Content="Quit" Padding="16,6" Click="Quit_Click" IsCancel="True"/>
+                <TextBlock x:Name="ErrorText" DockPanel.Dock="Right" Foreground="#FFE5484D" TextWrapping="Wrap" MaxWidth="300"
+                           VerticalAlignment="Center" Margin="0,0,12,0"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

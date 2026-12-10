@@ -1,0 +1,60 @@
+<Window x:Class="ForgeControl.Views.GeneratorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="900" Height="680" MinWidth="700" MinHeight="520" ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <Window.Resources>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,12,8"/>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="24,16,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock x:Name="HeaderTitle" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock x:Name="HeaderNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="380"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,12,0">
+                <StackPanel>
+                    <Grid x:Name="Fields">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
+            <Border Grid.Column="1" CornerRadius="8" Background="{DynamicResource SubtleFillColorSecondaryBrush}" Margin="8,0,0,0">
+                <Grid>
+                    <Image x:Name="PreviewImage" Stretch="Uniform" Margin="8"/>
+                    <TextBlock x:Name="PreviewNote" Style="{StaticResource Caption}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,14,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="MakeButton" Content="Make it" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Click="Make_Click"/>
+                <Button x:Name="PrintButton" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="8,0,0,0" Click="Print_Click" Visibility="Collapsed"/>
+                <Button x:Name="SlicerButton" Content="Open in Forge Slicer" Padding="16,6" Margin="8,0,0,0" Click="OpenInSlicer_Click" Visibility="Collapsed"
+                        ToolTip="Open the laid-out project in Forge Slicer to change anything before printing"/>
+                <Button Content="Close" Padding="16,6" Margin="8,0,0,0" Click="Close_Click"/>
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                <TextBlock x:Name="Note" TextWrapping="Wrap"/>
+                <ProgressBar x:Name="UploadProgress" Height="6" MinHeight="6" Maximum="1" Margin="0,6,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

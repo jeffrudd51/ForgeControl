@@ -1,0 +1,89 @@
+<UserControl x:Class="ForgeControl.Views.ToolsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="Margin" Value="8"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="14,4,14,14">
+            <WrapPanel>
+                <Border Style="{StaticResource Card}" Width="380">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE9D9;" FontSize="20" Margin="0,2,10,0"/>
+                            <TextBlock Text="Filament calibration" FontSize="16" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="The wizard walks a spool through every test in order (temperature, flow, pressure advance, retraction, cooling), using the slicer's own tests in the Slicer tab where they're best, and saves each result into that filament's preset. Or run one test on its own."/>
+                        <WrapPanel Margin="0,14,0,0">
+                            <Button Content="Calibration wizard…" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="0,0,8,0"
+                                    Click="Wizard_Click"/>
+                            <Button Content="One test…" Padding="16,6" Click="Calibrate_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Width="380">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE9E9;" FontSize="20" Margin="0,2,10,0"/>
+                            <TextBlock Text="Process settings wizard" FontSize="16" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="Pick a layer height, what matters most, how strong and a few extras, and get a named slicer process preset like &quot;0.12 HQ U1&quot;, built on Snapmaker's own."/>
+                        <Button Content="Make a process preset…" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="0,14,0,0"
+                                HorizontalAlignment="Left" Click="Process_Click"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Width="380">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE81E;" FontSize="20" Margin="0,2,10,0"/>
+                            <TextBlock Text="Filament path calibration" FontSize="16" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="The printer measures how far each ACE slot feeds to its toolhead and back, so loads and swaps stop short or overshoot less. Needs the newer MultiACE firmware."/>
+                        <Button Content="Calibrate filament paths…" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="0,14,0,0"
+                                HorizontalAlignment="Left" Click="Paths_Click"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Width="380">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE790;" FontSize="20" Margin="0,2,10,0"/>
+                            <TextBlock Text="Filament swatch" FontSize="16" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="A labelled card for a spool: its name and calibrated settings raised on top, the top ironed at its own ironing flow, and thickness steps to show how see-through it is."/>
+                        <Button Content="Make a swatch…" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="0,14,0,0"
+                                HorizontalAlignment="Left" Tag="Swatch" Click="Generator_Click"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Width="380">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B9;" FontSize="20" Margin="0,2,10,0"/>
+                            <TextBlock Text="Make something" FontSize="16" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="Pick a few sizes and print: a name plate (letters in a second color if you like), or a box with a drop-in or hinged lid. Open it in Forge Slicer to change anything first."/>
+                        <WrapPanel Margin="0,14,0,0">
+                            <Button Content="Name plate…" Padding="14,6" Margin="0,0,8,6" Tag="NamePlate" Click="Generator_Click"/>
+                            <Button Content="Box with lid…" Padding="14,6" Margin="0,0,8,6" Tag="Box" Click="Generator_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+
+            <TextBlock x:Name="JobsHeader" Text="Test prints" FontSize="15" FontWeight="SemiBold" Margin="8,18,8,4" Visibility="Collapsed"/>
+            <StackPanel x:Name="JobList" Margin="8,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

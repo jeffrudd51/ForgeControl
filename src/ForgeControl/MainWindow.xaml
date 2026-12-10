@@ -1,0 +1,167 @@
+﻿<Window x:Class="ForgeControl.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:ForgeControl.Views"
+        x:Name="Self"
+        Title="ForgeControl" Width="1500" Height="980" MinWidth="420" MinHeight="420"
+        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/Assets/app.ico">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Slim bar: view switch, status, settings. The app name is already in the title bar. -->
+        <DockPanel Margin="18,6,22,6" LastChildFill="False">
+            <RadioButton x:Name="PrintersTab" Style="{StaticResource TabButton}" GroupName="View" IsChecked="True" Checked="View_Changed"
+                         AutomationProperties.Name="Printers view">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE749;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Printers"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SlicerTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
+                         AutomationProperties.Name="Slicer view" ToolTip="The slicer, inside ForgeControl (prototype)" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B9;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Slicer"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="GalleryTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
+                         AutomationProperties.Name="Library view">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE91B;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Library"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="StatsTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
+                         AutomationProperties.Name="Stats view">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE9D2;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Stats"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="QueueTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
+                         AutomationProperties.Name="Queue view" ToolTip="Plates waiting to print, per printer">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8FD;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Queue"/>
+                    <Border x:Name="QueueBadge" Margin="7,1,0,0" Padding="6,0" MinWidth="18" CornerRadius="9" VerticalAlignment="Center"
+                            Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed">
+                        <TextBlock x:Name="QueueCountText" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+                    </Border>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="SpoolsTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
+                         AutomationProperties.Name="Spools view" ToolTip="Tracked spools: where each is and how much is left">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE7B8;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Spools"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="ToolsTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
+                         AutomationProperties.Name="Tools view" ToolTip="Filament calibration and other helpers">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE90F;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Tools"/>
+                </StackPanel>
+            </RadioButton>
+            <Button DockPanel.Dock="Right" Click="Settings_Click" Margin="8,0,0,0" Padding="10,6"
+                    ToolTip="Settings" AutomationProperties.Name="Settings">
+                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE713;" FontSize="16"/>
+            </Button>
+            <Button DockPanel.Dock="Right" Click="Help_Click" Margin="8,0,0,0" Padding="10,6"
+                    ToolTip="Help: what everything does" AutomationProperties.Name="Help">
+                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE897;" FontSize="16"/>
+            </Button>
+            <!-- Alerts: what came in lately (a card closes by itself); red while some haven't been looked at -->
+            <Button x:Name="AlertsButton" DockPanel.Dock="Right" Click="Alerts_Click" Margin="8,0,0,0" Padding="10,6"
+                    ToolTip="Alerts" AutomationProperties.Name="Alerts">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="AlertsIcon" FontFamily="{StaticResource Icons}" Text="&#xEA8F;" FontSize="16"/>
+                    <TextBlock x:Name="AlertsCount" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="White" Visibility="Collapsed"/>
+                </StackPanel>
+            </Button>
+            <Popup x:Name="AlertsPopup" PlacementTarget="{Binding ElementName=AlertsButton}" Placement="Bottom"
+                   StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-330" VerticalOffset="6">
+                <Border Width="400" MaxHeight="560" CornerRadius="8" Padding="0,10,0,10" BorderThickness="1"
+                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="14,0,10,8">
+                            <Button x:Name="AlertsClearButton" DockPanel.Dock="Right" Content="Clear all" Padding="10,3" Click="AlertsClear_Click"/>
+                            <TextBlock Text="Alerts" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="AlertsList"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Popup>
+            <ToggleButton x:Name="ClaudeToggle" DockPanel.Dock="Right" Margin="14,0,0,0" Padding="12,6"
+                          Checked="ClaudeToggle_Changed" Unchecked="ClaudeToggle_Changed"
+                          ToolTip="Claude, next to your printers" AutomationProperties.Name="Claude">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8BD;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Claude"/>
+                </StackPanel>
+            </ToggleButton>
+            <Button x:Name="UpdateButton" DockPanel.Dock="Right" Margin="14,0,0,0" Padding="12,5" Visibility="Collapsed"
+                    Style="{DynamicResource AccentButtonStyle}" Click="Update_Click"
+                    ToolTip="The server runs a newer ForgeControl: update this PC to it (settings and pairing stay)."/>
+            <TextBlock x:Name="SummaryText" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+        </DockPanel>
+
+        <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="380"/>
+            <ColumnDefinition x:Name="SplitterColumn" Width="0"/>
+            <ColumnDefinition x:Name="ClaudeColumn" Width="0"/>
+        </Grid.ColumnDefinitions>
+        <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      SizeChanged="Scroller_SizeChanged">
+            <Grid>
+                <ItemsControl x:Name="PrinterList" Margin="14,0,14,14" VerticalAlignment="Top" AllowDrop="True"
+                              PreviewMouseLeftButtonDown="PrinterList_MouseDown" PreviewMouseMove="PrinterList_MouseMove"
+                              DragOver="PrinterList_DragOver" Drop="PrinterList_Drop">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <!-- Each card has the width its side or corner was dragged to; they wrap into rows. -->
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <v:PrinterCard Margin="8"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel x:Name="NoPrinters" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,100,0,0" Visibility="Collapsed">
+                    <TextBlock Text="No printers yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <Button Content="Add a printer…" Padding="18,6" Margin="0,12,0,0" HorizontalAlignment="Center"
+                            Style="{DynamicResource AccentButtonStyle}" Click="AddPrinter_Click"/>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <v:GalleryView x:Name="Gallery" Visibility="Collapsed"/>
+        <v:StatsView x:Name="Stats" Visibility="Collapsed"/>
+        <v:QueueView x:Name="Queue" Visibility="Collapsed"/>
+        <v:ToolsView x:Name="Tools" Visibility="Collapsed"/>
+        <v:SpoolsView x:Name="SpoolList" Visibility="Collapsed"/>
+        <!-- Hidden, not collapsed: its window is made (and the slicer can start in the background) before the tab is opened -->
+        <v:SlicerView x:Name="Slicer" Visibility="Hidden"/>
+
+        <!-- Claude, next to the printers -->
+        <GridSplitter x:Name="Splitter" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent"
+                      Visibility="Collapsed" DragCompleted="Splitter_DragCompleted" ToolTip="Drag to resize"/>
+        <!-- The right column: the Claude panel or the calibration wizard, one at a time -->
+        <Grid Grid.Column="2">
+            <v:ClaudePanel x:Name="Claude" Visibility="Collapsed"/>
+            <v:CalibrationWizardPane x:Name="Wizard" Visibility="Collapsed"/>
+        </Grid>
+        </Grid>
+    </Grid>
+</Window>

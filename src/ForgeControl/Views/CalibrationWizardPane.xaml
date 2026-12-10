@@ -1,0 +1,295 @@
+<!-- The calibration wizard as the main window's right pane, with the Slicer tab beside it. Not a window of its
+     own: it used to hover over the slicer, which looked loose and hid the panel it needed. -->
+<UserControl x:Class="ForgeControl.Views.CalibrationWizardPane"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        TextOptions.TextFormattingMode="Display">
+    <UserControl.Resources>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,12,8"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </Style>
+        <Style x:Key="Small" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/><Setter Property="LineHeight" Value="17"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Meta" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+        </Style>
+
+        <!-- A slim progress bar in the brand's ember -->
+        <Style x:Key="ThinProgress" TargetType="ProgressBar">
+            <Setter Property="Height" Value="6"/>
+            <!-- The track. SubtleFillColorTertiary is 2% black, so at 0 of 5 the bar looked blank. On the element, not in
+                 the template: a DynamicResource there does not paint. -->
+            <Setter Property="Background" Value="{DynamicResource ControlStrokeColorSecondaryBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border CornerRadius="3" Background="{TemplateBinding Background}"/>
+                            <Border x:Name="PART_Track"/>
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="3" Background="{StaticResource BrandEmberBrush}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One choice to pick: a full-width card with a tick when picked -->
+        <Style x:Key="ChoiceCard" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="8" Padding="12,9" BorderThickness="1"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                                <Border x:Name="Tick" Grid.Column="1" Width="19" Height="19" CornerRadius="9.5" Margin="10,0,0,0"
+                                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed">
+                                    <TextBlock Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="10" Foreground="White"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FlatIcon" TargetType="Button">
+            <Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/>
+            <Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="6" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- The header: the mark, what is being calibrated, and how far along it is -->
+        <Border Grid.Row="0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#1CFF7A2E" Offset="0"/>
+                    <GradientStop Color="#00FF7A2E" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <StackPanel Margin="20,16,16,16">
+                <DockPanel>
+                    <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="&#xE711;" FontFamily="{StaticResource Icons}"
+                            Style="{StaticResource FlatIcon}" VerticalAlignment="Top" Click="Close_Click"
+                            ToolTip="Close the wizard (it keeps what was saved)" AutomationProperties.Name="Close the wizard"/>
+                    <Image DockPanel.Dock="Left" Source="{StaticResource ForgeLogoMark}" Width="26" Height="26"
+                           Margin="0,1,10,0" VerticalAlignment="Top"/>
+                    <TextBlock Text="CALIBRATION WIZARD" Style="{StaticResource Meta}" VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <DockPanel Margin="0,12,0,0">
+                    <Ellipse x:Name="Swatch" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,4,10,0" VerticalAlignment="Top"
+                             Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="0.5" Visibility="Collapsed"/>
+                    <TextBlock x:Name="Header" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <TextBlock x:Name="SubHeader" Style="{StaticResource Small}" Margin="0,2,0,0"/>
+
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ProgressBar x:Name="OverallBar" Style="{StaticResource ThinProgress}" Maximum="1" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="OverallText" Grid.Column="1" Style="{StaticResource Small}" Margin="12,0,0,0"
+                               VerticalAlignment="Center"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Body" Margin="16,14,16,18">
+                <TextBlock x:Name="SetupNote" Style="{StaticResource Small}" Margin="0,0,0,6"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <RadioButton x:Name="FilamentMode" GroupName="Mode" Content="A filament" IsChecked="True"
+                                 Style="{StaticResource TabButton}" Checked="Mode_Changed"/>
+                    <RadioButton x:Name="PrinterMode" GroupName="Mode" Content="The printer" Style="{StaticResource TabButton}"
+                                 Checked="Mode_Changed"/>
+                </StackPanel>
+
+                <!-- The printer, toolhead and preset fold away once chosen: the step below is the job -->
+                <Expander x:Name="SetupBox" Margin="0,0,0,4" HorizontalContentAlignment="Stretch"
+                          ToolTip="Change the printer, toolhead or preset">
+                    <Grid Margin="0,6,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Printer" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="PrinterBox" Grid.Column="1" Margin="0,0,0,7" SelectionChanged="Printer_Changed" AutomationProperties.Name="Printer"/>
+                        <TextBlock x:Name="HeadLabel" Grid.Row="1" Text="Toolhead" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="HeadBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,7" SelectionChanged="Head_Changed" AutomationProperties.Name="Toolhead"/>
+                        <TextBlock x:Name="PresetLabel" Grid.Row="2" Text="Preset" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="PresetBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,7" SelectionChanged="Preset_Changed" AutomationProperties.Name="Filament preset"/>
+                    </Grid>
+                </Expander>
+
+                <!-- The current step -->
+                <Border x:Name="StepCard" Padding="16,14" CornerRadius="10" Margin="0,8,0,0" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="StepCount" DockPanel.Dock="Right" Style="{StaticResource Meta}"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="StepTitle" FontSize="16" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <!-- Set up · Print · Read · Save -->
+                        <StackPanel x:Name="Phases" Orientation="Horizontal" Margin="0,10,0,0"/>
+                        <TextBlock x:Name="StepText" TextWrapping="Wrap" LineHeight="19" Margin="0,12,0,0"/>
+
+                        <!-- Before printing: what's checked -->
+                        <StackPanel x:Name="Checklist" Margin="0,10,0,0" Visibility="Collapsed"/>
+
+                        <!-- While it prints -->
+                        <StackPanel x:Name="LiveBox" Margin="0,12,0,0" Visibility="Collapsed">
+                            <ProgressBar x:Name="LiveBar" Style="{StaticResource ThinProgress}" Maximum="1"/>
+                            <TextBlock x:Name="LiveText" Style="{StaticResource Small}" Margin="0,6,0,0"/>
+                        </StackPanel>
+
+                        <!-- The finished print, from just before the bed lowered -->
+                        <Border x:Name="PictureBox" Margin="0,12,0,0" CornerRadius="8" ClipToBounds="True" Background="Black" Visibility="Collapsed">
+                            <Grid>
+                                <Image x:Name="FinishImage" Stretch="Uniform" MaxHeight="260"/>
+                                <Border VerticalAlignment="Bottom" Background="#99000000" Padding="10,5">
+                                    <TextBlock Text="From the printer's camera, as it finished" FontSize="11" Foreground="White" Opacity="0.9"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <Expander x:Name="HowBox" Header="How to read it" Margin="0,12,0,0" Visibility="Collapsed">
+                            <TextBlock x:Name="HowText" TextWrapping="Wrap" LineHeight="19" Margin="0,4,0,0"/>
+                        </Expander>
+                        <TextBlock x:Name="ChoiceHint" Style="{StaticResource Small}" FontWeight="SemiBold" Margin="0,14,0,8" Visibility="Collapsed"/>
+                        <StackPanel x:Name="ChoiceList" Visibility="Collapsed"/>
+
+                        <!-- Pressure advance: or let the printer measure it (MultiACE's own measurement, no test print) -->
+                        <Border x:Name="MeasureBox" Margin="0,12,0,0" Padding="12,10" CornerRadius="8" Visibility="Collapsed"
+                                BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                            <DockPanel>
+                                <Button x:Name="MeasureButton" DockPanel.Dock="Right" Padding="14,5" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        Click="Measure_Click" AutomationProperties.Name="Measure on the printer"/>
+                                <TextBlock x:Name="MeasureText" TextWrapping="Wrap" LineHeight="17" VerticalAlignment="Center" Style="{StaticResource Small}"/>
+                            </DockPanel>
+                        </Border>
+
+                        <ProgressBar x:Name="Upload" Style="{StaticResource ThinProgress}" Maximum="1" Margin="0,12,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- All done: what the preset now holds -->
+                <Border x:Name="SummaryCard" Padding="16,14" CornerRadius="10" Margin="0,8,0,0" Visibility="Collapsed" BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="26" Height="26" CornerRadius="13" Background="{StaticResource BrandEmberBrush}" Margin="0,1,10,0"
+                                    VerticalAlignment="Top">
+                                <TextBlock Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock x:Name="SummaryTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="SummaryText" TextWrapping="Wrap" LineHeight="19" Margin="0,10,0,0"/>
+                        <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="8" BorderThickness="1"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                            <Grid x:Name="SummaryGrid"/>
+                        </Border>
+                        <TextBlock x:Name="SummaryNote" Style="{StaticResource Small}" Margin="0,12,0,0"/>
+                        <WrapPanel HorizontalAlignment="Right" Margin="0,14,0,0">
+                            <Button x:Name="ExtraButton" Padding="14,6" Margin="0,0,8,0" Click="Extra_Click"/>
+                            <Button Content="Done" Padding="18,6" Style="{DynamicResource AccentButtonStyle}" Click="Done_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- The steps: done ones show the value now in the preset; click one to (re)do it -->
+                <TextBlock Text="ALL STEPS" Style="{StaticResource Meta}" Margin="2,16,0,6"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <StackPanel x:Name="StepList"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- The action bar: what happened, and the one next thing to do -->
+        <Border x:Name="Footer" Grid.Row="2" Padding="18,12" BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <StackPanel>
+                <TextBlock x:Name="Note" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,8" FontSize="12.5"
+                           Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource TextToVis}}"/>
+                <!-- Wraps when the pane is narrow: the buttons never clip, whatever the printer is called -->
+                <WrapPanel HorizontalAlignment="Right">
+                    <Button x:Name="AskButton" Padding="12,6" Margin="0,0,8,4" Click="Ask_Click" Visibility="Collapsed"
+                            ToolTip="Claude looks at the camera's picture (and your photos) and says which to pick" AutomationProperties.Name="Ask Claude">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8BD;" Margin="0,2,6,0" FontSize="12"/>
+                            <TextBlock Text="Ask Claude"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="SkipButton" Padding="12,7" Margin="0,0,8,4" Click="Skip_Click"
+                            Content="Skip" Visibility="Collapsed"
+                            ToolTip="Leave this test for later: it stays to do"/>
+                    <Button x:Name="SecondButton" Padding="16,7" Margin="0,0,8,4" Click="Second_Click"/>
+                    <Button x:Name="MainButton" Padding="20,7" FontSize="14"
+                            Style="{DynamicResource AccentButtonStyle}" Click="Main_Click"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,99 @@
+<Window x:Class="ForgeControl.Views.PathCalibrationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Filament path calibration" Width="600" SizeToContent="Height" MinWidth="460" ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,18,24,20">
+            <TextBlock Text="Filament path calibration" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Measures how far each ACE slot feeds to reach its toolhead, how far it pulls back for a swap, and the way back. The printer measures; you only mark where the filament clears the toolhead (or the hub, if there is one)."/>
+
+            <!-- Which route -->
+            <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="Printer" VerticalAlignment="Center" Margin="0,0,12,8"/>
+                <ComboBox x:Name="PrinterBox" Grid.Column="1" Margin="0,0,0,8" SelectionChanged="Printer_Changed"/>
+                <TextBlock Grid.Row="1" Text="Slot" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <ComboBox x:Name="SlotBox" Grid.Row="1" Grid.Column="1" SelectionChanged="Slot_Changed"/>
+            </Grid>
+            <TextBlock x:Name="SavedText" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+
+            <Separator Margin="0,14,0,12"/>
+
+            <!-- The step -->
+            <TextBlock x:Name="StepTitle" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock x:Name="StepText" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            <ProgressBar x:Name="TipBar" Height="8" Margin="0,12,0,0" Minimum="0" Maximum="100"/>
+            <TextBlock x:Name="TipText" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+
+            <StackPanel x:Name="JogPanel" Margin="0,12,0,0">
+                <WrapPanel>
+                    <Button Content="◀ 50 mm" Tag="-50" Padding="12,5" Margin="0,0,6,6" Click="Jog_Click" ToolTip="Pull back 50 mm"/>
+                    <Button Content="◀ 10" Tag="-10" Padding="12,5" Margin="0,0,6,6" Click="Jog_Click"/>
+                    <Button Content="◀ 5" Tag="-5" Padding="12,5" Margin="0,0,12,6" Click="Jog_Click"/>
+                    <Button Content="5 ▶" Tag="5" Padding="12,5" Margin="0,0,6,6" Click="Jog_Click" ToolTip="Feed forward again"/>
+                    <Button Content="10 ▶" Tag="10" Padding="12,5" Margin="0,0,6,6" Click="Jog_Click"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,4,0,0">
+                    <Button x:Name="SensorButton" Content="No hub: find it with the toolhead sensor" Padding="14,6" Margin="0,0,8,6" Click="Sensor_Click"
+                            ToolTip="Pulls back until the toolhead sensor reads empty, then 20 mm more. Only for a slot fed straight to its toolhead, with no hub between."/>
+                    <Button x:Name="MarkButton" Content="Mark here" Padding="18,6" Margin="0,0,8,6" Click="Mark_Click"
+                            Style="{DynamicResource AccentButtonStyle}" ToolTip="The tip is clear: save this point and pull it back to the ACE"/>
+                </WrapPanel>
+            </StackPanel>
+
+            <!-- Results -->
+            <Grid x:Name="ResultsGrid" Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="110"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Column="1" Text="Measured" Style="{StaticResource Caption}"/>
+                <TextBlock Grid.Column="2" Text="To save" Style="{StaticResource Caption}" ToolTip="With MultiACE's margins"/>
+                <TextBlock Grid.Column="3" Text="Saved now" Style="{StaticResource Caption}"/>
+                <TextBlock Grid.Row="1" Text="Load (to the toolhead)" Margin="0,4,16,0"/>
+                <TextBlock Grid.Row="2" Text="Swap (clear the head)" Margin="0,4,16,0"/>
+                <TextBlock Grid.Row="3" Text="Retract (back to the ACE)" Margin="0,4,16,0"/>
+                <TextBlock x:Name="LoadMeasured" Grid.Row="1" Grid.Column="1" Margin="0,4,0,0"/>
+                <TextBlock x:Name="SwapMeasured" Grid.Row="2" Grid.Column="1" Margin="0,4,0,0"/>
+                <TextBlock x:Name="RetractMeasured" Grid.Row="3" Grid.Column="1" Margin="0,4,0,0"/>
+                <TextBlock x:Name="LoadSave" Grid.Row="1" Grid.Column="2" Margin="0,4,0,0" FontWeight="SemiBold"/>
+                <TextBlock x:Name="SwapSave" Grid.Row="2" Grid.Column="2" Margin="0,4,0,0" FontWeight="SemiBold"/>
+                <TextBlock x:Name="RetractSave" Grid.Row="3" Grid.Column="2" Margin="0,4,0,0" FontWeight="SemiBold"/>
+                <TextBlock x:Name="LoadNow" Grid.Row="1" Grid.Column="3" Margin="0,4,0,0" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="SwapNow" Grid.Row="2" Grid.Column="3" Margin="0,4,0,0" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="RetractNow" Grid.Row="3" Grid.Column="3" Margin="0,4,0,0" Style="{StaticResource Caption}"/>
+            </Grid>
+
+            <WrapPanel Margin="0,16,0,0">
+                <Button x:Name="StartButton" Padding="18,6" Margin="0,0,8,6" Click="Start_Click" Style="{DynamicResource AccentButtonStyle}"/>
+                <Button x:Name="ResumeButton" Content="Carry on" Padding="14,6" Margin="0,0,8,6" Click="Resume_Click"/>
+                <Button x:Name="StopButton" Content="Stop" Padding="14,6" Margin="0,0,8,6" Click="Stop_Click"/>
+                <Button x:Name="SaveButton" Content="Save for this slot" Padding="18,6" Margin="0,0,8,6" Click="Save_Click" Style="{DynamicResource AccentButtonStyle}"/>
+                <Button x:Name="RestartButton" Content="Restart Klipper to use them" Padding="14,6" Margin="0,0,8,6" Click="Restart_Click"
+                        ToolTip="The printer reads the new lengths when Klipper restarts"/>
+                <Button x:Name="NextButton" Padding="14,6" Margin="0,0,8,6" Click="Next_Click"/>
+                <Button x:Name="CancelButton" Content="Cancel" Padding="14,6" Margin="0,0,8,6" Click="Cancel_Click"
+                        ToolTip="Send the filament back to the ACE and end the calibration"/>
+            </WrapPanel>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource TextToVis}}"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

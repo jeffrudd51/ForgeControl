@@ -1,0 +1,89 @@
+<Window x:Class="ForgeControl.Views.BulkConvertWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Import into the Library" Width="880" Height="820" MinWidth="620" MinHeight="480"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <Grid Margin="24,18,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold"/>
+            <DockPanel x:Name="FolderRow" Margin="0,2,0,0">
+                <Button x:Name="ChangeFolderButton" DockPanel.Dock="Right" Padding="10,3" Margin="10,0,0,0" Click="ChangeFolder_Click"
+                        ToolTip="Pick another folder to import from" AutomationProperties.Name="Change folder">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B7;" Margin="0,2,6,0"/>
+                        <TextBlock Text="Change folder…"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="FolderText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,10" TextWrapping="Wrap"
+                       Text="Each ticked file becomes its own Library project, one after another. Projects made for other printers are converted for the U1 (each colour gets one of your filaments with the same material and finish); sliced files are added as they are. Tick the ones you want (All new ticks everything not in the Library yet); files already in the Library are hidden unless you show them."/>
+            <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition/>
+                    <RowDefinition/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="Printer" VerticalAlignment="Center"/>
+                <ComboBox x:Name="PrinterBox" Grid.Column="1" Margin="0,4" AutomationProperties.Name="Printer profile"/>
+                <TextBlock Text="Print settings" Grid.Row="1" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ProcessBox" Grid.Row="1" Grid.Column="1" Margin="0,4" AutomationProperties.Name="Process preset"/>
+            </Grid>
+            <DockPanel Margin="0,6,0,8">
+                <Button DockPanel.Dock="Right" Content="None" Padding="10,4" Margin="6,0,0,0" Click="SelectNone_Click" AutomationProperties.Name="Tick none"/>
+                <Button DockPanel.Dock="Right" Content="All new" Padding="10,4" Margin="6,0,0,0" Click="SelectAll_Click" AutomationProperties.Name="Tick all new files"/>
+                <CheckBox x:Name="ShowExisting" DockPanel.Dock="Right" Content="Show ones already in the Library" Margin="12,0,6,0"
+                          VerticalAlignment="Center" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
+                <TextBox x:Name="SearchBox" TextChanged="Search_Changed" AutomationProperties.Name="Search the files"/>
+            </DockPanel>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="List">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Margin="0,0,0,6" Padding="8" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                Visibility="{Binding Shown, Converter={StaticResource BoolToVis}}">
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Selected}" IsEnabled="{Binding CanChange}" VerticalAlignment="Center"
+                                          Margin="0,0,8,0" AutomationProperties.Name="{Binding Name}"/>
+                                <Border Width="56" Height="56" CornerRadius="4" Margin="0,0,10,0" Background="{DynamicResource SubtleFillColorTertiaryBrush}">
+                                    <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="2"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Kind}" Style="{StaticResource Caption}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" FontWeight="SemiBold" AutomationProperties.Name="Project name"
+                                                 IsEnabled="{Binding CanChange}"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Info}" Style="{StaticResource Caption}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                               Visibility="{Binding Status, Converter={StaticResource TextToVis}}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+            <ProgressBar x:Name="Progress" Height="8" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <DockPanel Margin="0,12,0,0" LastChildFill="False">
+                <Button x:Name="ConvertButton" DockPanel.Dock="Right" Padding="22,6" Margin="8,0,0,0"
+                        Style="{DynamicResource AccentButtonStyle}" Click="Convert_Click" IsDefault="True" IsEnabled="False"/>
+                <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel" Padding="16,6" Click="Cancel_Click" IsCancel="True"/>
+            </DockPanel>
+        </StackPanel>
+    </Grid>
+</Window>

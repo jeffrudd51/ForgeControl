@@ -1,0 +1,13 @@
+# Text in the repo uses LF; Windows checkouts get CRLF.
+* text=auto
+*.cs text
+*.xaml text
+*.md text
+*.ps1 text
+*.json text
+
+# Pictures and binaries are left alone.
+*.png binary
+*.ico binary
+*.jpg binary
+*.exe binary

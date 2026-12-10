@@ -1,0 +1,111 @@
+using System.IO;
+using System.IO.Compression;
+using System.Xml.Linq;
+using ForgeControl.Services;
+using Xunit;
+
+namespace ForgeControl.Tests;
+
+/// <summary>Generated models: text, the pieces of a box, and parts joined into one object in a slicer project.</summary>
+public class GeneratorTests
+{
+    [Fact]
+    public void Text_becomes_solid_boxes_of_the_right_size()
+    {
+        var (w, h) = TextMesh.Measure("Hi", 10);
+        Assert.InRange(h, 9, 13);          // capitals 10 mm, plus the drawing margin
+        Assert.InRange(w, 8, 16);
+        var m = new Mesh();
+        m.AddText("Hi", 0, 0, 0, 1, 10);
+        Assert.True(m.Triangles > 0 && m.Triangles % 12 == 0);   // whole boxes only
+        Assert.All(m.Faces.SelectMany(t => t), v => Assert.InRange(v.Z, 0, 1));
+    }
+
+    [Fact]
+    public void A_box_and_its_lid_print_apart_and_the_label_goes_on_the_box()
+    {
+        var parts = Generators.Box(60, 40, 30, "Screws", "Segoe UI", twoColors: true);
+        Assert.Equal(new[] { "box", "label", "lid" }, parts.Select(p => p.Name));
+        Assert.Equal(new[] { "box", "box", "lid" }, parts.Select(p => p.Group));
+        Assert.Equal(2, parts.Single(p => p.Name == "label").Filament);
+    }
+
+    [Fact]
+    public void A_hinged_lid_prints_top_down_and_its_knuckles_line_up_with_the_boxs()
+    {
+        var parts = Generators.Box(60, 40, 30, "", "Segoe UI", twoColors: false, hinged: true);
+        Assert.Equal(new[] { "box", "lid" }, parts.Select(p => p.Name));
+        var lid = parts[1].Mesh;
+        Assert.Equal(0, lid.Faces.SelectMany(t => t).Min(v => v.Z), 3);    // nothing below the plate
+        // Turned back over onto the box, the lid's knuckles (behind the back wall, under the rim) are on the box's hinge
+        // line: the same furthest point back and the same top.
+        var closed = lid.Rotated180X(2 + 30 + 2.4);
+        const double backWall = 40 + 4, rim = 2 + 30;
+        var boxKnuckles = parts[0].Mesh.Faces.SelectMany(t => t).Where(v => v.Y > backWall + 0.2).ToList();
+        var lidKnuckles = closed.Faces.SelectMany(t => t).Where(v => v.Y > backWall + 0.2 && v.Z < rim).ToList();
+        Assert.Equal(boxKnuckles.Max(v => v.Y), lidKnuckles.Max(v => v.Y), 2);
+        Assert.Equal(boxKnuckles.Max(v => v.Z), lidKnuckles.Max(v => v.Z), 2);
+        Assert.True(boxKnuckles.Max(v => v.Z) < rim);   // under the lid, so it closes flat
+    }
+
+    [Fact]
+    public void Two_color_letters_sit_on_the_plate_without_overlapping_it()
+    {
+        var parts = Generators.NamePlate("ABC", "", "Segoe UI", 10, border: false, twoColors: true);
+        var plateTop = parts[0].Mesh.Faces.SelectMany(t => t).Max(v => v.Z);
+        var lettersBottom = parts[1].Mesh.Faces.SelectMany(t => t).Min(v => v.Z);
+        Assert.Equal(plateTop, lettersBottom, 3);
+    }
+
+    static string Project(string dir)
+    {
+        // The shape the slicer's command line writes: one object per STL, each a component pointing at its mesh.
+        XNamespace c = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
+        var model = new XDocument(new XElement(c + "model",
+            new XElement(c + "resources",
+                new XElement(c + "object", new XAttribute("id", "2"), new XElement(c + "components", new XElement(c + "component", new XAttribute("objectid", "1")))),
+                new XElement(c + "object", new XAttribute("id", "4"), new XElement(c + "components", new XElement(c + "component", new XAttribute("objectid", "3")))),
+                new XElement(c + "object", new XAttribute("id", "6"), new XElement(c + "components", new XElement(c + "component", new XAttribute("objectid", "5"))))),
+            new XElement(c + "build",
+                new XElement(c + "item", new XAttribute("objectid", "2")), new XElement(c + "item", new XAttribute("objectid", "4")), new XElement(c + "item", new XAttribute("objectid", "6")))));
+        XElement Obj(string id, string name, string partId) => new("object", new XAttribute("id", id),
+            new XElement("metadata", new XAttribute("key", "name"), new XAttribute("value", name)),
+            new XElement("part", new XAttribute("id", partId), new XElement("metadata", new XAttribute("key", "name"), new XAttribute("value", name))));
+        XElement Inst(string id) => new("model_instance", new XElement("metadata", new XAttribute("key", "object_id"), new XAttribute("value", id)));
+        var settings = new XDocument(new XElement("config", Obj("2", "box.stl", "1"), Obj("4", "label.stl", "3"), Obj("6", "lid.stl", "5"),
+            new XElement("plate", Inst("2"), Inst("4"), Inst("6"))));
+        var file = Path.Combine(dir, "Box.3mf");
+        using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
+        using (var s = zip.CreateEntry("3D/3dmodel.model").Open()) model.Save(s);
+        using (var s = zip.CreateEntry("Metadata/model_settings.config").Open()) settings.Save(s);
+        return file;
+    }
+
+    [Fact]
+    public void Joining_keeps_groups_apart_and_gives_each_part_its_filament()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-3mf-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Project(dir);
+            var group = new Dictionary<string, string> { ["box.stl"] = "box", ["label.stl"] = "box", ["lid.stl"] = "lid" };
+            Slicer3mf.JoinAsParts(file, n => group[n], n => n == "label.stl" ? 2 : 1);
+
+            using var zip = ZipFile.OpenRead(file);
+            XNamespace c = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
+            var model = XDocument.Load(zip.GetEntry("3D/3dmodel.model")!.Open());
+            var objects = model.Root!.Element(c + "resources")!.Elements(c + "object").ToList();
+            Assert.Equal(new[] { "2", "6" }, objects.Select(o => o.Attribute("id")!.Value));                       // box (with label) and lid
+            Assert.Equal(2, objects[0].Element(c + "components")!.Elements().Count());
+            Assert.Equal(2, model.Root.Element(c + "build")!.Elements().Count());
+
+            var cfg = XDocument.Load(zip.GetEntry("Metadata/model_settings.config")!.Open());
+            var box = cfg.Root!.Elements("object").Single(o => o.Attribute("id")!.Value == "2");
+            string Ext(XElement part) => part.Elements("metadata").Single(m => m.Attribute("key")!.Value == "extruder").Attribute("value")!.Value;
+            Assert.Equal(new[] { "1", "2" }, box.Elements("part").Select(Ext));
+            Assert.Equal(2, cfg.Root.Descendants("model_instance").Count());
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+}

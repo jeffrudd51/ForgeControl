@@ -1,0 +1,34 @@
+<UserControl x:Class="ForgeControl.Views.GeneratorSetupBox"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Its own copy of Settings' section heading: a box is built before it's placed in a window, so it can't use the window's. -->
+    <UserControl.Resources>
+        <Style x:Key="Group" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel>
+        <TextBlock Text="3D generator" Style="{StaticResource Group}"/>
+        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="Lets Claude make realistic models: it draws a picture of what you ask for, then turns the picture into a detailed 3D model to print. It runs only on this PC, with this PC's own graphics card. Other PCs never use it; each sets up its own."/>
+        <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SetUpButton" Content="Set up" Padding="14,5" Margin="8,0,0,0" Click="SetUp_Click"
+                            Style="{DynamicResource AccentButtonStyle}" Visibility="Collapsed" AutomationProperties.Name="Set up the 3D generator"/>
+                    <Button x:Name="StopButton" Content="Stop" Padding="14,5" Margin="8,0,0,0" Click="Stop_Click"
+                            Visibility="Collapsed" AutomationProperties.Name="Stop setting up the 3D generator"/>
+                    <Button x:Name="RemoveButton" Content="Remove" Padding="14,5" Margin="8,0,0,0" Click="Remove_Click"
+                            Visibility="Collapsed" AutomationProperties.Name="Remove the 3D generator from this PC"/>
+                </StackPanel>
+                <TextBlock x:Name="StateIcon" FontFamily="{StaticResource Icons}" FontSize="18" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="Headline" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="Detail" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

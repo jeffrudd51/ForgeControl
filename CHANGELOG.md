@@ -1,0 +1,1163 @@
+# Changelog
+
+What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
+Server and clients window.
+
+## 0.1.0-alpha.29: Clearer Printer Messages
+
+### Changes and fixes
+
+- **A printer message says what to check.** When a printer does not answer, ForgeControl says to check that it is on
+  and on the same network. A printer on your network needs no Tailscale, so that word is gone from the printer
+  messages and from the printer setup.
+
+### Clean-up
+
+- Code clean-up: the setup guide, the printer list and Diagnostics say the same thing about a printer's address.
+
+## 0.1.0-alpha.28: Updates From GitHub
+
+### Highlights
+
+- **Updates come from GitHub.** ForgeControl and ForgeControl Server check the ForgeControl releases on GitHub once a
+  day and offer the newest version. The download link is there too.
+- **The download link is the newest release.** The Install section has it.
+
+### Changes and fixes
+
+- **An update is still checked before it installs.** It must come from the ForgeControl release key and match its
+  checksum, or it is not installed.
+- **Only a whole release is offered.** One that is missing a file is left out, and the newest version wins, not the
+  one posted last.
+
+### Clean-up
+
+- Code clean-up: the update code reads one source, so the handling of a feed that moves and the old address are gone,
+  and the README now says what the app does for the people who use it, not how it is released.
+
+## 0.1.0-alpha.27: The Wizard as a Pane, and One-Click Prints
+
+### Highlights
+
+- **The calibration wizard is a pane in the main window.** It sits on the right, with the Slicer tab beside it, and
+  the Claude panel takes its place when you ask something. No floating window over the slicer, and no fold-up
+  button.
+- **A test prints as soon as its checks pass.** **Use this test** and **Make the test** are now **Use this test and
+  print** and **Make and print**: one click, and the print starts when the printer, the filament and the file are
+  right. A check that fails says which one, and keeps the Print button.
+- **See the change before you save it.** Pick a block and the wizard shows what the preset has now and what it will
+  become: "Preset now 230 °C → 235 °C (first layer 240 °C → 245 °C)". The choice the preset already holds is marked
+  "now in the preset".
+- **The temperature tower has six blocks.** 25 °C at 5 °C apart instead of five: with five, the best block is often
+  the last one tried, and the test only says "cooler".
+
+### Changes and fixes
+
+- **Clear the bed before you click.** The bed reminder is in the step text, above the button, because the print now
+  starts by itself.
+- **A card's grip follows the pointer on every card.** Dragging the second or third card in a row no longer moves
+  faster than the mouse.
+- **A test print is found even when the printer's clock is a little behind.** The history check allows two minutes
+  of slack between the printer's clock and the PC's.
+- **A narrow wizard pane never clips its buttons.** The footer wraps to a second row when it needs to.
+- **An update that stops halfway says so.** A slow update no longer gives up at ten minutes; one that stalls for a
+  minute stops with a message, and old setups no longer pile up in the temp folder.
+
+### Clean-up
+
+- Code clean-up: the wizard pane and its layout are simpler, one path closes it, the duplicated checks around the
+  automatic print are gone, and the wizard's own wording was brought in line with one-click prints.
+
+## 0.1.0-alpha.26: Cards You Can Size, and a Banner That Goes Away
+
+- **Make the printer cards any width.** Drag a card's right side or its bottom-right corner: every printer card takes
+  that width, and as many as fit share a row, so three printers can sit side by side. The camera and the tiles shrink
+  with the card. The width is kept when ForgeControl starts again.
+- **A saved fine flow counts on your other PCs.** A fine-flow result leaves a note of its own in the preset, so a PC
+  with the synced preset does not ask for that step again. Fine flow also no longer shows as done the moment flow is
+  saved, and marking it done no longer ticks flow.
+- **The Save to Library banner goes away when the print is saved.** Before, a file still open in the print's staged
+  copy could stop the copy being deleted, and the card kept asking about a print that was already in the Library. A
+  gcode download that ended after the save could also bring the banner back. Both are fixed.
+
+## 0.1.0-alpha.25: Cards You Can Size, and Two More Wizard Steps
+
+- **Make the printer cards any width.** Drag a card's right side or its bottom-right corner: every printer card takes
+  that width, and as many as fit share a row, so three printers can sit side by side. The camera and the tiles shrink
+  with the card. The width is kept when ForgeControl starts again.
+- **Fine flow and ironing in the calibration wizard.** Two new steps, each using the test print that is already in
+  Tools: fine flow right after flow (patches 2% apart around the flow you saved), and ironing right after retraction.
+  Ironing saves the ironing flow for the filament.
+- **Fine flow is a step of its own.** It saves the same setting as flow, but it now has a note of its own in the
+  preset, so it no longer shows as done the moment flow is saved (and the other way round).
+- **Mark done on ironing says what it means.** When a preset has no ironing flow of its own (the slicer stores
+  `nil`), Mark done says there is nothing to keep instead of keeping `nil`.
+- **Fixed:** a preset copied from a built-in was not picked by its spool until two minutes later.
+- **Fixed:** Mark done could stop with an error when a preset's fan setting had more rows than the preset had nozzle
+  names.
+
+## 0.1.0-alpha.24: Mark Done, and Tests That Know Their Print
+
+- **Mark a test done without printing it.** Each step has a Mark done button: it keeps the value the preset has now and counts that test as done, so a setting that is already good needs no extra print. Skip beside it leaves the step for later. Cooling is the one exception: if the overhang fan is switched off for one of the printer's toolheads, a kept fan speed would do nothing there. Mark done then says which toolhead, and asks for the test or for the fan to be switched on. The printer card's calibration line updates at once, not at the next poll.
+- **One first layer per printer.** The first layer (Z offset) stays in The printer, once for the printer, so calibrating several spools does not repeat it.
+- **Fixed:** a calibration test made a second time is no longer counted as printed because of an older print with the same name. Only a print that started after the test was made counts, so it asks for the result of this print and no other.
+- **Fixed:** a test that is still printing now waits until the printer shows it finished, instead of asking for a result while it prints.
+
+## 0.1.0-alpha.23: A Friendlier Update Window
+
+- **A friendlier update window.** While an update installs, the window says the new version is going in "hot from the forge", and that ForgeControl starts again by itself, so you can put the kettle on.
+- **A test print waits for its result after a restart.** If ForgeControl closes while a calibration test prints, the test stays on the Tools list. When the printer shows it finished, the test asks for your result instead of printing again.
+- **Help for the Slicer tab.** Settings → Help has a new section on the Slicer tab: where it is, Save and Add to Library, and Print.
+
+## 0.1.0-alpha.22: Forge Slicer's Name in Every Dialog
+
+- **Forge Slicer's name in every dialog.** The AMS messages, the first-run wizard, the upload dialogs and the window title now say Forge Slicer, so no dialog reads OrcaSlicer.
+
+## 0.1.0-alpha.21: Forge Slicer's Own Icon and Name
+
+- **Forge Slicer's own icon.** The Slicer tab's windows, its dialogs and the program itself now show ForgeControl's mark instead of OrcaSlicer's.
+- **Forge Slicer's name throughout.** Menus, dialog titles and messages say Forge Slicer, so nothing in the tab reads OrcaSlicer.
+
+## 0.1.0-alpha.20: Calibration Prints on the Right Plate
+
+- **Fixed:** calibration test prints now use a build plate that suits the loaded filament, so the test slices on the first try with PETG and other filaments.
+
+## 0.1.0-alpha.19: Calmer Cameras and Steadier Updates
+
+- **Cameras stay sharp all day.** Each camera keeps its best picture past the printer's one-hour limit, so it no longer falls back to the softer stream every hour.
+- **Print from the Slicer tab in one step.** The plate still goes into the Library, and the print window opens straight away with a tidied name. Rename the project later in the Library if you want another name.
+- **An update tidies up after itself.** Old update files are removed before a new download starts, so they no longer build up on a PC.
+- **Updates finish on a slow connection.** The download no longer gives up after a fixed time; it stops only when nothing has arrived for a minute.
+- **A progress window while updating.** A small window says what the update is doing, and it says so when ForgeControl needs closing first.
+
+## 0.1.0-alpha.18
+
+- **Cameras stay smooth.** The printer closes each camera session after 60 minutes, which dropped the video to
+  the lower-quality stream for 15 seconds every hour. ForgeControl now opens a second session just before that
+  and swaps to it, so the picture carries on without a break. If the printer allows only one session, a drop
+  reconnects in about a second instead of 15, and the last picture stays on screen until it does.
+- **A short pause doesn't lose a camera.** When the PC paused for a moment, the camera fell back to the
+  lower-quality stream and took 15 seconds to return. The waiting frames are now dropped and the picture carries
+  on from the next keyframe.
+
+## 0.1.0-alpha.17
+
+- **Use this test.** When the calibration wizard sets a test up in the slicer, its own button now hands the sliced
+  test over for the checks before printing. Before, that button only switched to the Slicer tab and seemed to do
+  nothing, and you had to find Print in the slicer. Print in the slicer still works too.
+- **Toolhead alignment is a real step.** In the wizard's printer mode, step 2 opens the printer's own screen, where
+  the U1 runs its toolhead calibration. Click It's done afterwards, and the wizard keeps the date for each printer.
+- **Pressure advance without a test print.** The wizard's pressure advance step has a new button, Measure on the
+  printer. MultiACE measures it in the nozzle in a few minutes, and the value goes on the spool and into the preset.
+- **Calibration at a glance.** While something on a printer still needs calibrating, its camera shows a note in the
+  bottom left, like "To calibrate: 2 spools (T0, T1) · first layer". Click it to carry on in the wizard. It hides
+  while the printer is printing, and goes away once everything is done.
+- **Calibration in the print window.** When a spool's preset isn't calibrated yet, the print window says so next to
+  that toolhead, with a Calibrate it link. It's only a note: the print still goes ahead.
+
+## 0.1.0-alpha.16
+
+- **A client no longer renames the server's printers.** A PC that had just paired or updated could send its
+  own old printer names to the server, overwriting the names set up there. Now the server's names win,
+  unless you rename a printer on the client.
+
+## 0.1.0-alpha.15
+
+- **Client PCs now always show the server's printers.** Before, a paired PC copied the printer list only once,
+  when it paired. Printers added or removed on the server later never reached it. Now each client checks
+  every minute and matches the server: printers, addresses and order. Its own USB-camera and photo-folder
+  choices stay. Renaming a printer on a client still renames it everywhere.
+
+## 0.1.0-alpha.14
+
+- **A calibration wizard that does it all.** Tools → **Calibration wizard…** now takes a spool from new to perfectly tuned
+  in one panel over the Slicer tab. Each step goes Set up › Print › Read › Save, and every test (temperature, flow,
+  pressure advance, retraction, cooling, max speed, and the printer's first layer) runs right in the panel.
+  - The step list shows what's done and the value now in the preset; click any step to redo it.
+  - Before printing it checks the printer is free and the right filament is loaded, and reminds you to clear the bed.
+  - While the test prints it shows the progress, then comes forward when it's done with a picture taken just before
+    the bed lowered.
+  - Pick the best result with one click, listed the way you see the part (towers from the top block down).
+  - When every step is done, a summary shows all the settings saved for that filament.
+- **Claude reads your test prints through the cameras.** Ask Claude looks through the printer's camera, and its USB
+  camera too when one is plugged in, and says which result to pick. No phone photos needed.
+- **Screen button on each printer.** Next to Details: opens the printer's live touch screen in your browser, ready to
+  use as if you were standing at the printer.
+- **Finished prints, before the bed drops.** The "finished" alert's picture is now taken just before the bed lowers,
+  so you see the print instead of an empty view.
+- **Fixed:** calibration test prints showed the printer's default picture on its screen instead of the test.
+- **Fixed:** the wizard opened over the Tools page instead of the Slicer tab.
+
+## 0.1.0-alpha.13
+
+- **Calibration wizard.** Tools → **Calibration wizard…** (or Calibration in the slicer) opens a small panel over the
+  Slicer tab that takes a filament step by step: temperature, flow, pressure advance, retraction, cooling and, if you
+  like, max flow. The temperature, flow and pressure advance tests are the slicer's own printed tests, set up and
+  sliced for you with the right printer, preset and toolhead. Each step says how to read the print — for silk and
+  metal silk (the shiniest block), matte (the smoothest, most even one) or plain filament — then you pick the best
+  block and the number is saved to the filament preset. The printer side (Z offset) is there too; toolhead alignment
+  comes later. The one-test-at-a-time calibration is still under **One test…**.
+- **A preset for every new spool.** When a spool is loaded that none of your filament presets match, a preset is made
+  for it by itself — named "Brand Material Features", based on the closest Snapmaker U1 preset — and filled in with
+  the maker's suggested nozzle and bed temperatures. It's marked "Not calibrated yet", ready for the wizard.
+- **Fixed: a plate moved to another toolhead got the wrong head ready.** Since 0.1.0-alpha.10, the start of such a
+  print heated, fed and flow-checked the toolhead it was sliced for instead of the one it was moved to.
+
+## 0.1.0-alpha.12
+
+- **A print preset for every job.** The slicer gains six print presets made for the U1's 0.4 mm nozzle, from fastest
+  to finest: **0.28 Draft**, **0.20 Standard**, **0.20 Quality**, **0.16 Quality**, **0.12 Fine** and
+  **0.08 Extra Fine**. Each is Snapmaker's preset for that layer height, plus:
+  - a gentle first layer that sticks and lies flat, and a small prime tower (each colour has its own nozzle);
+  - travel that keeps off the outer walls, so fewer blobs and strings;
+  - from Standard up, seams that fade in on curved walls instead of leaving a bump;
+  - Quality and finer: slower over curling overhangs, and the top surface ironed smooth;
+  - 0.20 Quality: Snapmaker's High Quality speeds at 0.20 mm, so it really is finer than Standard;
+  - Fine and Extra Fine: slower, gentler outer walls.
+
+  Your own presets stay as they are. A new one you change keeps your change, and one you delete stays deleted.
+
+## 0.1.0-alpha.11
+
+- **⚙ Settings opens again.** Since 0.1.0-alpha.8, clicking ⚙ showed "Something went wrong" instead of the Settings
+  window.
+
+## 0.1.0-alpha.10
+
+- **Prints start sooner.** Before every print, the U1 used to heat, feed and check all four toolheads, even for a
+  one-colour print. Now it gets ready only the toolheads the print uses. Your U1 printer presets in the slicer are
+  updated by themselves, once; files you sliced before keep the old start.
+- **Smoother outer walls.** Resonance avoidance is back on in your U1 printer presets, as Snapmaker has it, so outer
+  walls skip the speeds that make the U1 ring. Prints with slow outer walls take a few minutes longer.
+
+## 0.1.0-alpha.9
+
+- **Renaming a printer renames it on every PC.** Printers renamed on a PC connected to the server kept their old names
+  on the server, and then printing from the Library on that PC failed. Now a rename on any PC goes to the server and
+  from there to every other PC, and the server finds a printer by its old name too until a PC catches up. Your
+  earlier renames go to the server the first time this version runs.
+- **Nothing is lost when a printer is renamed.** A print it's running, prints waiting to be saved, its queue, the
+  spools loaded in it, its humidity readings and who gets its pop-ups all follow it, and the Library's print history
+  shows the new name. Before, a renamed printer was treated as a new one, which dropped its connection and could lose
+  a print waiting to be saved.
+
+## 0.1.0-alpha.8
+
+- **The Design tab keeps its sidebar.** When Claude opened the Design tab while the slicer was still starting, the
+  sidebar could end up squashed out of sight. The tab now waits until the window has its full size, and a sidebar that
+  was squashed before gets its width back.
+- **Watch Claude sculpt.** Each attempt's picture (front, side, top and a three-quarter view) shows in the Claude
+  panel under its step as Claude works, so you see the figure take shape round by round. Click a picture to open it
+  full size.
+- **Claude sculpts minis in colour.** Sculpting gains cones, wedges and curved tubes (tails, horns, arms in a pose),
+  mirroring (eyes, ears and limbs that match), and surface textures (fur, scales, stone, bumps, grooves). Each shape
+  can have its own filament, up to four, so eyes, bellies and clothes print in colour without painting. The colours
+  arrive in the slicer as one object, a part per filament. Claude checks close-up pictures of faces and hands while it
+  works, and the pictures show the colours of the spools loaded on the printer. Minis come out finer, and a detailed
+  figure still takes well under a minute.
+- **Claude makes realistic models with the new 3D generator.** Ask for "a realistic 60 mm red fox" and Claude draws a
+  picture of it, checks it, and turns it into a detailed 3D model sized for printing, on a flat base. Claude can also
+  start from a photo or drawing you give it. It runs on your own PC's graphics card (an NVIDIA card with 8 GB or more)
+  and never on anyone else's: each PC sets it up for itself in ⚙ Settings → Claude → 3D generator, a one-time download
+  of about 15 GB. Models come out in the picture's colours: up to four filaments painted on, each matched to the
+  spool loaded that looks most like it, ready to slice (Claude tells you if a spool needs changing). The back and
+  other parts the picture can't see take the nearest colour it can, so check the preview.
+
+## 0.1.0-alpha.7
+
+- **Claude sculpts figures.** Ask for an animal, a character or anything rounded and Claude sculpts it as one smooth
+  piece: soft shapes melted together, with eyes and details carved in. It looks at a picture of each attempt from
+  four sides and fixes what's off before adding it to the plate in the Prepare tab. Mechanical parts (brackets,
+  boxes, hinges) still go through the Design tab, which builds them in batches small enough not to time out.
+- **Converting works with a printer preset saved on its own.** A project converted for a printer preset that doesn't
+  build on a Snapmaker one stopped with "contains the following incorrect keys: extruder_nozzle_stats". The slicer
+  now drops that leftover setting, and one broken preset elsewhere in your settings no longer stops a convert.
+
+## 0.1.0-alpha.6
+
+- **The Slicer tab can't go missing after an update.** Putting the new Forge Slicer in place waits for files that
+  antivirus is still scanning, and if it still can't, the old slicer stays. If the slicer is missing anyway,
+  ForgeControl unpacks it again when it starts.
+
+## 0.1.0-alpha.5
+
+- **Claude designs parts.** Ask in the Claude panel for a part ("a 40 mm cable clip", "a box with a lid") and Claude
+  builds it in the Slicer tab's new Design tab while you watch: sketches, extrudes, holes, fillets. It checks the size,
+  then sends the part to the Prepare tab, ready to slice. Nothing prints by itself.
+- **The temperature check only looks at the colours a file prints.** A project with a spare colour that has no
+  temperature for the plate (a PETG slot on a Cool Plate print, say) was refused even though that colour is never
+  used. All 392 sliced files in the Library pass.
+
+## 0.1.0-alpha.4
+
+- **Converted files heat the bed.** A filament preset with a bed temperature for later layers but none for the first
+  layer (Anycubic PETG and Sunlu PETG had this) made the converted file start on a cold bed. The missing temperature
+  now takes the plate's other one, and both presets are fixed.
+- **Every sliced file is checked before you get it.** Converting and re-slicing now read the finished file's
+  temperatures: a filament with no bed temperature for the plate, or a nozzle under 150 °C, stops it with a message
+  naming the filament, instead of a file that would print badly.
+
+## 0.1.0-alpha.3
+
+- **Every PC gets the converting fixes.** Some PCs already had an earlier 0.1.0-alpha.2 with only the Measure PA fix,
+  so they never offered the one with the converting fixes. This is the same as the published alpha.2, under a new
+  number so every PC updates to it.
+
+## 0.1.0-alpha.2
+
+- **Measure PA works for every tagged spool.** A spool the printer lists only by its product code (such as an
+  Anycubic spool whose tag it read on its own) was reported as "not loaded into a toolhead". It's now found by the
+  slot that reads its tag, so Measure PA and Delete work for it too.
+- **Converting projects with two or more colours works again.** Since the switch to Forge Slicer, converting a
+  multi-colour project from another printer stopped with "found slicing or export error for partplate 1".
+- **Projects from the newest Bambu Studio convert.** Files saved by Bambu Studio 2.7 were refused as "not
+  supported"; they open and slice now.
+
+## 0.1.0-alpha.1: A Fresh Start
+
+- **ForgeControl is an alpha again, starting at 0.1.0.** The slicer is becoming our own, built for the U1, so the
+  version numbers start over. Because the numbers went down, PCs on 1.0.41 or older don't offer this update by
+  themselves: install it once on each PC with ForgeControl-Setup.exe. After that, updates come on their own again.
+- **Our own slicer in the Slicer tab.** The tab now runs our own build of OrcaSlicer's stable release, made for
+  ForgeControl, instead of the Forca alpha. It's now the only slicer ForgeControl uses: converting, re-slicing,
+  calibrations, the process wizard and preset sharing between your PCs all work with it, and Forca isn't needed any
+  more. Your presets from Forca (printers, filaments and processes, the calibrated ones too) are copied in once, the
+  first time. It's called Forge Slicer, and it comes with ForgeControl on every PC: nothing else to install.
+- **The slicer looks like ForgeControl.** It's light or dark as ForgeControl is (following Windows), with
+  ForgeControl's ember colour in place of Orca's teal. Its home page shows just New Project, Open Project and your
+  recent files, without the Orca Cloud login, OrcaCloud and Wiki.
+- **Only presets we made.** The slicer no longer lists hundreds of other brands' printers, filaments and processes:
+  you pick from your own presets only. Snapmaker's U1 presets stay hidden underneath, because yours are built on them.
+- **The slicer is Forge Slicer.** Its name, logo and About box are ForgeControl's (with OrcaSlicer's credits kept),
+  and it has no Home, Device or Project tabs: ForgeControl's Printers and Library do those jobs. Its panels are
+  solid and even now, instead of a patchy, washed-out grey.
+- **Filaments follow your spools.** In the Slicer tab, each filament slot takes the preset and colour of the spool
+  loaded on that toolhead by itself, and changes when you load another spool or pick another printer. A slot you
+  set by hand stays as you set it until then.
+- **Calibrations reach the slicer straight away.** A calibration result, a new process preset, or a preset changed
+  on another PC shows up in the open slicer within a few seconds: no restart. The slicer's Calibration menu starts
+  with ForgeControl's own tests, which save their result into the filament preset.
+- **A smaller download.** The slicer leaves out what it doesn't use (other printers' error texts and translations).
+- **Updates wait for you.** If ForgeControl is slow to close for an update (say the slicer asks about unsaved work), the update waits for it instead of giving up, and ForgeControl always starts again afterwards.
+- **Claude can slice.** Ask it to slice a model for a printer: it uses your presets and the spools loaded, tells you
+  the time and filament, and prints only when you ask.
+- **A new look to start with.** ForgeControl has a logo: an F being printed, its hot end still glowing, with the U1's
+  four toolheads beside it, on the start-up screen, the taskbar, the tray and every window.
+- **Opens in about a second.** ForgeControl no longer waits for the slicer before opening: it opens on Printers
+  straight away, and the slicer finishes loading in the Slicer tab by itself (about 10 seconds), so it's usually
+  ready by the time you open the tab.
+- **The Slicer tab sits next to Printers.** If the slicer asks something while starting, the Slicer tab comes up
+  with the question.
+
+## 1.0.41: Groundwork
+
+- **Getting ready for a Slicer tab.** The slicer will run inside ForgeControl, next to Printers and Library: Open in
+  Forca opens there, Print sends the plate to your Library and the print window (print now or add to the queue), and
+  a project you save there can go into the Library with one click. It isn't switched on yet, so nothing changes for
+  now.
+
+## 1.0.40: Stay Put
+
+- **Other apps' updates can't close ForgeControl any more.** When ForgeControl is started by another app (the
+  Claude app, for one), Windows used to close it whenever that app updated, which looked like the server
+  crashing. Now ForgeControl notices and starts itself again on its own, separate from that app, within a few
+  seconds.
+
+## 1.0.39: Level Best
+
+- **A first-layer test you can read all over.** The squares are gone: the test is now one 150 × 150 mm sheet, a
+  single layer at your current height. You see the whole area at once, so a low corner or a rough front edge shows
+  up instead of falling between squares. Pick how the sheet looks, from "lines apart" to "rough and scraping", and
+  that sets the Z offset change. If one area looks different from the rest, the guide and Ask Claude point you to
+  the bed or its mesh instead. Print it again after saving to confirm.
+
+## 1.0.38: Read the Tower
+
+Test prints that dial each filament in for the best quality it can give, and are easy to read.
+
+- **A fuller temperature tower.** Each block now has a 45° point sticking out to the left, to show how overhangs hold
+  up, and a little spike under the bridge to show stringing, as well as the bridge and its temperature.
+- **New: cooling test.** The same tower at your saved temperature, with the part fan stronger each block up. Pick the
+  block with the best overhang and bridge whose layers still hold, and it sets the fan for overhangs and bridges.
+- **New: fine flow.** After the flow test, nine more patches only 0.5% apart around the flow you saved, so top
+  surfaces come out just right.
+- **No more measuring.** The pressure advance tower and the max flow vase now have their heights numbered up the
+  front. Pick the number (or between two) from a list, and it shows the value each one gives.
+- **Every test tells you what to look for.** Each result step lists what to check on every part and which way it's
+  off (too much or too little), and how to choose.
+- **Ask Claude on every test.** Add a phone photo or two and Claude goes through the print with you, part by part.
+- **Every print uses each spool's own pressure advance.** When the ACE has a pressure advance stored on a spool (from
+  Measure PA or the pressure advance test), each toolhead now prints with its spool's value. Before, the preset's
+  value always won. Toolheads whose spool has none keep the preset's. The test prints use it too, and the pressure
+  advance test shows what the spool and the preset had before; saving puts the new value in both.
+
+## 1.0.37: Your Order
+
+- **Rearrange your printers.** Drag a printer's card onto another card on the Printers tab and it takes that place;
+  the others move along. The order is kept the next time ForgeControl starts.
+
+## 1.0.36: Room to Breathe
+
+- **Models that run into each other are pulled apart.** When two models on a plate overlap or nearly touch, converting
+  now lays that plate out afresh instead of failing. Models that only sit snugly in each other's curves are left where the designer put them.
+- **Room for a brim.** Plates that are moved or laid out for the U1 keep their models 5 mm in from the edge where
+  there's space, so a brim doesn't run off the bed.
+- **Fixed:** a tagged spool loaded into the ACE now shows up in the Spools tab even when the printer saved it under the
+  product code only.
+
+## 1.0.35: Plates That Fit
+
+- **Plates made for bigger printers keep their layout.** Converting a project made for a bigger bed (a Bambu H2D, for
+  example) no longer rearranges every plate. A plate that hangs off the U1's bed slides back on; one spread wider than
+  the bed is laid out afresh, and what doesn't fit goes on a new plate at the end. The designer's other plates stay as
+  they were.
+- **Split to fit, sturdier.** Pieces are cut to leave room round them on the bed, so they always fit once arranged, and
+  a model with a few awkward spots in its surface (parts touching along an edge) can still be cut.
+- **A progress bar for conversions.** Converting a project now fills a bar as it goes, plate by plate, with the step
+  it's on and the time so far, so a long slice clearly hasn't stalled. Converting several at once moves the bar
+  within each project too.
+- **Fixed:** a conversion could finish with some models missing from the plates. ForgeControl now checks, and stops
+  with a message rather than slicing without them.
+
+## 1.0.34: Heads Up
+
+- **Running low on the printer cards.** A toolhead tile whose spool is under 100 g or 15% shows its grams in amber,
+  marked "running low", so you can order more before it runs out.
+- **Tidier ACE rows.** Each ACE gets its own row on the printer card: its temperature and humidity on the left, its
+  Dryer and Eject buttons on the right, and the drying time under its Dryer button. Printers with two ACEs no longer
+  squeeze the readings into a narrow column, and an ACE that isn't connected just says so.
+- **Projects made for bigger printers.** When a downloaded project's plates don't fit the U1's bed, or its parts run
+  into each other, ForgeControl now arranges each plate for the U1 and converts it, instead of failing. It leaves room
+  for the prime tower too.
+- **Split to fit.** A model too big for the U1 now gets a clear note in the Convert window, with its size and the
+  U1's build area. **Split to fit** cuts it into pieces that fit, with pin holes across each cut so the pieces line up,
+  and puts the extra pieces and the pins on new plates. It works on single-part, single-colour models in Bambu Studio,
+  OrcaSlicer and Forca projects. For anything else, **Open in Forca** takes you to its Cut tool.
+- **Settings-only files.** A .3mf that holds only print settings, with no models, now says so instead of failing to
+  convert.
+- **Fixed:** when Forca couldn't slice or save a plate, ForgeControl could blame the filament or say there was nothing
+  on the plate. It now says what went wrong and quotes Forca's own reason, and a model bigger than the bed is named,
+  with its size.
+
+## 1.0.33: Power Cut Proof
+
+- **Fixed:** if Windows shut down at the exact moment ForgeControl was saving its settings, it could start up next
+  time as if brand new (no printers, the setup guide, no server). It now finds the settings that save left behind and
+  carries on as before.
+
+## 1.0.32: Good News
+
+- **Good news, everyone!** A client's update heads-up is now a window, with a different cheerful line each time, a
+  30-second countdown, Update now, and Not now to put it off.
+
+## 1.0.31: Still Talking
+
+- **The Claude chat survives updates.** After an update or restart, the Claude panel shows your conversation as you
+  left it (Claude already picked it up where you left off; now you can see it too). New chat clears it.
+
+## 1.0.30: Totals
+
+- **Total cost.** Under the filaments, the Print window adds up what the whole print costs, following your Print
+  with picks.
+- **Prices remembered.** Once you've priced a spool, a new spool of the same brand, material and type starts with
+  the same price per kg.
+- **Find price.** Each spool has a Find price button: it searches Amazon for that filament, so you can see today's
+  price and type it in.
+- **Update heads-up.** Before a client PC updates itself to match the server, a card says so; it updates 30 seconds
+  later, or right away with Update now.
+- **Fixed:** older projects showed $0.00 of filament; their cost now comes from each filament's weight.
+
+## 1.0.29: What It Costs
+
+- **Filament cost.** Give a spool its price on the Spools tab (spools without one use a price per kg you set there).
+  The Print window shows what each filament costs from the spool it prints from. Projects show what they've cost so
+  far, and Stats shows cost per printer and per project.
+- **Enough filament?** The Print window now also warns when a spool is too close to call, not only when it's short,
+  since estimates can be off. The phone's print check warns too.
+
+## 1.0.28: Clients Keep Up
+
+- **Automatic client updates.** When the server is updated, its client PCs install the same version by themselves and
+  restart. They wait until no print, slot or settings window is open, so nothing you're doing is cut off.
+- **Alerts close by themselves.** Failure and problem cards now close after a minute instead of waiting for you;
+  other alerts still close after 12 seconds. Hover over a card to keep it open.
+- **Alerts list.** The bell at the top right, between Claude and ?, lists recent alerts with their snapshots. It turns
+  red with a count when you've missed some; click an alert to go to its printer.
+
+## 1.0.27: A Second Camera
+
+- **USB cameras.** Plug a USB camera into a printer and a Built-in / USB button appears on its camera, in the pop-out
+  and on the phone page. Switch to whichever view you want; if the USB camera is unplugged, the printer's own comes back.
+
+## 1.0.26: A Tidier Library
+
+- **Tidier Library bar.** Projects are always in number order, so the sort menu is gone. The search box shows how
+  many saved prints you have, and a search or collection shows how many match.
+
+## 1.0.25: Used-Up Spools Leave the List
+
+- **Fixed:** a tracked spool that runs out mid-print now drops off the Spools tab. When a toolhead runs out and the ACE
+  slot feeding it is empty too, the spool is marked used up and its printer entry goes to 0 g. It doesn't come back
+  from the printer's leftover entry. If the filament broke or tangled and the slot still has filament, the spool stays.
+
+## 1.0.24: Spools Say What They Are
+
+- **This spool is.** In a slot's window, pick the Forca filament preset you slice the spool with: its brand, material,
+  type and colour fill in, so the printer calls it what Forca does and plates made with that preset match it.
+- **Fixed:** for a tracked spool, the toolhead tiles and the filament check now go by the spool's own details (brand,
+  type and colour as set for it) before its tag, which often can't say the type ("High Speed", "Aurora").
+
+## 1.0.23: Dry Smarter
+
+- **ACE humidity in Stats.** Each ACE's humidity over the last day, week or month, with the times it was drying shaded.
+- **Dry what's loaded.** The Dryer window says how to dry the filaments in that ACE, and fills it in for you. With
+  mixed materials it picks a temperature none of them soften at.
+- **MultiACE updates.** When a newer MultiACE is out, the printer card says so; click it to install it while the
+  printer is idle.
+
+## 1.0.22: Anycubic Spools Named
+
+- **Fixed:** spools with Anycubic's own tags showed no brand. They now show Anycubic, and the brand also counts when
+  picking the Forca preset for that spool. Grams left have their own line on the toolhead tiles.
+
+## 1.0.21: Tidier Printer Cards
+
+- **Tidier printer cards.** The readings (bed, chamber, ACE, humidity, drying) sit on the left, with Dryer, Unload all
+  and Eject all together on the right. Filament names show in full (over two lines when needed). An idle printer's
+  card no longer leaves a gap under the camera.
+
+## 1.0.20: Pressure Advance in One Click
+
+- **Measure PA.** In the Spools tab, the printer measures a spool's pressure advance itself, on the toolhead it's loaded
+  in, with no test print, and keeps it with the spool. One button measures every loaded spool that hasn't been yet.
+- **Know what happens if a spool runs out.** The Print window says, per filament, which toolhead or slot takes over if
+  that spool runs out mid-print, or that the print would pause.
+- **Runout notifications.** You're told when a backup takes over mid-print, and when a head runs out with nothing to
+  take over.
+
+## 1.0.19: First Layer Test
+
+- **First layer (Z offset) test.** Now test 1 in Tools → Filament calibration: squares in each corner and five across
+  the middle at slightly different heights. Pick the best and its Z offset goes into your Forca printer profile. If a
+  corner looks different, it tells you that's the bed, not the Z offset.
+- **Ask Claude to check.** For the first-layer test, Claude looks at a picture from the printer's camera, your own
+  photos and the bed mesh the printer measured, and tells you which square is best, or what to check on the bed.
+
+- **Questions and messages in ForgeControl's own look.** Confirmations and error messages now match the app, with a
+  clear heading and the main button highlighted, instead of the plain Windows box.
+- **Unload all and Eject all start right away.** No more "are you sure": they go into the filament queue, where a
+  move that hasn't started yet can still be cancelled.
+
+## 1.0.18: Delete Spools
+
+- **Delete a spool** from the Spools tab: it comes off the list and off the printers' spool lists, after asking.
+
+## 1.0.17: Spool Fix
+
+- **Fixed:** moving a tracked spool to another slot could fill the printer's spool list with copies of it. A spool
+  moved between slots is now recognised as the same spool.
+
+## 1.0.16: Track Factory-Tagged Spools
+
+- **Spools are tracked by their tag's chip ID.** Nothing is written to the tag any more, so spools with factory tags
+  (Anycubic) can be tracked as they are.
+- **Fixed:** reading or writing a tag could report "the ACE gave no answer" while the ACE was still searching for the
+  tag. It now waits for the answer, and says plainly when a factory tag is locked against writing.
+
+## 1.0.15: Dismiss Failed Moves
+
+- **Fixed:** a load, unload or eject that failed stayed in the slot window's list for good. Each now has Dismiss, and
+  it clears by itself once the same move works.
+
+## 1.0.14: Eject Spools
+
+- **Eject a spool.** A slot's window has Eject spool: it winds the filament out of the slot so you can take the
+  spool off (newer MultiACE firmware).
+- **Unload all and Eject all on the printer card.** Next to Dryer: bring every toolhead's filament back to the ACE,
+  or wind every spool out of it. Both ask first.
+- **Fixed:** a spool with no tag (and nothing set by hand) showed as an empty slot. It now shows as "Unknown filament",
+  can be loaded and calibrated, and the slot window lets you set what it is.
+
+## 1.0.13: Trust Your Way
+
+- **Trust, for 3 hours or until you turn it off.** Click Trust in the Claude panel and pick how long. "Until I turn
+  it off" stays on for new chats and after ForgeControl restarts.
+
+## 1.0.12: Spools
+
+- **Spools tab.** Every tracked spool in one place: which printer and slot it's in or on the shelf, about how much is
+  left, and its pressure advance. Filter by in a printer, on the shelf or running low, correct an estimate, or mark a
+  spool used up.
+- **Filament path calibration.** In Tools: the printer measures how far each ACE slot feeds to its toolhead and back,
+  slot by slot, and saves the lengths. Without a hub, the toolhead sensor finds the pull-back point for you.
+- **Spools travel between printers.** Move a tracked spool to another printer and it keeps its count and pressure
+  advance there.
+- **Grams left on each spool.** With newer MultiACE firmware, pick a spool's size and how full it is in the slot
+  window: ForgeControl writes it its own tag and tracks it from then on, in any slot. The slot and toolhead tiles show
+  what's left as it prints. No scale needed.
+- **Will it finish?** The Print window shows each spool's grams left and warns when a plate needs more than that.
+- **Pressure advance follows the spool.** A pressure advance calibration result is also stored on the spool, so the
+  printer uses the same value whenever that spool loads.
+- **Light on for filament moves.** The chamber light comes on before a load or unload. Pressed during one, the light
+  button says when it will switch instead of seeming to do nothing.
+
+## 1.0.11: Fewer Allow Cards
+
+- **New:** Claude has ForgeControl's own printer actions, which run **without an Allow card**: print a Library plate or
+  a file it sliced in Forca, add a plate to the queue, start the next one when you say the bed is clear, nudge the Z
+  offset, set temperatures, the fan, speed and flow, and pause or resume. ForgeControl carries each out itself, with
+  the same checks as its own buttons (printer ready, the right filament loaded) and within limits (Z offset 0.1 mm a
+  step, 0.5 mm in all), and notes it in that printer's notes. Raw G-code, config files and deleting still ask.
+- **New:** **Trust** at the top of the Claude panel: no cards at all for this conversation, until you turn it off,
+  start a new chat, or 3 hours pass.
+
+## 1.0.10: Many at Once
+
+- **New:** put several Library projects in a collection at once. Click **Select** (or Ctrl+click a card), tick the
+  projects (All shown ticks every one on screen), then **Add to collection** or **Take out of collection**.
+- **Better:** the calibration tests are numbered in the order that gives the best results (temperature, flow,
+  pressure advance, retraction, max flow, ironing), each building on the ones before. Tests already saved into the
+  chosen preset are ticked, and the next one to do is picked for you.
+
+## 1.0.9: A Box with a Hinge
+
+- **New:** the box generator can make a **hinged lid**. Knuckles along the back print with the box and with the lid;
+  push a piece of 1.75 mm filament through them as the pin.
+- **Better:** sizes in Make something are **sliders** instead of typed numbers.
+- **Removed:** the vase generator.
+
+## 1.0.8: The Right Settings for Every Spool
+
+- **New:** a **Tools** tab, starting with **filament calibration**. Pick a printer, the toolhead with your spool and
+  its Forca preset, and print a small test: flow (nine numbered patches), pressure advance (a thin tower), temperature
+  (labelled blocks 5 °C apart) or max flow (a vase that speeds up). Say which part came out best, and the measured value
+  goes into that filament's preset, with a note of where it came from. Your other PCs get it too. Nothing prints until
+  you press Print, and you can enter the result later from Tools → Test prints. **Retraction** (two towers, stringing
+  between them, labelled steps) and **ironing** (nine patches of ironing flow) tests too, saved in the filament's own
+  preset. PETG, ABS and ASA get three pressure advance towers so each cools, and TPU a slow one with a wider range.
+- **New:** a **process settings wizard** in Tools. Pick a layer height, what matters most, how strong, and supports,
+  ironing and brim, and get a named Forca process preset like "0.12 HQ U1", built on Snapmaker's own preset for that
+  height.
+- **New:** **filament swatches**: a labelled card for a spool with its name and calibrated settings on top, ironed at
+  its own ironing flow, with thickness steps to show how see-through it is.
+- **New:** **Make something** in Tools: a **name plate** (letters in a second color from another toolhead if you
+  like), a **vase** (swell, ripples, twist, in vase mode) and a **box with a lid** (with an optional label). Each shows
+  a picture in your spools' colors, then prints, or opens in Forca to change anything first.
+- **Fixed:** a filament preset Forca had saved with an empty color list made background slicing with it fail.
+- **Better:** when you ask Claude for a new filament preset, it now follows the same steps every time: your spool's
+  label for temperatures, Forca's closest built-in U1 preset underneath, no guessed flow or pressure advance (those come
+  from calibration), and a note in the preset saying where each value came from.
+- **Fixed:** printing from the toolhead a plate was sliced for now checks the spool loaded there too. If it's a
+  different filament (Silk where the plate was sliced for plain PLA), the plate is re-sliced with your Forca preset for
+  that spool, just as when you pick another toolhead with Print with.
+- **Better:** a filament can now be more than one thing. "HS PETG Metallic" is high speed *and* metal, and an Aurora
+  PLA is glitter *and* silk. Presets are matched on all of these, so converting a project and printing from a spool
+  both find your closest preset, with your own brand's preset first when the spool's features fit it.
+- **Better:** "Metallic", "Silky", "Glitter", "Aurora", "Satin" and "Luminous" are understood in filament and preset
+  names.
+
+## 1.0.7: Cleaner Printer Cards
+
+- **Fixed:** on some PCs, printer cards could leave old text behind after something on them moved, such as a dryer
+  status appearing or a temperature changing. Cards now always redraw cleanly.
+
+## 1.0.6: From Download to Print
+
+- **Downloads go straight to your Library.** Download a model from any site and a bar at the top of the Library
+  offers to add it. One click converts it for the U1 and slices it, ready to print.
+- **Zips and bare models welcome.** Zips are opened for you, and plain STL, STEP or OBJ files are laid out on U1
+  plates automatically. The designer's readme, license and the page you got it from are kept in the project's notes.
+- **Find models.** A new Library button opens MakerWorld, Printables, Thangs or Makeronline in your browser.
+- **Collections become folders.** Your collections now lead the Library as folders, A–Z, followed by everything
+  not in one. Click a folder to open it.
+
+## 1.0.5: A Smarter, Less Interrupting Claude
+
+- **Fewer approvals.** Claude now looks things up, reads your printers and checks Forca on its own, and asks
+  only before risky actions such as printer commands, deleting files or saving a project. Prefer the old way?
+  Choose "Before every command" in Settings → Claude.
+- **Pick Claude's model and thinking.** Settings → Claude lets you choose the model and how thoroughly it
+  thinks. Opus with thorough thinking is the new default.
+- **Fuller answers.** Claude explains properly instead of keeping every reply short.
+- **Fixed:** Always allow now covers that kind of command, so you aren't asked about each one again.
+
+## 1.0.4: Print With Any Spool's Own Settings
+
+- **Your filament's settings, whichever spool you pick.** Choose a toolhead in Print with that holds a different
+  filament than the plate was sliced for, such as PLA Silk instead of PLA Basic, and ForgeControl re-slices the plate
+  with your Forca preset for that spool. The Print with list marks those toolheads "its own settings".
+- **Library plates stay current.** After you change a project in Forca, each plate is updated from your saved
+  project the next time you open it to print, including its filaments, print time and weight.
+
+## 1.0.3: Smoother Queues After Edits
+
+- **Fixed:** a queued plate could refuse to start after its project was edited in Forca. It now prints on the
+  toolheads the saved project uses, after checking each one has the right material loaded.
+
+## 1.0.2: Edit in Forca, Print the Latest
+
+- **Your latest edits always print.** Change a Library project with Open in Forca and save it, and every plate you
+  print from then on is re-sliced from the saved project, on any printer. The Print window tells you when it's using
+  your newer version.
+
+## 1.0.1: Smoother Display
+
+- **Fixed:** on some PCs, parts of the Printers tab could keep showing outdated information after a print started or
+  finished. The window now redraws itself fully whenever a printer's status changes.
+
+## 1.0.0: Welcome to ForgeControl 1.0
+
+ForgeControl 1.0 is here: one app to watch, run and organize your Snapmaker U1 printers.
+
+- **Every printer at a glance.** Live status, smooth camera video, temperatures and all four toolheads with the
+  ACE slot feeding each, side by side on the Printers tab.
+- **A Library of your best prints.** Save any finished print with a click and print it again on any printer.
+  ForgeControl checks your loaded filaments first and adjusts the plate for the printer you pick.
+- **Projects from anywhere.** Bring in projects from MakerWorld, Printables or other slicers, and ForgeControl
+  converts them for the U1 using your own Forca presets.
+- **Multi-plate projects and the queue.** Send a stack of plates across your printers and start each next plate with
+  one tap once the bed is clear.
+- **Smart filament handling.** Set, read and write spool tags, load and unload toolheads, and dry filament right from
+  the ACE slots.
+- **Your printers on your phone.** Watch, pause and print from the Library on your phone, anywhere you have Tailscale.
+- **Stats and alerts.** See your print hours and filament use over time, and get an alert with a camera snapshot
+  when a print finishes or needs you.
+- **Share your projects.** Right-click a Library project and choose Export… to save it as a single file, or use
+  Export plate… in a plate's Print window for just that plate. Import it on any ForgeControl with New project, ready to
+  print.
+- **Printer pages one click away.** The printer window (Details on a printer card) now has MultiACE and Firmware
+  Config buttons that open those pages for that printer in your browser.
+- **Alerts on your phone.** Get a push notification on your phone when a print finishes, fails or needs you, even
+  with every window closed. Turn it on in ⚙ Settings › Notifications › Phone alerts, then tap Get alerts on the phone
+  page. It uses the free ntfy app.
+- **Help built in.** Press ? in the top bar for a searchable guide to everything ForgeControl does.
+- **Dependable re-slicing.** When a plate prints on a different printer than it was sliced for, ForgeControl always
+  re-slices it from the project's own Forca file, and Open in Forca opens that same file.
+- **Fits any screen.** ForgeControl opens maximized the first time and remembers how you left it, and the window never
+  opens larger than your screen.
+- **A proper home-screen icon.** Add the phone page to an iPhone or iPad home screen and it shows the ForgeControl icon.
+
+## 0.9.53: Catch Up on Recent Updates
+
+- **Your last 10 updates in one place.** What's new now shows the ten most recent releases, newest first. The updates
+  you just installed are tagged New, so you can see at a glance what arrived today and scroll down for what came
+  before.
+
+## 0.9.52: Move Your Library Anywhere
+
+- **Move your Library in one step.** Outgrowing your drive or reorganizing? Go to ⚙ Settings › Printers & Library,
+  choose Change… and pick a new folder. Every project comes with it, and moves to another drive are fully checked
+  before anything is cleaned up, so nothing gets left behind.
+
+## 0.9.51: Release Notes Worth Reading
+
+- **A fresh look for What's new.** Every update now comes with clear, friendly notes that tell you what's new, how it
+  helps you and exactly where to find it.
+
+## 0.9.50: Setup Refinements
+
+- **A sharper welcome screen.** The installer now gives a clearer picture of what ForgeControl can do for your
+  projects before you even start.
+
+## 0.9.49: A Polished New Setup
+
+- **A beautiful first impression.** Installing ForgeControl now opens with a clean welcome page that introduces the
+  app and its highlights.
+- **Up and running faster.** Choosing how this PC is used, picking a Library location and adding your printers is now
+  simpler and easier to follow.
+- **One consistent design.** Updating, reinstalling and removing ForgeControl all share the same modern look.
+
+## 0.9.48: Print From Your Phone
+
+- **Start prints from anywhere.** Browse your Library on your phone, choose a project, plate and printer, then print
+  right away or add it to the queue. ForgeControl checks your loaded filaments first, just like it does on your PC.
+- **Smooth live cameras on your phone.** Tap any camera for fluid, full-frame-rate video that uses far less data.
+- **See what's new after every update.** This window now appears after each update. Open it again any time from
+  ⚙ Settings › Startup & updates.
+- **Pair Device.** One button now pairs both PCs and phones.
+
+## 0.9.47: Your Printers in Your Pocket
+
+- **ForgeControl on your phone.** Keep an eye on every printer from your phone: live status, temperatures, cameras and
+  the queue, with pause, resume, cancel and chamber light controls at your fingertips. Pair your phone with Pair
+  Device, then add the page to your home screen to open it just like an app.
+- **Library collections.** Group projects into collections such as Christmas or Gifts. Right-click a project and
+  choose Collections, then switch between collections next to the sort order.
+
+## 0.9.46: Smart Spool Tags
+
+- **Write to tag.** Save a spool's material, brand and colour straight onto its RFID tag from an ACE slot's window.
+  The printer recognizes the spool automatically the next time it's loaded. Works with OpenSpool and Anycubic tags.
+
+## 0.9.45: More Reliable Conversions
+
+- **Multi-colour projects convert first time.** If the purge tower overlaps a model, ForgeControl now moves it to a
+  clear spot on the plate for you automatically.
+
+## 0.9.44: Better Conversions, Everywhere
+
+- **Conversions that just work.** Projects that use certain filament combinations now convert successfully every
+  time, with a build plate that suits all of your filaments.
+- **Your settings, preserved.** Projects already made for the U1 keep their original print settings when converted.
+- **Fixed:** plate pictures now always appear on client PCs.
+
+## 0.9.43: Built-in Help
+
+- **Help.** A new Help page, opened with the ? button in the top bar, explains every part of ForgeControl and
+  includes a search box.
+- **Fewer interruptions.** Pop-ups that only displayed information are gone. ForgeControl still asks before anything
+  you might regret, such as cancelling a print or deleting a project.
+- **Client PCs.** Folder buttons that can't work on a client, where the Library lives on the server, are now hidden.
+- **Import folder.** Choose a different folder without closing the import window, using Change folder.
+
+## 0.9.42: More Reliable Project Conversion
+
+- **Fixed:** converting projects made for other printers, such as the Anycubic Kobra S1 and some Bambu Lab models,
+  could fail. ForgeControl now prepares these projects for the U1 itself before they're sliced.
+- **Multi-colour projects.** Colour settings are now set up correctly for the number of colours in each project.
+
+## 0.9.41
+
+- **Move to #…** on a Library card's menu: the project takes that number and the ones between shift by one (moving
+  #10 Christmas Grinch to #12 makes Gnome 3 and 4 #10 and #11), folders renamed to match. Works from clients too.
+  Refused while a project in that range has a queue or a print in progress, or a file in one is open.
+- Names from imported files keep their brackets and sizes: "VaultTecCoaster (AMS)" (was "VaultTecCoaster (AMS"),
+  "7 mm Spacing Tool" (was "Spacing Tool"); a download's copy number goes ("spiral fidget cone (1)" → "spiral
+  fidget cone"). Projects already imported keep their names; rename them from the card.
+
+## 0.9.40: import a folder
+
+- **Library → Import folder…**: pick a folder and everything in it and its subfolders is listed: projects made for
+  other printers (converted for the U1) and sliced files (added as they are), with picture, subfolder, source
+  printer, plates and colours. Tick what you want (or **All new**), search to narrow it down, **Import**.
+- **Files already in the Library are skipped**: hidden from the list unless you ask to see them, with which project
+  they're in. They're recognised by their contents (renamed or moved copies too): every import now records the file
+  it came from. Projects imported earlier are matched by file name or project name.
+- Tested on a 397-file folder: the 5 already in the Library were recognised (including a copy in another folder),
+  and a file just imported is recognised on the next scan.
+
+## 0.9.39: the Library, and bulk converting
+
+- **The Gallery is called the Library now** (top bar, windows, buttons, messages). Nothing moves on disk: the folder
+  and its projects stay where they are.
+- **Convert many projects at once:** pick several in **New project** and they're listed together: one printer and
+  print settings for all, filaments matched per colour, editable names. **Convert all** makes a Library project for
+  each in turn; one that fails is marked with why and the others carry on.
+- **Fixed: plates lost from projects made in Snapmaker Orca** (and other OrcaSlicer-family programs, which Meshory's
+  output can be). Forca's command line only keeps the plates of files from Bambu Studio or OrcaSlicer, so it packed
+  everything else onto as few plates as fit: "Baubles all" came out as 2 plates instead of 10, and others stopped
+  with "nothing on that plate to print". The converter now tidies such files first, as opening and saving them in
+  Forca does: all 10 Baubles plates come through. It also gives objects that share a mesh a copy each, and puts
+  objects back on their own plate when a file has them in another plate's spot.
+
+## 0.9.38
+
+- **Converting says what's wrong.** When an object in the project hangs off its plate (so no slicer can slice it),
+  the converter now names the plate and object: "On plate 2, "hair" sticks out past the edge of the plate… move it
+  onto the plate in Forca and convert again" instead of "code -52: a filament doesn't fit". A Forca crash says which
+  step it was in.
+- Projects already made for a U1 by other converters (Meshory) are rebuilt properly: some keep a single entry in
+  lists that need one per colour, per nozzle type or per toolhead; the converter now writes them in full, the way a
+  U1 project made in Forca has them.
+
+## 0.9.37
+
+- Fixed: after **Create project** the import window stayed open on "Saving…" (and couldn't be closed) although the
+  project was saved. It closes now, and the new project's Print window opens as intended.
+
+## 0.9.36: convert projects for the U1
+
+- **Projects made for other printers go straight into the Gallery.** Pick a MakerWorld / Bambu Studio (or Printables,
+  OrcaSlicer…) `.3mf` in **New project** or **Add plates…**, and **Convert for the U1** opens: choose Home U1 or Work
+  U1, the print settings, and a filament for each colour (one of yours of the same material and finish is picked).
+  **Convert and slice** moves the objects onto the U1's 270 mm plates, puts your presets on the project, slices every
+  plate with Forca and hands them to the usual import window. The converted project is kept for **Open in Forca**.
+- Tested on a Bambu P2S download with 11 plates (30 s) and the 14-plate, 92-part, 10-colour Nutcracker (13 min).
+- Plates that need more than 4 colours at once are marked when importing.
+
+## 0.9.35: steadier cameras away from home
+
+- **Lost video packets are really resent now.** ForgeControl asked the printer to resend lost packets (NACK) in a
+  form the printer ignored, so every lost packet froze the picture until the next keyframe (2–4 s). The requests now
+  go the same encrypted way as the rest of the stream, like a browser's.
+- **It waits as long as the connection needs** for a missing packet (measured as it goes) instead of a fixed 250 ms.
+- **Frames play at an even pace:** a small buffer that adjusts itself (about 30 ms on a good connection, more on a
+  jittery one) turns "stall, then burst" into smooth video. Tested with packets delayed up to 250 ms at random: a
+  steady 28–30 fps.
+- **Hover the LIVE badge** for how the stream is doing: buffer, packets late or lost and how many came back, skips to a
+  keyframe. Every 10 minutes the log notes any trouble, so ⚙ Settings → Diagnostics → **Copy diagnostics** shows it.
+
+## 0.9.34
+
+- **Updates are checked once a day** instead of every 6 hours, and restarting doesn't check again: the time of the
+  last check is kept. **Check now** in ⚙ Settings → Startup & updates still checks at once. An update found before a
+  restart is still offered after it. (A check that fails is tried again an hour later.)
+- **A download link that never changes:** https://forgecontrol.ruddhq.com/ForgeControl-Setup.exe is always the newest
+  setup, for giving ForgeControl to someone new.
+
+## 0.9.33
+
+- **Fixed: blocks and smears in the camera video.** Over Wi-Fi some video packets arrive out of order (about 1 in
+  130 on Home U1), and the frame assembler used until now treated each one as a broken frame, so the picture smeared
+  until the next keyframe. ForgeControl now puts packets back in order itself, asks the printer to resend any that
+  are really lost (as browsers do), and only ever decodes whole frames. If a packet never comes, the picture holds
+  still for a moment until the next keyframe instead of breaking up. Tested on both printers while printing: every
+  frame whole, no decode errors.
+
+## 0.9.32: the Queue
+
+- **Queue** in the top bar (next to Stats), with the number of plates waiting. It shows each printer's queue in order,
+  what it's printing now, and each project's "any free printer" pool. **▲ ▼** reorders, **⇄** gives a plate to another
+  printer (or back to the pool), **✕** takes it off, and **Start now** starts a ready printer's next plate after a
+  bed-clear check. Works on clients through the server.
+- Printer cards name the next plate ("Next: Plate 6 · Nutcracker (3h 33m) · 2 more waiting") instead of "2 plates
+  waiting", and **Stop here** is now **Queue** (it could leave plates queued for that printer stranded).
+- Queues have one order across projects: a printer takes its own queue first, in the order shown, then the pools it's
+  in. Queues from earlier versions keep their order (plates for a printer as added, pools longest first).
+- **Print with** chosen in a project window applies only to plates that print with those toolheads. It used to be
+  applied to every later plate the printer took, including ones it wasn't chosen for.
+- A plate printed straight from its window (Print) no longer joins the queue when it fails or is cancelled. A queued
+  plate that fails or is cancelled goes back to the front of its queue (it used to go to the back).
+
+## 0.9.31
+
+- **Fixed: Print with did nothing on some plates** (Nutcracker plates 6 and 7). In a project with more filaments than
+  heads, Forca can print its 5th filament on T0; the plate was recorded as "T4", so picking another head renumbered a
+  T4 the gcode doesn't have and it printed on T0 as sliced. Plates now take their toolheads from the gcode itself, and
+  the Gallery's existing plates are checked once and corrected (the log lists what changed).
+- If Print with is ever asked to move a toolhead the gcode doesn't print with, it now says so and sends nothing,
+  instead of printing as sliced.
+
+## 0.9.30: smooth cameras
+
+- **Cameras use the printers' H.264 stream over WebRTC:** up to 30 frames a second instead of about 5, at full
+  1080p, using a fraction of the data. Measured on Home U1 over Tailscale: 28–30 fps at about 2 Mbit/s (MJPEG: 4–5 fps
+  at the same data rate); Work U1 over the internet: about 10 fps (MJPEG took 8 s for its first frame).
+- The MJPEG picture shows straight away while WebRTC connects (5–8 s), then WebRTC takes over and the MJPEG
+  connection closes. If WebRTC drops, MJPEG comes back on its own and WebRTC is retried in the background.
+- Cards get 960×540 pictures and a pop-out the full 1920×1080, which keeps the work down (about 6% CPU for both
+  printers on the server PC).
+- ⚙ Settings → Printers & Gallery → **Cameras** turns WebRTC off if ever needed.
+- The icon refresh after an update no longer logs warnings about Windows' own taskbar pins (File Explorer, Control
+  Panel); they were never changed, only reported.
+
+## 0.9.29
+
+- After an install or update, the taskbar pin and Start menu entry show the current icon straight away (Windows
+  otherwise keeps showing the old one from its icon cache until you sign out).
+- The log says why ForgeControl exited: the window was closed, Exit from the tray, the installer closed it for an
+  update or uninstall, or Windows signed out or shut down.
+
+## 0.9.28: a new icon
+
+- **A new app icon:** an enclosed printer with four toolhead colors along the top, printing a green part. Drawn for
+  every size Windows uses (16–256 px); `tools\make-icon.ps1` regenerates it.
+- **⚙ Settings looks like the main window:** each section sits on the same raised cards as the printer cards, and the
+  page list has the same soft highlight (with an accent bar) as Printers / Gallery / Stats.
+- **Update right from Settings:** once **Check now** (or the 6-hourly check, or the server on a client) finds a newer
+  version, **Update to x.y.z** appears next to it on the Startup & updates page; progress and any problem show there.
+
+## 0.9.27: loose ends
+
+- **No more "Take over here"** (from when two laptops shared the Gallery). Only the PC that keeps the Gallery runs
+  queues, so a queue recorded by another PC (a project folder copied in) is taken over by itself when the project
+  is opened, and the log says so.
+- Error messages say what failed in their title and show a warning icon; an unexpected error points to the log.
+- Every button has a name for screen readers (camera window, printer card, printer window, file lists), and Gallery
+  cards are read by their project's name.
+
+## 0.9.26: layout and looks
+
+- **⚙ Settings has pages** (Notifications, Printers & Gallery, Server & clients, Claude, Startup & updates,
+  Diagnostics) instead of one long scroll, and reopens on the page you used last.
+- **Every window fits on its screen.** A window that would be taller than the screen (the Print window with several
+  filaments) is kept above the taskbar; the Print window's Close / Add to queue / Print stay at the bottom while the
+  rest scrolls, and any other window that's too tall gets a scroll bar.
+- **Disabled buttons look disabled**, icon included (Cool down while printing, Print before the bed-clear tick).
+- An idle printer says **Ready** (blue) with "Ready for the next print"; the card's "Last: …" line says how the last
+  print ended. Before, the pill said Finished while the card said Ready.
+- A picture placeholder instead of an empty grey box when a file has no preview.
+- Stats has the same toolbar layout as the Gallery; the slot window's colors sit in two even rows.
+
+## 0.9.25: cleaner names
+
+- Print names show what's printing, not ForgeControl's file names: "Not So XL Male Nutcracker 2026 · Plate 10" instead
+  of "…plate 10 for Home U1 T1toT2" on printer cards, alerts and the printer window. The file list says
+  "for Home U1 · T1→T2" on its second line.
+- Windows are titled with the project's name ("Not So XL Male Nutcracker 2026"), not its folder name.
+- Plates without a name of their own show "Plate 1" once, not "Plate 1  Plate 1" (also in notes.md and the queue).
+- Filament names leave out Forca's "(Claude 2026-11-03)" tags everywhere.
+- History recorded under a printer's earlier name ("U1 Home") shows its current name ("Home U1").
+- Window titles all read "Printer · What" ("Home U1 · Camera"), and Settings is called Settings.
+
+## 0.9.24: reliability
+
+- **A log:** `%APPDATA%\ForgeControl\forgecontrol.log` (2 MB, then `forgecontrol.1.log`). Startup, printers connecting
+  and dropping, server and client links, PCs refused by the server, pairing, prints started or failing, re-slice
+  fallbacks, profile sync, updates and crashes. Problems that used to be ignored silently are written here, once per
+  outage, never every retry. Keys and tokens are never written. (Crashes used to go to `error.log`.)
+- **Settings can't be lost to a crash any more:** settings are saved whole and swapped in, with the previous copy kept
+  as `settings.bak.json`. A damaged `settings.json` is kept aside and the backup is used, instead of starting over
+  with the setup guide. Queues (`run.json`) are saved the same safe way.
+- **⚙ Settings → Diagnostics:** each printer's link (and why it's down), the server or client link and paired PCs,
+  Forca profile sync, updates, and problems since start. **Copy diagnostics** puts a report on the clipboard (versions,
+  status, latest log lines; no keys or tokens); **Open log** opens the log.
+- The log warns when two Forca printer profiles send to the same printer.
+
+## 0.9.23: print stats
+
+- **Stats** in the top bar (next to Printers and Gallery): print history across every printer for the last 30 days,
+  90 days, 12 months or all time.
+  - Headline numbers: prints (finished / cancelled / failed), hours printing, filament used, % finished.
+  - Hours printing per week (per month for longer ranges), stacked by printer, with the exact numbers on hover and
+    **Show numbers** for a table.
+  - A table per printer: prints, hours, filament, finished %, cancelled, failed, longest print, last print.
+  - The most printed Gallery projects.
+- It comes from each printer's own history, so it counts prints started anywhere (ForgeControl, Forca, the printer's
+  screen). Filament for a cancelled print counts only what was used.
+
+## 0.9.22: console and macros
+
+- The printer window has a **Console & macros** tab:
+  - **Console:** the printer's recent console (Moonraker's backlog), then live replies. Type G-code or a macro and press
+    Enter; ↑ ↓ bring back earlier commands. While printing or paused, and for restarts, it asks before sending; an
+    emergency stop (M112) never waits.
+  - **Macros:** the printer's macros with their descriptions, searchable. Click to run (it asks first, showing what the
+    macro does); the pencil puts it in the console to add parameters. Hidden macros (starting with `_`) aren't shown.
+
+## 0.9.21: the printer window
+
+- **Details** on each printer card opens that printer's own window:
+  - **Files:** everything on the printer with its picture, print time, filament, date and size; search, show only
+    ForgeControl's uploads, **Print** (after a bed-clear check), **Delete**, the printer's free space, and **Clean up
+    uploads…** to remove the copies ForgeControl sent (the Gallery keeps the originals).
+  - **History:** every job the printer recorded, with totals (prints, hours, % finished, filament) and **Print again**.
+  - **Temperatures:** bed and each toolhead, now and target, with quick values, **Set**, **Off** and **Cool down**.
+    Locked while printing.
+- Fixed the job picture on printer cards, alert cards and Save to Gallery for prints in the printer's ForgeControl
+  folder (the U1 gives picture paths from the top of its storage, not the file's folder).
+
+## 0.9.20
+
+- **The printer's screen shows the print's picture, not the rabbit**, for prints sent from the Gallery or a queue.
+  Files sliced with Forca's built-in Snapmaker profiles lack the `; generated by OrcaSlicer 2.5.0 on Forca` line that
+  lets the printer recognise them; ForgeControl now adds it to the printer's copy while uploading (the Gallery's file
+  isn't changed). A file already on the printer without it is replaced the next time it's sent.
+
+## 0.9.19
+
+- The main window opens where you left it: same size and position, and maximized if it was. If that spot is no longer
+  on any screen (a monitor was unplugged), it opens centred as before.
+- Coming back from the tray or from minimized keeps it maximized.
+
+## 0.9.18
+
+- The version is in the title bar ("ForgeControl Server 0.9.18") and the tray icon's tooltip.
+- Fixed garbled dots ("Â·") in the alert pop-up's header line.
+
+## 0.9.17: a public update feed
+
+- The update feed is now **https://forgecontrol.ruddhq.com**, so ForgeControl updates anywhere, not just on the
+  tailnet. It's served by its own read-only app on the NAS through a Cloudflare tunnel and holds nothing but the
+  signed releases.
+- Copies on 0.9.16 switch to it by themselves: the signed `latest.json` names the new address (`moveTo`).
+
+## 0.9.16: updates from the NAS
+
+- **ForgeControl and ForgeControl Server update themselves from the update feed** on the NAS: they check every 6
+  hours (and 30 s after start), and **Update to x.y.z** appears at the top right when there's a newer version. An
+  update is installed only if its `latest.json` is signed with the release key and the download matches the SHA-256
+  in it. Clients still update from their server.
+- ⚙ Settings → **Updates**: when it last checked, **Check now**, and the 6-hourly check on/off.
+- `publish-release.ps1` builds, signs and posts a release to the feed.
+- The Gallery sorts by project number (1, 2, 3…) by default. A sort you pick is remembered.
+
+## 0.9.15
+
+Cleanup release: no new features.
+
+- Removed the leftover code from the dropped "print with other filaments" feature: re-slicing with other filament
+  profiles, saved filament versions, and the Print window's filament-profile endpoint. Versions saved in old
+  `project.json` files are kept untouched.
+- Forca's command line no longer leaves `00000.log` files in whatever folder ForgeControl was started from.
+- The app says "PC" everywhere (not "laptop"), and the Server and clients window no longer describes features as
+  "coming in the next update".
+- Publishing writes `dist\ForgeControl-Setup.exe` directly.
+- README rewritten as a user guide, DESIGN.md brought up to date, and this changelog added.
+
+## 0.9.14: move the server
+
+- **Make this PC the server…** (Server and clients, on a client): copies the whole Gallery, Forca profiles master and
+  queues over Tailscale with progress, and resumes if interrupted. It then moves the server's settings (printers,
+  paired PCs, pop-up PCs, alerts), turns the old server into a client and takes over.
+- For two weeks the old server answers clients with "moved to …" and they switch by themselves.
+
+## 0.9.13
+
+- Fixed the title of the alert pop-up.
+
+## 0.9.12: add to queue
+
+- **Add to queue** in a plate's window: pick the printer and toolheads, queue the plate, and the window closes so you
+  can add the next one. Plates wait for that printer in the order added; nothing starts until **Bed is clear,
+  start next**.
+
+## 0.9.11: print with
+
+- **Print with**: each filament row lists the toolheads that hold the same material. The gcode is renumbered
+  (`…_T2toT3.gcode`), not re-sliced. In the project window it's chosen per printer and saved with the queue.
+- 5+ color projects: tools T4–T6 (which a 4-head U1 doesn't have) are put on a free head with the same material.
+- The Print button closes the plate and project windows and shows the printer. The useless **Change…** button is gone.
+
+## 0.9.10
+
+- Pick a different slot for a filament, as long as the material matches.
+
+## 0.9.9
+
+- Fixed a missing `cover.png` when a project's first plate came from a finished print.
+
+## 0.9.4 – 0.9.8
+
+- **Delete…** on a Gallery card (to the Recycle Bin on the PC that keeps the Gallery).
+- **Open in Forca** on a Gallery card, with saves going back into the project and **Save As** offering a new project
+  (0.9.6).
+- **Updates through the server** (0.9.7): a client offers **Update to x.y.z** when its server is newer and installs it
+  quietly.
+
+## 0.9.2 – 0.9.3: back to "projects are made in Forca"
+
+- Removed swapping filament types, moving parts to other toolheads, Claude changing projects, print from what's
+  loaded, and remembered filament versions (built in 0.8.0–0.9.1). They caused more problems than they solved.
+  ForgeControl now prints as sliced, re-slices only for the other printer's profile and Z offset, and checks the
+  material in each slot (color is free).
+
+## 0.7.0: one set of Forca profiles
+
+- The server's Forca presets are the master copy, backed up in the Gallery with the last 10 versions of each.
+  Clients keep their own Forca in step every 30 s and send their edits back.
+
+## 0.6.0: standalone setup
+
+- A clean first run for a new user: just this PC, no Nextcloud, NAS or Tailscale. Printers without an ACE work.
+
+## 0.5.0: plate runs through the server
+
+- Multi-plate runs, rename and new projects from a client; the next-plate banner on every PC; a per-printer choice
+  of PC for pop-ups of prints started outside the app.
+
+## 0.4.0: printing through the server
+
+- Clients print single plates through the server (re-slicing there), save finished prints on the server, and see
+  the "finished, not saved yet" banner. The "finished" pop-up shows only on the PC that sent the print.
+
+## 0.3.0: server and clients
+
+- ForgeControl, ForgeControl Server and ForgeControl Client; pairing with a 6-digit code; a client browses the
+  server's Gallery. The installer, the setup guide, and the version in the window.
+
+## Before 0.3.0
+
+Built in order: live printers and cameras, notifications and the tray, ACE controls (load/unload, RFID,
+filament info, dryer), saving prints to the Gallery, Print again with re-slicing for the other printer,
+multi-plate projects and the queue, the Claude panel, and the chamber light.

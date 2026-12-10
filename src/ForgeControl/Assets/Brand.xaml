@@ -1,0 +1,197 @@
+<!--
+    ForgeControl's brand: the logo mark (vector, sharp at any size) and its colours.
+
+    The mark: an "F" being printed. Its layers show as fine lines, and the hot end above is laying down the last of
+    the top bar, still glowing from the nozzle. That's the forge. The four dots are the U1's four toolheads.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Color x:Key="BrandEmber">#FF6A2B</Color>
+    <Color x:Key="BrandAmber">#FFB23E</Color>
+    <Color x:Key="BrandHot">#FFE3A6</Color>
+    <Color x:Key="BrandNight">#0C0F15</Color>
+    <Color x:Key="BrandSlate">#1A2030</Color>
+
+    <LinearGradientBrush x:Key="BrandEmberBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#FF4F2B" Offset="0"/>
+        <GradientStop Color="#FF8A2E" Offset="0.55"/>
+        <GradientStop Color="#FFC04A" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- The mark on its badge, 128 × 128 -->
+    <DrawingImage x:Key="ForgeLogoMark">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <DrawingGroup.ClipGeometry>
+                    <RectangleGeometry Rect="0,0,128,128" RadiusX="30" RadiusY="30"/>
+                </DrawingGroup.ClipGeometry>
+
+                <!-- Badge -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
+                            <GradientStop Color="#242B3C" Offset="0"/>
+                            <GradientStop Color="#141924" Offset="0.55"/>
+                            <GradientStop Color="#0C0F15" Offset="1"/>
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,128,128" RadiusX="30" RadiusY="30"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <!-- Heat from the nozzle, warming the badge -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Brush>
+                        <RadialGradientBrush Center="0.72,0.38" GradientOrigin="0.72,0.38" RadiusX="0.55" RadiusY="0.55">
+                            <GradientStop Color="#55FF7A2E" Offset="0"/>
+                            <GradientStop Color="#00FF7A2E" Offset="1"/>
+                        </RadialGradientBrush>
+                    </GeometryDrawing.Brush>
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,128,128"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <!-- Edge light -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="1.5">
+                            <Pen.Brush>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#40FFFFFF" Offset="0"/>
+                                    <GradientStop Color="#08FFFFFF" Offset="0.5"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Pen.Brush>
+                        </Pen>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0.75,0.75,126.5,126.5" RadiusX="29.5" RadiusY="29.5"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- The F, printed: ember at the top cooling to deep red at the base -->
+                <DrawingGroup>
+                    <DrawingGroup.ClipGeometry>
+                        <PathGeometry Figures="M34,52 H94 V64 H52 V76 H80 V88 H52 V108 H34 Z"/>
+                    </DrawingGroup.ClipGeometry>
+                    <GeometryDrawing Geometry="M34,52 H94 V64 H52 V76 H80 V88 H52 V108 H34 Z">
+                        <GeometryDrawing.Brush>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0.35,1">
+                                <GradientStop Color="#FFB23E" Offset="0"/>
+                                <GradientStop Color="#FF6A2B" Offset="0.45"/>
+                                <GradientStop Color="#D9362B" Offset="1"/>
+                            </LinearGradientBrush>
+                        </GeometryDrawing.Brush>
+                    </GeometryDrawing>
+                    <!-- The freshest part, under the nozzle: still hot -->
+                    <GeometryDrawing Geometry="M68,52 H94 V64 H68 Z">
+                        <GeometryDrawing.Brush>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="#00FFE3A6" Offset="0"/>
+                                <GradientStop Color="#FFFFE3A6" Offset="1"/>
+                            </LinearGradientBrush>
+                        </GeometryDrawing.Brush>
+                    </GeometryDrawing>
+                    <!-- Layer lines -->
+                    <GeometryDrawing Geometry="M30,55 H98 M30,58 H98 M30,61 H98 M30,64 H98 M30,67 H98 M30,70 H98 M30,73 H98 M30,76 H98 M30,79 H98 M30,82 H98 M30,85 H98 M30,88 H98 M30,91 H98 M30,94 H98 M30,97 H98 M30,100 H98 M30,103 H98 M30,106 H98">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#2A000000" Thickness="0.8"/>
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                    <!-- Top light on each bar -->
+                    <GeometryDrawing Geometry="M34,52 H94 V53.6 H34 Z M52,76 H80 V77.4 H52 Z" Brush="#66FFFFFF"/>
+                </DrawingGroup>
+
+                <!-- Hot end: heat sink fins, heater block, nozzle -->
+                <GeometryDrawing Geometry="M84,13 H106 V15 H84 Z M84,17.5 H106 V19.5 H84 Z" Brush="#5C6880"/>
+                <GeometryDrawing Geometry="M82,22 H108 A3,3 0 0 1 111,25 V34 A3,3 0 0 1 108,37 H82 A3,3 0 0 1 79,34 V25 A3,3 0 0 1 82,22 Z">
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#EEF1F7" Offset="0"/>
+                            <GradientStop Color="#A9B3C6" Offset="1"/>
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M88,37 H102 L97,45 H93 Z">
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#C7CEDB" Offset="0"/>
+                            <GradientStop Color="#FFC04A" Offset="1"/>
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                </GeometryDrawing>
+                <!-- The glow at the tip, and the filament going down onto the F -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Brush>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#CCFFC04A" Offset="0"/>
+                            <GradientStop Color="#55FF7A2E" Offset="0.45"/>
+                            <GradientStop Color="#00FF7A2E" Offset="1"/>
+                        </RadialGradientBrush>
+                    </GeometryDrawing.Brush>
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="95,50" RadiusX="13" RadiusY="10"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M94,45 H96 V52 H94 Z" Brush="#FFE3A6"/>
+
+                <!-- The U1's four toolheads -->
+                <GeometryDrawing Brush="#3DD6A0">
+                    <GeometryDrawing.Geometry><EllipseGeometry Center="76,103" RadiusX="3.6" RadiusY="3.6"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#4C8DFF">
+                    <GeometryDrawing.Geometry><EllipseGeometry Center="86,103" RadiusX="3.6" RadiusY="3.6"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#FFB23E">
+                    <GeometryDrawing.Geometry><EllipseGeometry Center="96,103" RadiusX="3.6" RadiusY="3.6"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#FF5A6E">
+                    <GeometryDrawing.Geometry><EllipseGeometry Center="106,103" RadiusX="3.6" RadiusY="3.6"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- The same mark for 32 px and smaller (the tray, title bars): a bigger F and hot end, without the fine detail -->
+    <DrawingImage x:Key="ForgeLogoMarkSmall">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <DrawingGroup.ClipGeometry>
+                    <RectangleGeometry Rect="0,0,128,128" RadiusX="28" RadiusY="28"/>
+                </DrawingGroup.ClipGeometry>
+                <GeometryDrawing>
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
+                            <GradientStop Color="#2A3245" Offset="0"/>
+                            <GradientStop Color="#151A26" Offset="0.6"/>
+                            <GradientStop Color="#0C0F15" Offset="1"/>
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,128,128" RadiusX="28" RadiusY="28"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <!-- Edges on multiples of 8, so they land on whole pixels at 16 and 32 px -->
+                <GeometryDrawing Geometry="M24,48 H104 V64 H48 V80 H88 V96 H48 V112 H24 Z">
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.35,1">
+                            <GradientStop Color="#FFC04A" Offset="0"/>
+                            <GradientStop Color="#FF6A2B" Offset="0.45"/>
+                            <GradientStop Color="#E0402B" Offset="1"/>
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M80,8 H112 V32 H80 Z M88,32 H104 L100,40 H92 Z">
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#F2F4F8" Offset="0"/>
+                            <GradientStop Color="#B4BDCD" Offset="1"/>
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M92,40 H100 V48 H92 Z" Brush="#FFE3A6"/>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+</ResourceDictionary>
