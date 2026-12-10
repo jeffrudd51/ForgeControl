@@ -207,6 +207,48 @@ public static class ProjectStore
         p.Sources = fresh.Sources;
     }
 
+    /// <summary>
+    /// The newest project made from a file with these contents (the same fingerprint the Import window uses), or null.
+    /// Finds it after a restart, when the Slicer tab's in-memory notes are gone, so a second print of the same file goes
+    /// into its project instead of making a new one.
+    /// </summary>
+    public static ProjectInfo? FindBySource(string root, string file)
+    {
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(file) || !Directory.Exists(root) || !File.Exists(file)) return null;
+        SourceFile source;
+        try { source = Fingerprint(file); } catch { return null; }
+        var best = (Number: 0, Project: (ProjectInfo?)null);
+        foreach (var dir in Directory.EnumerateDirectories(root))
+        {
+            var m = Numbered.Match(Path.GetFileName(dir));
+            if (!m.Success || Load(dir) is not { } p) continue;
+            if (p.Sources?.Any(s => s.Fingerprint == source.Fingerprint) != true && !KeptModel(p, source)) continue;
+            var number = int.TryParse(m.Groups[1].Value, out var n) ? n : 0;
+            if (number > best.Number) best = (number, p);
+        }
+        return best.Project;
+    }
+
+    /// <summary>
+    /// Projects made before the Slicer tab noted its file: the model it keeps has the same size, and then the same
+    /// contents (only files of that size are read, so this stays quick).
+    /// </summary>
+    static bool KeptModel(ProjectInfo p, SourceFile source)
+    {
+        var model = Path.Combine(p.Folder, "model");
+        if (!Directory.Exists(model)) return false;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(model, "*.3mf"))
+            {
+                if (new FileInfo(f).Length != source.Size) continue;
+                try { if (Fingerprint(f).Fingerprint == source.Fingerprint) return true; } catch { }
+            }
+        }
+        catch { }
+        return false;
+    }
+
     internal static void Write(ProjectInfo p) =>
         File.WriteAllText(Path.Combine(p.Folder, "project.json"), JsonSerializer.Serialize(p, Json));
 

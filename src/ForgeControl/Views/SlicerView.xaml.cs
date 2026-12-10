@@ -138,7 +138,17 @@ public partial class SlicerView : UserControl
     {
         if (ProjectOf(root, file) is { } p) return p;
         if (_made.TryGetValue(file, out var folder) && ProjectStore.Load(folder) is { } made) { made.Folder = folder; return made; }
-        return null;
+        // After a restart the map above is empty: the file's contents find the project it went into last time.
+        return ProjectStore.FindBySource(root, file);
+    }
+
+    /// <summary>
+    /// Notes the file in its project by its contents, so printing it again (even after a restart) is the same project.
+    /// </summary>
+    static void Remember(ProjectInfo project, string file)
+    {
+        try { ProjectStore.AddSources(project, [ProjectStore.Fingerprint(file)]); }
+        catch (Exception e) { Log.Warn($"Slicer tab: couldn't note {Path.GetFileName(file)} in {project.FolderName}", e); }
     }
 
     /// <summary>
@@ -171,6 +181,7 @@ public partial class SlicerView : UserControl
                 var asked = NameCleaner.Clean(name);
                 if (ProjectStore.SafeName(asked).Length == 0) asked = "Untitled";
                 project = await Task.Run(() => ProjectStore.CreateFromPlates(root, asked, plates, [copy], $"Made in the Slicer tab from {name}."));
+                Remember(project, copy);
                 _made[projectFile] = project.Folder;
                 first = 0;
             }
@@ -275,6 +286,7 @@ public partial class SlicerView : UserControl
         {
             var p = await Task.Run(() => ProjectStore.CreateFromPlates(root, name, Array.Empty<ImportedPlate>(), [file],
                 $"Made in the Slicer tab from {Path.GetFileName(file)}."));
+            Remember(p, file);
             _made[file] = p.Folder;
             SavedBar.Visibility = Visibility.Collapsed;
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
