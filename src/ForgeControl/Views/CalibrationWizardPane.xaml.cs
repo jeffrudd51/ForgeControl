@@ -332,8 +332,12 @@ public partial class CalibrationWizardPane : UserControl
         {
             var s = CalibrationWizard.Steps[i];
             var isDone = done.Contains(s);
+            // A step marked done by keeping the preset's own value says "kept": it was not tested.
+            var kept = CalibrationStatus.Kept(s, flat);
             var right = isDone ? (flat != null ? CalibrationWizard.ValueText(s, flat) : null)
-                                 ?? (dates.TryGetValue(CalibrationWizard.KindOf(s), out var when) ? $"✓ {when:MMM d}" : "✓")
+                                 ?? (dates.TryGetValue(CalibrationWizard.KindOf(s), out var when)
+                                        ? (kept ? $"kept {when:MMM d}" : $"✓ {when:MMM d}")
+                                        : kept ? "kept" : "✓")
                       : CalibrationWizard.Optional(s) ? "optional" : "";
             var step = s;
             StepList.Children.Add(StepRow(i + 1, CalibrationWizard.Title(s), isDone, !summary && s == _step, right, () =>

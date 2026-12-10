@@ -1,0 +1,20 @@
+﻿<Window x:Class="ForgeControl.Views.DuplicateWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Duplicate projects" Width="720" Height="580" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+    <DockPanel Margin="22,18,22,18">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Projects made from the same file" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Lead" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Two projects count as copies when they share the same file: noted when it was imported or printed from the Slicer tab, or kept in the project's model folder. The oldest of each group is kept; delete the ones you don't want. A deleted project goes to the Recycle Bin."/>
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,14,0,0">
+            <Button DockPanel.Dock="Right" Content="Close" Padding="16,6" Margin="8,0,0,0" IsCancel="True" Click="Close_Click"/>
+            <Button x:Name="ScanButton" DockPanel.Dock="Left" Content="Look again" Padding="12,4" Click="Scan_Click"/>
+        </DockPanel>
+        <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Groups"/>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

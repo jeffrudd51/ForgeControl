@@ -284,6 +284,10 @@ public partial class SettingsWindow : Window
         // A client's Library is the server's: nothing to pick or open here.
         ProjectsPath.Text = _settings.IsClient ? $"On {_settings.HubName ?? "the server"}" : _settings.ProjectsFolder ?? "Not chosen yet";
         ChangeProjectsButton.Visibility = _settings.IsClient ? Visibility.Collapsed : Visibility.Visible;
+        // Backups are the server's job too: a client's Library lives there.
+        BackupPanel.Visibility = _settings.IsClient ? Visibility.Collapsed : Visibility.Visible;
+        BackupPath.Text = _settings.BackupFolder is { Length: > 0 } b ? b : LibraryBackup.DefaultFolder();
+        BackupNowButton.IsEnabled = _settings.ProjectsFolder is { Length: > 0 };
         PhotoFolders.Children.Clear();
         foreach (var p in _settings.Printers)
         {
@@ -318,6 +322,45 @@ public partial class SettingsWindow : Window
         ProjectsFolderWindow.Ask(this);
         ShowFolders();
     }
+
+    void ChangeBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Backup folder" };
+        var current = _settings.BackupFolder is { Length: > 0 } b ? b : LibraryBackup.DefaultFolder();
+        if (Directory.Exists(current)) dlg.InitialDirectory = current;
+        if (dlg.ShowDialog(this) != true) return;
+        _settings.BackupFolder = dlg.FolderName;
+        _settings.Save();
+        ShowFolders();
+    }
+
+    async void BackupNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settings.ProjectsFolder is not { Length: > 0 } root) return;
+        var folder = _settings.BackupFolder is { Length: > 0 } b ? b : LibraryBackup.DefaultFolder();
+        BackupNowButton.IsEnabled = ChangeBackupButton.IsEnabled = false;
+        BackupStatus.Text = "Backing up…";
+        try
+        {
+            var progress = new Progress<string>(s => BackupStatus.Text = s);
+            var info = await Task.Run(() => LibraryBackup.Make(root, folder, progress: progress));
+            BackupStatus.Text = $"Backed up {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} " +
+                                $"({BackupInfo.Size(info.Bytes)}) to {info.Name} in {folder}.";
+        }
+        catch (Exception ex)
+        {
+            BackupStatus.Text = "The backup failed: " + ex.Message;
+        }
+        finally
+        {
+            BackupNowButton.IsEnabled = true;
+            ChangeBackupButton.IsEnabled = true;
+        }
+    }
+
+    void Restore_Click(object sender, RoutedEventArgs e) => RestoreWindow.Open(this, _settings);
+
+    void Duplicates_Click(object sender, RoutedEventArgs e) => DuplicateWindow.Open(this, _settings);
 
     void Apply()
     {

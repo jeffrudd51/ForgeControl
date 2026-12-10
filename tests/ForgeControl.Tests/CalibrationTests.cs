@@ -359,6 +359,20 @@ public class CalibrationTests
     }
 
     [Fact]
+    public void A_kept_step_is_not_shown_as_a_tested_one()
+    {
+        var kept = JsonNode.Parse("""
+            {"filament_notes":["filament_flow_ratio: 1 (kept the preset's value, marked done 2026-12-10)"]}
+            """)!.AsObject();
+        var tested = JsonNode.Parse("""
+            {"filament_notes":["filament_flow_ratio: 0.98 (flow test, patch 3 on Home U1 T2)"]}
+            """)!.AsObject();
+        Assert.True(CalibrationStatus.Kept(WizardStep.Flow, kept));
+        Assert.False(CalibrationStatus.Kept(WizardStep.Flow, tested));
+        Assert.False(CalibrationStatus.Kept(WizardStep.Flow, null));
+    }
+
+    [Fact]
     public void KeepValue_marks_a_preset_file_done_and_keeps_the_one_before()
     {
         // Mark done writes a real filament preset, so it is done on a temp one here: no preset of yours is touched.

@@ -225,6 +225,26 @@
                             <CheckBox x:Name="WatchDownloadsBox" Margin="0,12,0,0" Content="Offer new downloads for the Library"/>
                             <TextBlock Text="3D models and zips you download (to your Downloads folder) show a bar at the top of the Library, ready to add and convert for the U1."
                                        Style="{StaticResource Caption}" Margin="28,2,0,0" TextWrapping="Wrap"/>
+                            <StackPanel x:Name="BackupPanel" Margin="0,16,0,0">
+                                <DockPanel>
+                                    <Button x:Name="ChangeBackupButton" DockPanel.Dock="Right" Content="Change…" Padding="12,4" Margin="8,0,0,0"
+                                            Click="ChangeBackup_Click" AutomationProperties.Name="Change the backup folder" VerticalAlignment="Top"/>
+                                    <StackPanel>
+                                        <TextBlock Text="Backup folder" Style="{StaticResource Caption}"/>
+                                        <TextBlock x:Name="BackupPath" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="BackupNowButton" Content="Back up now" Padding="12,4" Click="BackupNow_Click"
+                                            AutomationProperties.Name="Back up the Library now"/>
+                                    <Button x:Name="RestoreButton" Content="Restore…" Padding="12,4" Margin="8,0,0,0" Click="Restore_Click"
+                                            AutomationProperties.Name="Restore from a backup"/>
+                                    <Button x:Name="DuplicatesButton" Content="Duplicates…" Padding="12,4" Margin="8,0,0,0" Click="Duplicates_Click"
+                                            AutomationProperties.Name="Find duplicate projects"/>
+                                </StackPanel>
+                                <TextBlock x:Name="BackupStatus" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                           Text="One zip holds every project: its notes, pictures, model files and gcode. Restore puts back one plate, some projects, or everything."/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

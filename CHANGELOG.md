@@ -3,6 +3,31 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.30: Library Backups and Copies
+
+### Highlights
+
+- **Back up your Library to a folder you pick.** One zip holds every project: its notes, pictures, model files and
+  gcode. ⚙ Settings, Printers & Library has the folder, **Back up now**, and the result of the last copy.
+- **Restore one plate, some projects, or everything.** **Restore…** lists your backups and shows each one's projects
+  and plates. Restored projects get new numbers, so nothing already in your Library is replaced, and the Library is
+  copied first, so a restore can be undone.
+- **Find copies of a project.** **Duplicates…** lists projects made from the same file and keeps the oldest of each
+  group. A copy you don't want goes to the Recycle Bin from there.
+
+### Changes and fixes
+
+- **A second print of the same file from the Slicer tab goes into its Library project.** The tab noted the file in
+  memory only, so a print after a restart made a second project. A project now notes its file by its contents, and a
+  print looks for it first.
+- **A kept step says "kept".** Mark done keeps the value the preset has; the step list now says "kept" instead of a
+  tick, so a kept value is not taken for a tested one.
+
+### Clean-up
+
+- Code clean-up: the Slicer tab, the backups and the copy finder use one rule for "the same file", and
+  `tools\mask-screenshot.ps1` covers the IP addresses in a picture for the README.
+
 ## 0.1.0-alpha.29: Clearer Printer Messages
 
 ### Changes and fixes

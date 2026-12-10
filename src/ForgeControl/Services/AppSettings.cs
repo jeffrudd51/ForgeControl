@@ -76,6 +76,9 @@ public sealed class AppSettings
     /// <summary>The Gallery: numbered project folders go here (on the hub, or this PC when standalone).</summary>
     public string? ProjectsFolder { get; set; }
 
+    /// <summary>Where Library backups (one zip each) go. Null = Documents\ForgeControl\Backups.</summary>
+    public string? BackupFolder { get; set; }
+
     /// <summary>After a successful print, empty that printer's photo folder (to the Recycle Bin).</summary>
     public bool TrashPhotosAfterSuccess { get; set; } = true;
 

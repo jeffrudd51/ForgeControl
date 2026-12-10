@@ -42,6 +42,13 @@ public static class CalibrationStatus
         NotesOf(flat).FirstOrDefault(l => l.StartsWith(NoteKeyOf(s) + ":", StringComparison.Ordinal));
 
     /// <summary>
+    /// A step marked done by keeping the value the preset already had (Mark done), not by a test: its note says so. The
+    /// wizard shows "kept" for those, so a kept default is never taken for a tested value.
+    /// </summary>
+    public static bool Kept(WizardStep s, JsonObject? flat) =>
+        NoteOf(s, flat)?.Contains("(kept the preset's value", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
     /// The wizard's steps done for this preset: saved on this PC, or noted in the preset itself (so a preset calibrated
     /// on another PC counts too).
     /// </summary>
