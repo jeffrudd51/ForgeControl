@@ -51,7 +51,8 @@ public sealed class CameraFeed
     bool _hold;                           // keep the last picture while WebRTC reconnects
     bool _rtcLive, _everLive;
     int _failures;
-    readonly DateTime _since = DateTime.Now;   // for "no gaps in 2 h 14 min"
+    long _watched;                        // time someone watched, added up in ms: for "no gaps in 2 h 14 min"
+    long _watchingSince;                  // when the current spell of watching began (0: nobody is watching)
     int _gaps;                                 // drops that came back, since this feed started
     double _longestGap;
     DispatcherTimer? _retry;
@@ -85,6 +86,8 @@ public sealed class CameraFeed
     public void AddViewer(object viewer, int decodeWidth)
     {
         _viewers[viewer] = decodeWidth;
+        // Only time someone watches counts towards the gap report: an unwatched camera's drops are not gaps you saw.
+        if (_viewers.Count == 1) _watchingSince = Environment.TickCount64;
         _width = _viewers.Values.Max();
         if (_rtc != null) _rtc.Half = UseHalf;
         if (_next != null) _next.Half = UseHalf;
@@ -105,6 +108,12 @@ public sealed class CameraFeed
             if (!_rtcLive) _mjpeg.AddViewer(this, _width);
             return;
         }
+        if (_watchingSince != 0)
+        {
+            _watched += Environment.TickCount64 - _watchingSince;
+            _watchingSince = 0;
+        }
+        _dropAt = 0;   // a drop while nobody watched is not a gap they saw
         StopRtc();
         _retry?.Stop(); _retry = null;
         _holdTimer?.Stop(); _holdTimer = null;
@@ -330,7 +339,7 @@ public sealed class CameraFeed
     {
         get
         {
-            var t = DateTime.Now - _since;
+            var t = TimeSpan.FromMilliseconds(_watched + (_watchingSince != 0 ? Environment.TickCount64 - _watchingSince : 0));
             if (t.TotalMinutes < 1) return _gaps == 0 ? "No gaps yet" : $"{_gaps} gap{(_gaps == 1 ? "" : "s")} so far, the longest {_longestGap:0.#} s";
             var span = t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : $"{t.Minutes} min";
             return _gaps == 0 ? $"No gaps in {span}" : $"{_gaps} gap{(_gaps == 1 ? "" : "s")} in {span}, the longest {_longestGap:0.#} s";

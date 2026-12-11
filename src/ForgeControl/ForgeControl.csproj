@@ -14,7 +14,7 @@
     <AssemblyName>ForgeControl</AssemblyName>
     <Product>ForgeControl</Product>
     <AssemblyTitle>ForgeControl</AssemblyTitle>
-    <Version>0.1.0-alpha.36</Version>
+    <Version>0.1.0-alpha.37</Version>
     <!-- The version as written above, without a "+commit" suffix (Installer.Version, GitHub's releases) -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -33,6 +33,8 @@
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\app.png" />
+    <!-- A picture of the result for each card in the Make something window -->
+    <Resource Include="Assets\make-*.jpg" />
     <!-- The release notes, for the What's new window after an update -->
     <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="CHANGELOG.md" />
     <EmbeddedResource Include="Services\forge_generate.py" LogicalName="forge_generate.py" />

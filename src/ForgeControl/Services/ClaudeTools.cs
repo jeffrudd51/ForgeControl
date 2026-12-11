@@ -110,8 +110,8 @@ public static class ClaudeTools
                 ["shapes"] = new JsonObject
                 {
                     ["type"] = "array",
-                    ["description"] = "Each: {\"type\":\"sphere\",\"center\":[x,y,z],\"radius\":r} | {\"type\":\"ellipsoid\",\"center\":[..],\"radii\":[rx,ry,rz],\"rotate\":[ax,ay,az] degrees, optional} | {\"type\":\"capsule\",\"from\":[..],\"to\":[..],\"radius\":r,\"radius_to\":r2 optional, tapers: limbs, tails, ears} | {\"type\":\"cylinder\",\"from\":[..],\"to\":[..],\"radius\":r, flat ends: pins, holes} | {\"type\":\"box\",\"center\":[..],\"size\":[x,y,z],\"round\":r optional,\"rotate\":[..] optional} | {\"type\":\"torus\",\"center\":[..],\"radius\":ring,\"thickness\":tube radius,\"rotate\":[..] optional} | {\"type\":\"cone\",\"from\":[..],\"to\":[..],\"radius\":r at from,\"radius_to\":r at to (default 0, a point), flat ends: horns, spikes, hats, noses} | {\"type\":\"wedge\",\"center\":[..],\"size\":[width x, thickness y, height z],\"round\":r optional,\"rotate\":[..] optional, a triangle with its point up (+Z), base width along X, pushed through Y: beaks, ears, cat ears, fins} | {\"type\":\"tube\",\"points\":[[x,y,z],[..],..] 2 or more,\"radius\":r,\"radius_to\":r at the end optional, a smooth curve through the points: tails, horns, hair locks, arms and legs in a pose, scarves}. " +
-                        "Any shape may add: \"subtract\": true (carve it out: eye sockets, mouths, holes); \"blend\": mm (how softly it melts in; 0 = a sharp join; default: smooth); \"mirror\": true (also its mirror image across X = 0: build one eye, ear, arm or leg and get the matching pair); \"color\": 1-4 (the filament slot it prints in, default 1; later shapes paint over earlier ones, so add eyes, buttons and clothes after the body); \"texture\": {\"type\":\"bumps|stone|scales|fur|grooves\",\"depth\":mm (default 0.4),\"size\":mm across a feature (default 1.5),\"direction\":[x,y,z] for fur and grooves (which way they run, default up)}.",
+                    ["description"] = "Each: {\"type\":\"sphere\",\"center\":[x,y,z],\"radius\":r} | {\"type\":\"ellipsoid\",\"center\":[..],\"radii\":[rx,ry,rz],\"rotate\":[ax,ay,az] degrees, optional} | {\"type\":\"capsule\",\"from\":[..],\"to\":[..],\"radius\":r,\"radius_to\":r2 optional, tapers: limbs, tails, ears} | {\"type\":\"cylinder\",\"from\":[..],\"to\":[..],\"radius\":r, flat ends: pins, holes} | {\"type\":\"box\",\"center\":[..],\"size\":[x,y,z],\"round\":r optional,\"rotate\":[..] optional} | {\"type\":\"torus\",\"center\":[..],\"radius\":ring,\"thickness\":tube radius,\"rotate\":[..] optional} | {\"type\":\"cone\",\"from\":[..],\"to\":[..],\"radius\":r at from,\"radius_to\":r at to (default 0, a point), flat ends: horns, spikes, hats, noses} | {\"type\":\"wedge\",\"center\":[..],\"size\":[width x, thickness y, height z],\"round\":r optional,\"rotate\":[..] optional, a triangle with its point up (+Z), base width along X, pushed through Y: beaks, ears, cat ears, fins} | {\"type\":\"tube\",\"points\":[[x,y,z],[..],..] 2 or more,\"radius\":r,\"radius_to\":r at the end optional, a smooth curve through the points: tails, horns, hair locks, arms and legs in a pose, scarves} | {\"type\":\"revolve\",\"center\":[..],\"profile\":[[radius,z],[..],..] 2 or more,\"smooth\":true optional (rounds the profile off),\"rotate\":[..] optional, a profile spun round local Z: nutcracker bodies, hats, bases, vases, goose bodies} | {\"type\":\"extrude\",\"center\":[..],\"outline\":[[x,y],[..],..] 3 or more,\"height\":h,\"bevel\":r optional,\"rotate\":[..] optional, an outline pushed up through Z with bevelled edges: badges, feet, wings, a beak, a base plate} | {\"type\":\"loft\",\"from\":[..],\"to\":[..],\"size_from\":[w,d],\"size_to\":[w,d],\"round\":r optional, one rounded rectangle to another along the line: torsos, boots, a body that narrows} | {\"type\":\"mesh\",\"file\":\"fox_live.stl\",\"at\":[..] optional,\"height\":60 (or \"scale\":factor),\"rotate\":[..] optional, a model from the designs folder or the Library as a shape: the toy finish, colours, pegs, a hollow or carvings on a downloaded or AI model}. " +
+                        "Any shape may add: \"subtract\": true (carve it out: eye sockets, mouths, holes); \"blend\": mm (how softly it melts in; 0 = a sharp join; default: smooth); \"mirror\": true (also its mirror image across X = 0: build one eye, ear, arm or leg and get the matching pair); \"color\": 1-4 (the filament slot it prints in, default 1; later shapes paint over earlier ones, so add eyes, buttons and clothes after the body); \"hollow\": mm (keeps a wall that thick and empties the inside: 2 mm or more for a strong part, 0.8 mm is the least); \"texture\": {\"type\":\"bumps|stone|scales|fur|grooves\",\"depth\":mm (default 0.4),\"size\":mm across a feature (default 1.5),\"direction\":[x,y,z] for fur and grooves (which way they run, default up)}. Any shape may also be warped: \"taper\": f (scales X and Y from 1 at the bottom to f at the top: 0.5 is half as wide at the top); \"twist\": degrees (a turn from the bottom to the top: 90 twists a box a quarter turn); \"bend\": degrees (the whole shape curves toward +X: 60 bends a neck). The warps run along world Z (up), even when the shape has a rotate. \"part\":\"head\" puts a shape in a printed part; shapes with no part are \"main\"; parts print apart and never blend, and one colour per part prints best. Put a seam on a flat, narrow place (a neck, a waist, a wrist, under a hat), with \"axis\" pointing into the part that is added on top. \"mirror\" keeps both copies in the same part; for two separate arms, use two shapes with parts \"arm_l\" and \"arm_r\" and a join for each. A join is its own entry in the same list, not a shape: {\"type\":\"join\",\"a\":\"head\",\"b\":\"body\",\"at\":[x,y,z] on the seam,\"axis\":[0,0,1] from b into a,\"size\":5 peg diameter in mm, 2 to 12}. It cuts a below the seam and b above it, and gives b a peg with a flat side and a a matching hole with 0.15 mm of gap, so the parts plug together and can't turn. Leave about 1.2 mm of solid round the hole. A mesh works best when the model is one closed solid; height sets its size. For a stand: {\"type\":\"mesh\",\"file\":\"fox_live.stl\",\"height\":60,\"part\":\"fox\"} with a revolve base in part \"base\" and a join gives the fox a base it plugs into.",
                     ["items"] = new JsonObject { ["type"] = "object" },
                 },
                 ["smooth"] = Num("Default blend in mm (default 2): bigger melts shapes together more"),
@@ -126,18 +126,20 @@ public static class ClaudeTools
                 ["printer"] = Str("With colours: the printer whose spools the colour project uses (default: the first printer with a slicer printer preset)"),
             },
             "name", "shapes"),
-        Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture.",
+        Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture. With view \"back\" it draws the same thing seen from behind instead: use that for a coloured model's back, which then gets its own colours.",
             new JsonObject
             {
                 ["description"] = Str("What to draw: the subject, pose, clothing, details"),
                 ["name"] = Str("File name, e.g. \"red fox\""),
                 ["seed"] = Num("A different number gives a different picture of the same description (default 1)"),
+                ["view"] = Str("\"front\" (default) or \"back\": the same thing seen from behind, to paint a model's back from"),
             },
             "description", "name"),
-        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with this PC's own 3D AI, scaled to the height asked, on a flat base. Takes 1–3 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (parts the picture can't see, like the back, take the nearest colour it can: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour).",
+        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with this PC's own 3D AI, scaled to the height asked, on a flat base. Takes 1–3 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (parts the front picture can't see take the nearest colour it can; give a back_picture and they take their own colours instead: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour).",
             new JsonObject
             {
                 ["picture"] = Str("The picture's path (PNG or JPG). Best: one object, whole, plain background"),
+                ["back_picture"] = Str("Optional: the same thing from behind (generate_picture with view \"back\"), so the model's back gets its own colours instead of the nearest front one"),
                 ["name"] = Str("File name, e.g. \"red fox\""),
                 ["height_mm"] = Num("How tall the print is, in mm"),
                 ["seed"] = Num("A different number gives a different model from the same picture (default 1)"),
@@ -379,7 +381,7 @@ public static class ClaudeTools
                 List<string>? presets = null;
                 Func<int, (byte, byte, byte)?>? tints = null;
                 string? note = null;
-                if (colors.Count > 1)
+                if (colors.Count > 1 || model.HasParts)
                 {
                     printer = a["printer"] is { } pn ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
                     if (printer == null) note = "no printer has a slicer printer preset";
@@ -394,15 +396,18 @@ public static class ClaudeTools
                         if (presets.Any(f => f.Length == 0)) { note = "no filament preset to use"; presets = null; }
                     }
                 }
+                var made = System.Diagnostics.Stopwatch.StartNew();
                 var r = await Task.Run(() => Sculpt.Make(partName, model, folder, default, closeUps, tints));
-                if (r.ColorStls.Count > 1)
+                made.Stop();
+                var pieces = r.AssemblePieces();
+                if (pieces.Count > 1)
                 {
                     if (printer != null && presets != null)
-                        try { r.Project = await ClaudeSlicer.AssembleAsync(printer, partName, r.ColorStls, presets, folder); }
+                        try { r.Project = await ClaudeSlicer.AssembleAsync(printer, partName, pieces, presets, folder); }
                         catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no colour project", e); }
                     else r.ProjectNote = note;
                 }
-                Log.Info($"Claude sculpted {Path.GetFileName(r.Stl)} ({shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.ColorStls.Count)} colour(s))");
+                Log.Info($"Claude sculpted {Path.GetFileName(r.Stl)} ({shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.Parts.Count)} part(s), {pieces.Count} colour piece(s)) in {made.Elapsed.TotalSeconds:0.0} s");
                 return Sculpt.Describe(r);
             }
             case "generate_picture":
@@ -410,17 +415,23 @@ public static class ClaudeTools
                 var description = a["description"]?.ToString()?.Trim() ?? "";
                 if (description.Length == 0) throw new InvalidOperationException("Describe what to draw.");
                 var seed = a["seed"] is null ? 1 : (int)N(a, "seed");
+                var behind = string.Equals(a["view"]?.ToString(), "back", StringComparison.OrdinalIgnoreCase);
                 var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? "") is { Length: > 0 } sn ? sn : "picture";
-                var png = Path.Combine(ClaudeWorkspace.Folder, "designs", $"{safe} picture {seed}.png");
-                var (made, seconds) = await Generator3D.PictureAsync(description, png, seed);
-                Log.Info($"Claude drew a picture for a model ({seconds:0} s): {Path.GetFileName(made)}");
-                return $"Picture: {made}\nPreview: {made} (the picture to make the model from). Read it: one whole object on a plain background, the pose and details asked for? " +
-                       "If not, change the description or seed and run again; if so, model_from_picture with it.";
+                var png = Path.Combine(ClaudeWorkspace.Folder, "designs", $"{safe} picture{(behind ? " back" : "")} {seed}.png");
+                var (made, seconds) = await Generator3D.PictureAsync(description, png, seed, view: behind ? "back" : "front");
+                Log.Info($"Claude drew a {(behind ? "back " : "")}picture for a model ({seconds:0} s): {Path.GetFileName(made)}");
+                return behind
+                    ? $"Picture from behind: {made}\nPreview: {made}. Read it: the same thing as the front picture, seen from behind, on a plain background? " +
+                      "If so, model_from_picture with the front picture as picture and this one as back_picture. If not, change the description or seed and run again."
+                    : $"Picture: {made}\nPreview: {made} (the picture to make the model from). Read it: one whole object on a plain background, the pose and details asked for? " +
+                      "If not, change the description or seed and run again; if so, model_from_picture with it. For a coloured model, draw its back too (view \"back\") and give it as back_picture.";
             }
             case "model_from_picture":
             {
                 var picture = a["picture"]?.ToString()?.Trim().Trim('"') ?? "";
                 if (!File.Exists(picture)) throw new InvalidOperationException($"There's no picture at {picture}.");
+                var back = a["back_picture"]?.ToString()?.Trim().Trim('"') ?? "";
+                if (back.Length > 0 && !File.Exists(back)) throw new InvalidOperationException($"There's no back picture at {back}.");
                 var height = N(a, "height_mm");
                 if (height is < 5 or > 300) throw new InvalidOperationException("height_mm is 5 to 300 mm.");
                 var seed = a["seed"] is null ? 1 : (int)N(a, "seed");
@@ -524,7 +535,7 @@ public static class ClaudeTools
                 var colourLines = new List<string>();
                 string? project = null;
                 if (most > 1)
-                    (colourLines, project) = await PaintFromPicture(mesh, File.Exists(made.Cutout) ? made.Cutout : picture, folder, safe, most, printer, loaded, pla, png);
+                    (colourLines, project) = await PaintFromPicture(mesh, File.Exists(made.Cutout) ? made.Cutout : picture, folder, safe, most, printer, loaded, pla, png, back.Length > 0 ? back : null);
 
                 // Noted beside the model, so resize_model can paint it again from the same picture.
                 try
@@ -533,6 +544,7 @@ public static class ClaudeTools
                     {
                         ["picture"] = picture,
                         ["cutout"] = made.Cutout,
+                        ["back"] = back,
                         ["height_mm"] = height,
                         ["seed"] = seed,
                         ["high"] = high,
@@ -575,6 +587,7 @@ public static class ClaudeTools
                 try { notes = JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(from, ".json"))) as JsonObject; }
                 catch { /* no notes: one colour */ }
                 var cut = notes?["cutout"]?.ToString() ?? "";
+                var behind = notes?["back"]?.ToString() ?? "";
 
                 var mesh = await Task.Run(() => Sculpt.ReadStl(from));
                 var was = mesh.Max.Z - mesh.Min.Z;
@@ -620,7 +633,7 @@ public static class ClaudeTools
                 {
                     var loaded = LoadedSpools(printer);
                     var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
-                    (colourLines, project) = await PaintFromPicture(resized, cut, designs, safe, most, printer, loaded, pla, png);
+                    (colourLines, project) = await PaintFromPicture(resized, cut, designs, safe, most, printer, loaded, pla, png, behind);
                 }
                 else if (most > 1) colourLines.Add("No picture noted with this model, so it is one colour.");
 
@@ -699,21 +712,52 @@ public static class ClaudeTools
     /// </summary>
     static async Task<(List<string> Lines, string? Project)> PaintFromPicture(
         Sculpt.Mesh mesh, string cutoutFile, string folder, string safe, int most,
-        PrinterViewModel? printer, List<(PictureColors.Rgb? Color, string Text, string? Preset)> loaded, string? pla, string png)
+        PrinterViewModel? printer, List<(PictureColors.Rgb? Color, string Text, string? Preset)> loaded, string? pla, string png,
+        string? backFile = null)
     {
         var colourLines = new List<string>();
         string? project = null;
         try
         {
             var cut = await Task.Run(() => PictureColors.Load(cutoutFile));
+            PictureColors.Image? behind = null;
+            if (backFile is { Length: > 0 } bf && File.Exists(bf))
+                try { behind = await Task.Run(() => PictureColors.Load(bf)); }
+                catch (Exception e) { colourLines.Add($"The back picture couldn't be read ({e.Message}): the back takes the nearest front colour."); Log.Warn("Claude model: no back picture", e); }
+            if (behind != null)
+            {
+                // The back was drawn from a description, so it may not be the same thing: score its outline against the
+                // model's back view (mirrored), as the front picture is scored. A poor match puts colours in the wrong
+                // place, so the back keeps the nearest front colour instead.
+                var backMatch = await Task.Run(() => PictureColors.FrontMatch(mesh, behind, fromBehind: true));
+                if (backMatch < 0.6)
+                {
+                    colourLines.Add(string.Format(Inv, "The back picture doesn't look like the model's back (outline match {0:P0}): the back takes the nearest front colour. Draw it again with the same pose, or try another seed.", backMatch));
+                    Log.Info($"Claude model: back picture left out, its outline matches the model's back {backMatch:P0}");
+                    behind = null;
+                }
+            }
             var main = await Task.Run(() => PictureColors.MainColors(cut, most));
+            // A colour only the back has gets a filament of its own, so the back isn't painted in the front's colours.
+            if (behind != null)
+                try { main = PictureColors.Combine(main, PictureColors.MainColors(behind, most), most); }
+                catch (Exception e)
+                {
+                    colourLines.Add($"The back picture gave no colours ({e.Message}): the back takes the nearest front colour.");
+                    Log.Warn("Claude model: no colours in the back picture", e);
+                    behind = null;
+                }
             if (main.Count < 2) colourLines.Add("The picture has one main colour: left plain.");
             else
             {
                 var palette = main.Select(m => m.Color).ToList();
                 var to = PictureColors.MatchSlots(palette, loaded.Select(l => l.Color).ToList());
-                var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette));
-                var slot = painted.Select(p => to[p - 1]).ToArray();
+                var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette, back: behind));
+                if (behind != null) colourLines.Add("The back is painted from the back picture's own colours.");
+                // Split the triangles on a colour border into four, twice, and paint the finer mesh again, so a border
+                // follows the picture instead of the old triangles: that is what stops colours looking ragged and speckled.
+                var fine = await Task.Run(() => PictureColors.Refine(mesh, painted));
+                var slot = await Task.Run(() => PictureColors.Paint(fine, cut, palette, back: behind).Select(p => to[p - 1]).ToArray());
                 var slots = to.Max();
                 var colours = new string[slots];
                 var presets = new string[slots];
@@ -725,9 +769,9 @@ public static class ClaudeTools
                     presets[s - 1] = spool.Preset ?? pla ?? "";
                 }
                 var tints = Enumerable.Range(1, slots).Select(s => Array.IndexOf(to, s) is var p and >= 0 ? palette[p] : new PictureColors.Rgb(200, 200, 200)).ToList();
-                await Task.Run(() => Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(mesh, slot, tints), 480), 960, 960, png));
+                await Task.Run(() => Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(fine, slot, tints), 480), 960, 960, png));
                 var paintedFile = Path.Combine(folder, safe + "-painted.3mf");
-                await Task.Run(() => PictureColors.Write3mf(mesh, slot, paintedFile, safe));
+                await Task.Run(() => PictureColors.Write3mf(fine, slot, paintedFile, safe));
                 for (var p = 0; p < palette.Count; p++)
                 {
                     var s = to[p];

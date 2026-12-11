@@ -18,6 +18,9 @@ build-cache/
 CLAUDE.md
 REVIEW-NOTES.md
 RELEASING.md
+# Freebuff's working rules (they point at REVIEW-NOTES.md) and its long speed-test runner
+AGENTS.md
+speed-run.ps1
 
 # Python bytecode (py_compile runs during checks)
 __pycache__/

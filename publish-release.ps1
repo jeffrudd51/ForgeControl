@@ -23,6 +23,7 @@ param(
     [string]$Notes = "",
     [string]$Repo = "jeffrudd51/ForgeControl",
     [string]$Gh = "C:\Program Files\GitHub CLI\gh.exe",
+    [string]$Git = "C:\Program Files\Git\cmd\git.exe",
     [string]$Key = "$env:APPDATA\ForgeControl-release\update-signing-key.pem",
     # Install the new build on this PC too (the server), by a one-shot scheduled task, then check its version.
     [switch]$UpdateServer
@@ -33,20 +34,28 @@ $signer = Join-Path $root 'tools\ReleaseSigner'
 
 if (-not (Test-Path $Key)) { throw "No release key at $Key (restore your backup, or run: dotnet run --project `"$signer`" -- keygen `"$Key`")." }
 if (-not (Test-Path $Gh)) { throw "No GitHub CLI at $Gh. Install it, or pass -Gh with the path to gh.exe." }
+# git by its full path too: a shell without it on PATH would otherwise fail with "git is not recognized".
+if (-not (Test-Path $Git)) {
+    $onPath = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $onPath) { throw "No git at $Git. Install Git, or pass -Git with the path to git.exe." }
+    $Git = $onPath.Source
+}
 
 $proj = Join-Path $root 'src\ForgeControl'
 $want = ([xml](Get-Content (Join-Path $proj 'ForgeControl.csproj') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 
 # Before the build: the release's tag must point at the code that was built, and a dirty tree can't be tagged. This
 # also saves a wasted build, and the build is then of exactly the commit that gets tagged.
-$dirty = (git -C $root status --porcelain)
+$dirty = (& $Git -C $root status --porcelain)
+# A native command that fails doesn't stop PowerShell by itself: check it, so a folder that isn't a git tree says so.
+if ($LASTEXITCODE) { throw "git status failed in $root. Is it a git folder?" }
 if ($dirty) { throw "There are uncommitted changes. Commit them first: the release's tag has to point at the code that was built.`n$dirty" }
-$commit = (git -C $root rev-parse HEAD).Trim()
-$branch = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
-$ahead = [int](git -C $root rev-list --count "origin/$branch..$branch")
+$commit = (& $Git -C $root rev-parse HEAD).Trim()
+$branch = (& $Git -C $root rev-parse --abbrev-ref HEAD).Trim()
+$ahead = [int](& $Git -C $root rev-list --count "origin/$branch..$branch")
 if ($ahead -gt 0) {
     Write-Host "Pushing $branch to GitHub ($ahead commit(s))..."
-    git -C $root push origin $branch
+    & $Git -C $root push origin $branch
     if ($LASTEXITCODE) { throw "Couldn't push $branch; the release's source code would be out of date." }
 }
 
@@ -118,11 +127,11 @@ $tag = "v$version"
 # A tag left on an older commit is moved to this one (the release follows the tag's name).
 # git writes "To https://..." to stderr, which PowerShell 5.1 turns into an error while ErrorActionPreference is
 # Stop (and the run stops before the release is made), so its output is caught and shown instead.
-git -C $root tag -f $tag $commit | Out-Null
+& $Git -C $root tag -f $tag $commit | Out-Null
 $tagPush = $null
 $old = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-try { $tagPush = & git -C $root push --force origin $tag 2>&1 | ForEach-Object { "$_" }; $tagCode = $LASTEXITCODE }
+try { $tagPush = & $Git -C $root push --force origin $tag 2>&1 | ForEach-Object { "$_" }; $tagCode = $LASTEXITCODE }
 finally { $ErrorActionPreference = $old }
 if ($tagCode) { throw "Couldn't push tag ${tag}:`n$($tagPush -join "`n")" }
 $notesFile = Join-Path $stage 'notes.md'

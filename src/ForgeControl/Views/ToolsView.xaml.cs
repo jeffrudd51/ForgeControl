@@ -113,6 +113,9 @@ public partial class ToolsView : UserControl
     void Process_Click(object sender, RoutedEventArgs e) =>
         new ProcessWizardWindow { Owner = Window.GetWindow(this) }.Show();
 
+    void Make_Click(object sender, RoutedEventArgs e) =>
+        new MakeWindow { Owner = Window.GetWindow(this) }.Show();
+
     void Generator_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string t } && Enum.TryParse<GeneratorKind>(t, out var kind))

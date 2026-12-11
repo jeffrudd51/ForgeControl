@@ -17,11 +17,15 @@ SDXL = "stabilityai/stable-diffusion-xl-base-1.0"
 HUNYUAN = "tencent/Hunyuan3D-2mini"
 HUNYUAN_SUB = "hunyuan3d-dit-v2-mini"
 
-STYLE = ("{what}, the whole figure in frame, standing on the ground, three-quarter front view, full body, "
-         "highly detailed realistic sculpture, physically based materials, soft even studio lighting, "
-         "plain pure white background, no shadow")
-NEGATIVE = ("cropped, cut off, out of frame, multiple objects, several views, collage, grid, text, watermark, "
-            "busy background, scenery, harsh shadows, blurry, low detail, deformed, extra limbs, extra heads")
+# Flat colours and simple shapes: the picture is what the model is made from, and a busy, glossy picture gives a
+# lumpy mesh with colours that bleed. Crisp edges and a matte surface print well and paint well.
+STYLE = ("{what}, the whole figure in frame, standing on the ground, {view}, full body, a single sculpture, "
+         "simple rounded shapes, flat solid colours with crisp edges, smooth matte surface, "
+         "soft even studio lighting, plain pure white background, no shadow")
+VIEWS = {"front": "three-quarter front view", "back": "three-quarter back view, seen from behind"}
+NEGATIVE = ("cropped, cut off, out of frame, multiple objects, several figures, several views, collage, grid, "
+            "product sheet, pattern, repeated figures, text, watermark, busy background, scenery, harsh shadows, "
+            "blurry, low detail, deformed, extra limbs, extra heads")
 
 
 def subject(what):
@@ -69,7 +73,7 @@ def image(args):
     import torch
     from PIL import Image
     start = time.time()
-    prompt = STYLE.format(what=subject(args.prompt))
+    prompt = STYLE.format(what=subject(args.prompt), view=VIEWS[args.view])
     gen = torch.Generator("cpu").manual_seed(args.seed)
     if args.init:
         # The same picture with a change: the old picture starts it, strength says how much may change.
@@ -128,6 +132,9 @@ def shape(args):
     lo, hi = mesh.bounds
     mesh.apply_translation([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]])
 
+    # Take the small lumps and pinholes out, then cut the base (so the base is cut square after the smoothing).
+    mesh = clean(mesh)
+
     # A flat base: cut off the lowest sliver and close the cut.
     if args.flat_base > 0:
         cut = args.height * args.flat_base
@@ -151,6 +158,34 @@ def shape(args):
     say({"ok": True, "stl": args.out, "cutout": cut_out, "triangles": int(len(mesh.faces)),
          "watertight": bool(mesh.is_watertight), "size_mm": [round(float(v), 1) for v in (hi - lo)],
          "seconds": round(time.time() - start, 1)})
+
+
+def clean(mesh):
+    """Takes the small lumps and pinholes out of a made model, and leaves it closed.
+
+    A made model comes out of the shape step with soft lumps and the odd pinhole. Taubin smoothing takes the lumps out
+    without shrinking the model (unlike a plain smooth), and close_holes fills a pinhole. If the result is not closed, the
+    model is kept as made, because a printer needs a closed model.
+    """
+    import numpy as np
+    import pymeshlab
+    import trimesh
+
+    try:
+        ms = pymeshlab.MeshSet()
+        ms.add_mesh(pymeshlab.Mesh(vertex_matrix=np.asarray(mesh.vertices, dtype=float),
+                                   face_matrix=np.asarray(mesh.faces)))
+        ms.apply_filter("meshing_remove_duplicate_vertices")
+        ms.apply_filter("meshing_close_holes", maxholesize=20)
+        ms.apply_filter("apply_coord_taubin_smoothing")
+        out = ms.current_mesh()
+        done = trimesh.Trimesh(vertices=out.vertex_matrix(), faces=out.face_matrix(), process=True)
+        if len(done.faces) > 0 and done.is_watertight:
+            return done
+        log("clean-up: the model is not closed after it, kept as made")
+    except Exception as e:  # keep it as made
+        log(f"no clean-up: {e}")
+    return mesh
 
 
 def flat_base(mesh, cut):
@@ -250,6 +285,8 @@ def main():
     p.add_argument("--steps", type=int, default=30)
     p.add_argument("--init", help="an existing picture to change (a refine)")
     p.add_argument("--strength", type=float, default=0.45, help="how much of the old picture may change, 0.1 to 0.9")
+    p.add_argument("--view", choices=("front", "back"), default="front",
+                   help="front (default) or back: the same figure seen from behind")
     s = sub.add_parser("shape")
     s.add_argument("--image", required=True)
     s.add_argument("--out", required=True)

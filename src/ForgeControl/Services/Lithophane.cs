@@ -16,9 +16,11 @@ public static class Lithophane
     /// <summary>
     /// The panel as a part for the slicer: <paramref name="widthMm"/> across, as tall as the picture's shape allows
     /// (40 to 260 mm), <paramref name="minMm"/> thick where the picture is light and <paramref name="maxMm"/> where it
-    /// is dark. A 4 mm border, if <paramref name="frame"/> is set, is always the full thickness.
+    /// is dark. A 4 mm border, if <paramref name="frame"/> is set, is always the full thickness. A foot on both sides
+    /// holds the panel up, and grows with its height. With <paramref name="lying"/> the panel is built flat on the bed
+    /// instead (the picture faces up), so it cannot tip; the layer steps show a little more.
     /// </summary>
-    public static List<GeneratedPart> Make(string photo, double widthMm, double minMm, double maxMm, bool frame)
+    public static List<GeneratedPart> Make(string photo, double widthMm, double minMm, double maxMm, bool frame, bool lying = false)
     {
         if (!File.Exists(photo)) throw new InvalidOperationException($"There's no picture at {photo}.");
         if (widthMm is < 20 or > 300) throw new InvalidOperationException("The width is 20 to 300 mm.");
@@ -105,10 +107,41 @@ public static class Lithophane
             m.Triangle(F(i, t), B(i + 1, t), B(i, t));
         }
 
-        // A flange at the bottom, so it stands: it wraps the panel's lowest 3 mm and comes 4 mm forward.
+        // A flange at the bottom, and a foot on both sides, so a tall panel can't tip. The foot grows with the height:
+        // 15% of it each way, the flange's 3 mm tall, with a 45° ramp on its outer edge so it prints on its own.
+        if (lying)
+        {
+            // Flat on the bed: no flange and no feet, because the panel lies down.
+            return new List<GeneratedPart> { new("lithophane", Lying(m, T)) };
+        }
         m.Box(0, -4, 0, w, T + 1, flangeMm);
+        var foot = Math.Max(0.15 * h, 8);
+        Foot(m, w, [(0, 0), (0, flangeMm), (-foot, flangeMm), (-(foot + flangeMm), 0)]);
+        Foot(m, w, [(T, 0), (T + foot + flangeMm, 0), (T + foot, flangeMm), (T, flangeMm)]);
 
-        return new List<GeneratedPart> { new("light picture", m) };
+        return new List<GeneratedPart> { new("lithophane", m) };
+    }
+
+    /// <summary>
+    /// A foot under the panel: a flat plate with a 45° ramp on its outer edge, the profile in Y and Z, pushed along X
+    /// from 0 to <paramref name="w"/>. The profile goes round counter-clockwise seen from +X.
+    /// </summary>
+    static void Foot(Mesh m, double w, (double Y, double Z)[] profile)
+    {
+        // The mesh's prism pushes an outline along Z, so build it with Y for X and Z for Y, then turn it round once:
+        // (x, y, z) becomes (z, x, y), which keeps the triangles facing outwards.
+        var local = new Mesh().Prism(profile.Select(p => (p.Y, p.Z)).ToList(), 0, w);
+        foreach (var t in local.Faces)
+            m.Triangle((t[0].Z, t[0].X, t[0].Y), (t[1].Z, t[1].X, t[1].Y), (t[2].Z, t[2].X, t[2].Y));
+    }
+
+    /// <summary>The panel turned to lie on its back: the picture faces up, and the thickness is in Z.</summary>
+    static Mesh Lying(Mesh m, double T)
+    {
+        var lying = new Mesh();
+        foreach (var t in m.Faces)
+            lying.Triangle((t[0].X, t[0].Z, T - t[0].Y), (t[1].X, t[1].Z, T - t[1].Y), (t[2].X, t[2].Z, T - t[2].Y));
+        return lying;
     }
 
     /// <summary>The panel's thickness at a point (u across, v up, both 0 to 1): dark is thick.</summary>

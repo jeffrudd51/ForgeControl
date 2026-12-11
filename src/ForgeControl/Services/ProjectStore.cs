@@ -439,17 +439,21 @@ public static class ProjectStore
         }
 
         foreach (var h in gone.History)
+        {
+            var plate = h.Plate >= 0 && h.Plate < map.Length ? map[h.Plate] : 0;
             fresh.History.Add(new HistoryEntry
             {
                 Date = h.Date,
                 Printer = h.Printer,
                 PrintSeconds = h.PrintSeconds,
                 FilamentMm = h.FilamentMm,
-                Gcode = h.Gcode,
+                // Its plate may have a new gcode file name here: the print follows it, not the copy's old name.
+                Gcode = plate < fresh.Plates.Count ? fresh.Plates[plate].Gcode : h.Gcode,
                 Version = h.Version,
                 Cost = h.Cost,
-                Plate = h.Plate >= 0 && h.Plate < map.Length ? map[h.Plate] : 0,
+                Plate = plate,
             });
+        }
 
         // The same file still finds the kept project, and it stays in the copy's collections.
         foreach (var s in gone.Sources ?? new())
@@ -457,6 +461,23 @@ public static class ProjectStore
         fresh.Collections = CleanCollections(fresh.Collections.Concat(gone.Collections ?? new()));
         Write(fresh);
         EnsureCover(fresh);
+
+        // The files it was made from (its 3MF, STL and photos) go too, under a name the kept project hasn't got, so the
+        // kept project can still be opened in the slicer and printed again.
+        var fromModel = Path.Combine(gone.Folder, "model");
+        if (Directory.Exists(fromModel))
+        {
+            var toModel = Path.Combine(fresh.Folder, "model");
+            Directory.CreateDirectory(toModel);
+            foreach (var file in Directory.EnumerateFiles(fromModel))
+            {
+                var stem = Path.GetFileNameWithoutExtension(file);
+                var name = Path.GetFileName(file);
+                for (var n = 2; File.Exists(Path.Combine(toModel, name)); n++) name = $"{stem} ({n}){Path.GetExtension(file)}";
+                try { File.Copy(file, Path.Combine(toModel, name)); }
+                catch (Exception e) { Log.Warn($"Merge: {file} wasn't copied into #{fresh.Number}", e); }
+            }
+        }
 
         // Its notes, under a heading, so a word written there is not lost.
         var notes = Path.Combine(gone.Folder, "notes.md");
@@ -467,6 +488,10 @@ public static class ProjectStore
                 File.AppendAllText(Path.Combine(fresh.Folder, "notes.md"), $"\n## Notes from #{gone.Number} {gone.Title}\n\n{text}\n");
         }
 
+        // Its prints are in the kept project now. Clear them here first: when the copy's folder can't be recycled (open
+        // in Explorer, or gone on a network Library) it stays, and Stats must not count the same prints twice.
+        gone.History = [];
+        Write(gone);
         Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(gone.Folder,
             Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
         App.Settings.ActiveRuns.Remove(gone.Folder);

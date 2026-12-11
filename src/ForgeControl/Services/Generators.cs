@@ -48,15 +48,21 @@ public static class Generators
         tweak?.Invoke(process);
         var files = new List<string>();
         void Write(string name, JsonObject o) { var f = Path.Combine(work, name); File.WriteAllText(f, o.ToJsonString()); files.Add(f); }
-        Write("machine.json", machine);
-        Write("process.json", process);
         var filFiles = new List<string>();
+        var flats = new List<JsonObject>();
         for (var i = 0; i < filaments.Count; i++)
         {
             var f = Path.Combine(work, $"filament_{i + 1}.json");
-            await File.WriteAllTextAsync(f, SlicerProfiles.Flatten("filament", filaments[i]).ToJsonString(), ct);
+            var flat = SlicerProfiles.Flatten("filament", filaments[i]);
+            flats.Add(flat);
+            await File.WriteAllTextAsync(f, flat.ToJsonString(), ct);
             filFiles.Add(f);
         }
+        // A build plate every filament has a temperature for. Without it the slicer uses its own default, Cool Plate, and
+        // refuses a filament with no temperature for it: "Cool Plate does not support filament 2".
+        machine["curr_bed_type"] = ProjectConverter.BedType("", machine["default_bed_type"]?.ToString() ?? "", flats);
+        Write("machine.json", machine);
+        Write("process.json", process);
         var stls = new List<string>();
         foreach (var p in parts)
         {
@@ -326,16 +332,32 @@ public static class Generators
     }
 
     /// <summary>
-    /// Process changes for a light picture: solid all through, no solid skins (the picture is the thickness), and a brim
+    /// Process changes for a lithophane: solid all through, no solid skins (the picture is the thickness), and a brim
     /// so the tall panel holds on to the bed.
     /// </summary>
     public static void LithophaneProcess(JsonObject p)
     {
         Set(p, "brim_type", "outer_only");
+        Set(p, "brim_width", "8");
         Set(p, "sparse_infill_density", "100%");
         Set(p, "top_shell_layers", "0");
         Set(p, "bottom_shell_layers", "0");
         Set(p, "ironing_type", "no ironing");
+    }
+
+    /// <summary>
+    /// Process changes for a model made from a picture, or a sculpt: tree supports, so the parts that face down print
+    /// on something, and a brim for a figure standing on small feet. The preset's own 25° would support nearly
+    /// everything, so the angle is 45°.
+    /// </summary>
+    public static void ModelProcess(JsonObject p)
+    {
+        Set(p, "enable_support", "1");
+        Set(p, "support_type", "tree(auto)");
+        Set(p, "support_threshold_angle", "45");
+        Set(p, "support_on_build_plate_only", "0");
+        Set(p, "brim_type", "outer_only");
+        Set(p, "brim_width", "5");
     }
 
     /// <summary>Process changes for a swatch: ironed top, solid, no brim.</summary>

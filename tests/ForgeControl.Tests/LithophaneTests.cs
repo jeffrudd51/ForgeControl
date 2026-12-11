@@ -50,6 +50,21 @@ public class LithophaneTests
     static List<(float X, float Y, float Z)> Vertices(Mesh m) =>
         m.Faces.SelectMany(t => t).Select(v => (v.X, v.Y, v.Z)).ToList();
 
+    /// <summary>Enclosed volume in mm³, positive when the triangles face outwards.</summary>
+    static double Volume(Mesh m) => m.Faces.Sum(t =>
+        ((double)t[0].X * ((double)t[1].Y * t[2].Z - (double)t[1].Z * t[2].Y)
+         + (double)t[0].Y * ((double)t[1].Z * t[2].X - (double)t[1].X * t[2].Z)
+         + (double)t[0].Z * ((double)t[1].X * t[2].Y - (double)t[1].Y * t[2].X)) / 6);
+
+    /// <summary>The triangles' area, to catch a flat (degenerate) face.</summary>
+    static double Area((float X, float Y, float Z)[] t)
+    {
+        var (ax, ay, az) = (t[1].X - t[0].X, t[1].Y - t[0].Y, t[1].Z - t[0].Z);
+        var (bx, by, bz) = (t[2].X - t[0].X, t[2].Y - t[0].Y, t[2].Z - t[0].Z);
+        var (cx, cy, cz) = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+        return Math.Sqrt((double)cx * cx + (double)cy * cy + (double)cz * cz) / 2;
+    }
+
     [Fact]
     public void The_panel_is_the_asked_width_and_the_pictures_height_on_the_bed()
     {
@@ -63,8 +78,10 @@ public class LithophaneTests
             Assert.InRange(v.Max(p => p.X), 99.5, 100.5);
             Assert.InRange(v.Max(p => p.Z), 99.5, 100.5);   // a square picture
             Assert.Equal(0, v.Min(p => p.Z), 3);             // on the bed
-            Assert.Equal(-4, v.Min(p => p.Y), 3);            // the flange comes forward
-            Assert.Equal(4, v.Max(p => p.Y), 3);             // the flat back, plus the flange
+            // A foot on both sides: 15% of the height each way, plus the 3 mm ramp.
+            var foot = 0.15 * 100 + 3;
+            Assert.Equal(-foot, v.Min(p => p.Y), 2);
+            Assert.Equal(3 + foot, v.Max(p => p.Y), 2);
             Assert.True(m.Triangles > 1000);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
@@ -210,6 +227,57 @@ public class LithophaneTests
             double Front(double z) => v.Where(p => Math.Abs(p.Z - z) < 0.75 && Math.Abs(p.X - 50) < 0.75).Min(p => p.Y);
             Assert.InRange(Front(150), 0, 0.3);
             Assert.InRange(Front(50), 1.9, 2.3);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void The_footprint_is_deep_enough_to_hold_a_tall_panel_up()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-litho-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var m = Lithophane.Make(HalfAndHalf(dir), 120, 0.8, 3, frame: false)[0].Mesh;
+            var v = Vertices(m);
+            var height = v.Max(p => p.Z);
+            // The bottom 0.5 mm shows the whole footprint: front foot, panel, back foot.
+            var bottom = v.Where(p => p.Z < 0.5).ToList();
+            var depth = bottom.Max(p => p.Y) - bottom.Min(p => p.Y);
+            Assert.True(depth >= 0.25 * height, $"the footprint is {depth:0.0} mm deep under a {height:0.0} mm panel");
+            // The foot is a plate, not a second panel: nothing in front of the panel is more than 3 mm tall.
+            Assert.InRange(v.Where(p => p.Y < -0.5).Max(p => p.Z), 2.5, 3.5);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void A_lying_panel_is_flat_on_the_bed()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-litho-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var standing = Vertices(Lithophane.Make(HalfAndHalf(dir), 120, 0.8, 3, frame: false)[0].Mesh);
+            var lying = Vertices(Lithophane.Make(HalfAndHalf(dir), 120, 0.8, 3, frame: false, lying: true)[0].Mesh);
+            Assert.InRange(lying.Max(p => p.Z), 2.5, 10);                       // thin: the thickness is in Z
+            Assert.Equal(0, lying.Min(p => p.Z), 2);                            // on the bed
+            Assert.InRange(lying.Max(p => p.X), 119.5, 120.5);                  // as wide as the panel
+            Assert.InRange(lying.Max(p => p.Y), standing.Max(p => p.Z) - 1, standing.Max(p => p.Z) + 1);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void The_panel_is_sound_and_faces_out()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-litho-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var m = Lithophane.Make(HalfAndHalf(dir), 120, 0.8, 3, frame: false)[0].Mesh;
+            Assert.All(m.Faces, t => Assert.True(Area(t) > 1e-6));   // no flat faces
+            Assert.True(Volume(m) > 1000);                            // the triangles face outwards, and it is solid
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

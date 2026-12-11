@@ -102,6 +102,9 @@ public sealed class AppSettings
     /// <summary>The folder last imported with Import folder… (the picker starts there).</summary>
     public string? LastImportFolder { get; set; }
 
+    /// <summary>The process each Make window was last sliced with, by make ("Lithophane", "Box"), so it opens on it.</summary>
+    public Dictionary<string, string> ProcessPicks { get; set; } = new();
+
     /// <summary>The Gallery's plates were checked once for toolheads that don't match their gcode (0.9.31).</summary>
     public bool PlateToolsChecked { get; set; }
 

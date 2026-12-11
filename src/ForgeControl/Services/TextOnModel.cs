@@ -74,17 +74,20 @@ public static class TextOnModel
         else
         {
             var top = Bounds(made).MaxZ;
-            // 0.4 mm into the lowest point under the words, so every letter reaches the model.
-            var baseZ = Under(made, front: false, x, y, x + width, y + depth) is { } under ? under.Low - 0.4 : top - 0.4;
-            made.AddText(text, x, y, baseZ, top + proud, capMm, font);
+            // 0.4 mm into the lowest point under the words, so every letter reaches the model, and no higher than the
+            // highest point under them + proud: on a slope the words stay short instead of standing as tall blocks.
+            var under = Under(made, front: false, x, y, x + width, y + depth);
+            var baseZ = under is { } u ? u.Low - 0.4 : top - 0.4;
+            made.AddText(text, x, y, baseZ, (under?.High ?? top) + proud, capMm, font);
         }
         return new() { new("model with words", made, 1) };
     }
 
     /// <summary>
     /// The model's surface inside a box under the words: the lowest and highest of Z for words on top (their depth is
-    /// the box's y), or of Y for words on the front (their height is the box's z). A 1 mm grid follows a dome or a
-    /// slope. Null when no triangle is under the box.
+    /// the box's y), or of Y for words on the front (their height is the box's z). At each sample only the surface you
+    /// see counts: the nearest one to the words, so a face under an overhang doesn't set the depth. A 1 mm grid follows
+    /// a dome or a slope. Null when no triangle is under the box.
     /// </summary>
     static (double Low, double High)? Under(Mesh m, bool front, double x0, double a0, double x1, double a1)
     {
@@ -109,6 +112,8 @@ public static class TextOnModel
         {
             var x = x0 + (x1 - x0) * i / steps;
             var a = a0 + (a1 - a0) * j / steps;
+            // The surface you see at this spot: the highest Z on top, the smallest Y on the front.
+            var seen = front ? double.MaxValue : double.MinValue;
             foreach (var p in near)
             {
                 // Inside the triangle the surface is p0 + u (p1 - p0) + w (p2 - p0): u and w from 0 to 1, u + w at most 1.
@@ -119,9 +124,11 @@ public static class TextOnModel
                 var w = ((p.Bx - p.Ax) * (a - p.Ay) - (x - p.Ax) * (p.By - p.Ay)) / den;
                 if (u < -0.01 || w < -0.01 || u + w > 1.01) continue;
                 var v = p.Av + u * (p.Bv - p.Av) + w * (p.Cv - p.Av);
-                low = Math.Min(low, v);
-                high = Math.Max(high, v);
+                seen = front ? Math.Min(seen, v) : Math.Max(seen, v);
             }
+            if (seen == (front ? double.MaxValue : double.MinValue)) continue;   // nothing seen at this spot
+            low = Math.Min(low, seen);
+            high = Math.Max(high, seen);
         }
         return low == double.MaxValue ? null : (low, high);
     }

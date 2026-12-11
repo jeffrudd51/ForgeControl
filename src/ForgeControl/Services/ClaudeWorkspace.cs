@@ -174,7 +174,10 @@ public static class ClaudeWorkspace
               real face) → the 3D generator: `generate_picture`, read the picture and redo it until it's right, then
               `model_from_picture` at the height asked, read its preview, then `open_in_slicer` the project it made. It
               colours the model from the picture (up to 4 filaments, matched to the loaded spools): tell the person
-              which colours go on which toolhead and any spool to change; `colors: 1` for a plain one-colour print. It
+              which colours go on which toolhead and any spool to change; `colors: 1` for a plain one-colour print.
+              For a coloured model, draw the back too (`generate_picture` with `view: "back"`, the same description) and
+              give it as `back_picture`: without it the back takes the nearest front colour, so details and colours
+              there are lost. It
               runs only on this PC with its own graphics card and needs setting up once per PC (⚙ Settings → Claude →
               3D generator); if it isn't set up, say so and offer to sculpt instead. A picture the person gives can go
               straight to `model_from_picture`. For a hard shape, `tries: 2` or `3` makes that many models from

@@ -127,6 +127,9 @@ public static class ClaudeSlicer
             var p = SlicerProfiles.Flatten("process", process);
             p["compatible_printers"] = new JsonArray(JsonValue.Create(machineName));   // used with your printer preset
             p["compatible_printers_condition"] = "";
+            // A model Claude made (a sculpt or a picture's model) has overhangs: tree supports, unless it's a project
+            // Jeff made himself, which comes with its own settings.
+            if (!model.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)) Generators.ModelProcess(p);
             var c = ApplyChanges(p, changes);
             var mf = Path.Combine(work, "machine.json");
             var pf = Path.Combine(work, "process.json");
@@ -202,20 +205,41 @@ public static class ClaudeSlicer
         return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct);
     }
 
-    public static async Task<string> AssembleAsync(string machineName, string name, IReadOnlyList<(int Color, string Stl)> pieces,
+    /// <summary>A sculpt's parts as one object each, each object printed from the filament of each of its pieces.</summary>
+    public static Task<string> AssembleAsync(PrinterViewModel printer, string name, IReadOnlyList<(int Object, int Color, string Stl)> pieces,
+                                             IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default)
+    {
+        SlicerProfiles.Reload();
+        var machineName = SlicerProfiles.MachineFor(printer.Host)
+            ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
+        return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct);
+    }
+
+    public static Task<string> AssembleAsync(string machineName, string name, IReadOnlyList<(int Color, string Stl)> pieces,
+                                             IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default)
+        => AssembleAsync(machineName, name, pieces.Select(p => (1, p.Color, p.Stl)).ToList(), filamentPresets, folder, ct);
+
+    /// <summary>
+    /// The assemble list: object n is <c>assemble_index</c> n, so all of a part's colours print as one piece. It stays a
+    /// pure list, so it can be tested without the slicer.
+    /// </summary>
+    public static JsonArray AssembleList(IReadOnlyList<(int Object, int Color, string Stl)> pieces) =>
+        new(pieces.Select(p => (JsonNode)new JsonObject
+        {
+            ["path"] = p.Stl,
+            ["count"] = 1,
+            ["filaments"] = new JsonArray(p.Color),
+            ["assemble_index"] = new JsonArray(Math.Max(1, p.Object)),
+        }).ToArray());
+
+    public static async Task<string> AssembleAsync(string machineName, string name, IReadOnlyList<(int Object, int Color, string Stl)> pieces,
                                                    IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default)
     {
         var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, null, folder, ct);
         await Task.Run(() =>
         {
-            // One plate, one object (assemble_index 1) with a part per colour, in place as sculpted.
-            var objects = new JsonArray(pieces.Select(p => (JsonNode)new JsonObject
-            {
-                ["path"] = p.Stl,
-                ["count"] = 1,
-                ["filaments"] = new JsonArray(p.Color),
-                ["assemble_index"] = new JsonArray(1),
-            }).ToArray());
+            // One plate, one object per part (assemble_index n), in place as sculpted.
+            var objects = AssembleList(pieces);
             var list = new JsonObject { ["plates"] = new JsonArray(new JsonObject { ["plate_name"] = "", ["need_arrange"] = true, ["objects"] = objects }) };
             File.WriteAllText(Path.Combine(work, "assemble.json"), list.ToJsonString());
         }, ct);

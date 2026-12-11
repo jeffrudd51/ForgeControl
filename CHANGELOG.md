@@ -3,6 +3,39 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.37: Prints That Stand Up
+
+### Highlights
+
+- **Make something has its own window.** Tools → **Open Make something…** shows each make with a picture and a line
+  about it. Pick one and its window opens.
+- **A model made from a photo prints with supports.** Parts that hang out in the air get tree supports, and the window
+  says whether the model needs them.
+- **A lithophane stays standing.** It has a foot on both sides that grows with its height, and a wider brim. A tall
+  panel gets a warning, and **Lay flat** prints it lying down so it can't fall over. The "light picture" is now called
+  a lithophane.
+- **Claude can build a model in parts.** Claude's modeller makes pieces that join with pegs and lie flat to print. It
+  can also start from any STL, 3MF or OBJ in your Library: resize it, hollow it, carve it or add to it.
+
+### Changes and fixes
+
+- **Each make starts on a sensible layer height.** A lithophane opens on 0.12 mm and the other makes on 0.20 mm. The
+  window then remembers what you picked last time.
+- **The Make window shows what your filament still needs.** A line under the filament lists the steps it hasn't been
+  calibrated for, with a **Calibrate it** link.
+- **Fixed:** makes slice for the build plate your filament is set up for.
+- **Claude can paint a model's back.** It draws the model from behind too, so the back gets its own details and colors.
+- **Merging a duplicate brings its model files.** The project you keep can still be opened in Forge Slicer and printed
+  again.
+- **Words on a slope stay neat.** They no longer stand up as tall blocks on the low side.
+- **The calibration wizard shows kept values.** A value you kept with Mark done gets a dash instead of a tick, and a
+  preset with kept values is "set up", not "calibrated".
+- **The camera's gap count covers only the time you watched.**
+
+### Clean-up
+
+- Code clean-up: Claude's modeller is faster on big models, and the model reader caches less memory.
+
 ## 0.1.0-alpha.36: Sharper and Smoother
 
 ### Highlights
@@ -63,24 +96,22 @@ Server and clients window.
 ### Changes and fixes
 
 - **A backup folder can hold more than one Library.** A backup made from another Library no longer counts as the last
-  one, so the change copy is not made against the wrong file list.
+  one.
 - **Stats opens straight away when a printer is slow to answer.** It gives a printer 2 seconds after start instead of
   15, and loads again by itself when the printer comes back.
-- **A failure that said nothing now says why.** A filament preset that can't be read, a Library cover that can't be
-  made and a damaged settings file that can't be copied each write a line in the log.
 - **The cutter prints from its lip.** The lip and the name tab are on the bed, so neither prints in the air; turn the
   cutter over to press it.
 
 ### Clean-up
 
-- Code clean-up: one backup path is used by the button and the timer, and the makes share the name plate's mesh and
-  raised-text code.
+- Code clean-up: one backup path is used by the button and the timer, the makes share the name plate's mesh and
+  raised-text code, and a failure that used to say nothing (a preset, a cover, a settings file) now writes a log line.
 
 ## 0.1.0-alpha.34: The Size You Ask For
 
 ### Highlights
 
-- **A model made from a picture is the height you ask for.** Claude trims it to that height after it makes the model,
+- **A model made from a picture is the height you ask for.** Claude scales it to that height after it makes the model,
   so a 60 mm fox stands 60 mm tall on the plate.
 
 ### Changes and fixes

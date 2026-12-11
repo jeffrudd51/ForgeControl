@@ -12,7 +12,8 @@ namespace ForgeControl.Services;
 /// <summary>
 /// Colours a model made from a picture with the picture's own colours, as up to four filaments: the picture's main
 /// colours are found, laid onto the model from the front (the way the picture saw it), the parts the picture can't
-/// see take the colour of the nearest part it can, and specks too small to print are smoothed away. The result is a
+/// see take the colour of the nearest part it can (or are painted from a second picture of the back, when there is
+/// one), and specks too small to print are smoothed away. The result is a
 /// 3MF painted the way the slicer's colour painting stores it, so it opens ready to print in several colours.
 /// </summary>
 public static class PictureColors
@@ -255,36 +256,40 @@ public static class PictureColors
                        Enc(0.0557 * x - 0.2040 * y + 1.0570 * z));
     }
 
+    /// <summary>
+    /// The colours of two pictures as one set, biggest first: the front's own colours, then any colour that only the
+    /// back picture has, so the back is painted with its own colours instead of the front's nearest.
+    /// </summary>
+    public static List<(Rgb Color, double Share)> Combine(
+        IReadOnlyList<(Rgb Color, double Share)> front, IReadOnlyList<(Rgb Color, double Share)> back, int most)
+    {
+        var keep = new List<(Rgb Color, double Share)>();
+        foreach (var c in front.Concat(back).OrderByDescending(c => c.Share))
+        {
+            if (keep.Count >= most) break;
+            if (keep.Any(k => Difference(k.Color, c.Color) < 12)) continue;   // the same colour twice
+            keep.Add(c);
+        }
+        return keep;
+    }
+
     // ---- painting the model ------------------------------------------------------------------------------------------
 
     /// <summary>
     /// Paints <paramref name="mesh"/> (made from <paramref name="cutout"/>, front facing -Y, Z up) with the colours in
     /// <paramref name="palette"/> (filament n = palette[n-1]). <paramref name="flatBase"/>: the share of the height cut
-    /// off the bottom for a flat base, so the picture's feet line up.
+    /// off the bottom for a flat base, so the picture's feet line up. <paramref name="back"/>, when given, is a picture
+    /// of the same thing from behind: it paints the surfaces the front picture can't see, with its own colours.
     /// </summary>
-    public static int[] Paint(SMesh mesh, Image cutout, IReadOnlyList<Rgb> palette, double flatBase = 0.02)
+    public static int[] Paint(SMesh mesh, Image cutout, IReadOnlyList<Rgb> palette, double flatBase = 0.02, Image? back = null)
     {
         var n = mesh.Triangles.Count;
         var slot = new int[n];
         if (palette.Count < 2) { Array.Fill(slot, 1); return slot; }
         var pal = palette.Select(Lab).ToList();
 
-        // Where the object is in the picture.
-        int ax0 = cutout.Width, ax1 = -1, ay0 = cutout.Height, ay1 = -1;
-        for (var y = 0; y < cutout.Height; y++)
-        for (var x = 0; x < cutout.Width; x++)
-            if (cutout.A(x, y) > 128) { ax0 = Math.Min(ax0, x); ax1 = Math.Max(ax1, x); ay0 = Math.Min(ay0, y); ay1 = Math.Max(ay1, y); }
-        if (ax1 < ax0) throw new InvalidOperationException("The cut-out picture is empty.");
-
         V min = mesh.Min, max = mesh.Max;
         var bottom = min.Z - (max.Z - min.Z) * flatBase / (1 - flatBase);   // where the uncut feet were
-        double ImgX(V p) => ax0 + (p.X - min.X) / Math.Max(max.X - min.X, 1e-9) * (ax1 - ax0);
-        double ImgY(V p) => ay1 - (p.Z - bottom) / Math.Max(max.Z - bottom, 1e-9) * (ay1 - ay0);
-
-        // What the picture sees: a depth buffer from the front, in picture pixels.
-        int w = cutout.Width, h = cutout.Height;
-        var depth = new float[w * h];
-        Array.Fill(depth, float.MaxValue);
         var cent = new V[n];
         var norm = new V[n];
         for (var t = 0; t < n; t++)
@@ -293,37 +298,73 @@ public static class PictureColors
             V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
             cent[t] = (pa + pb + pc) * (1.0 / 3);
             norm[t] = (pb - pa).Cross(pc - pa).Normal;
-            Raster(ImgX(pa), ImgY(pa), pa.Y, ImgX(pb), ImgY(pb), pb.Y, ImgX(pc), ImgY(pc), pc.Y, depth, w, h);
         }
         var tolerance = (max - min).Length * 0.006;
         var seen = new bool[n];
-        Parallel.For(0, n, t =>
+
+        // The front picture paints what it saw. A picture from behind paints the rest, with left and right the other
+        // way round, because someone standing behind sees the model's other side.
+        PaintView(cutout, fromBehind: false);
+        if (back != null) PaintView(back, fromBehind: true);
+
+        void PaintView(Image img, bool fromBehind)
         {
-            slot[t] = 0;
-            // Only surfaces turned well towards the picture: steep ones are squashed into a pixel or two of it, where
-            // the colour is mostly shading and edge.
-            if (norm[t].Y > -0.35) return;
-            double fx = ImgX(cent[t]), fy = ImgY(cent[t]);
-            int x = (int)fx, y = (int)fy;
-            if (x < 0 || y < 0 || x >= w || y >= h) return;
-            if (cent[t].Y > depth[y * w + x] + tolerance) return;   // hidden behind something nearer
-            // The colour around that spot, from pixels clear of the cut-out's edge (the nearest such, near the edge).
-            for (var r = 1; r <= 10; r++)
+            // Where the object is in this picture.
+            int ax0 = img.Width, ax1 = -1, ay0 = img.Height, ay1 = -1;
+            for (var y = 0; y < img.Height; y++)
+            for (var x = 0; x < img.Width; x++)
+                if (img.A(x, y) > 128) { ax0 = Math.Min(ax0, x); ax1 = Math.Max(ax1, x); ay0 = Math.Min(ay0, y); ay1 = Math.Max(ay1, y); }
+            if (ax1 < ax0)
             {
-                double L = 0, A = 0, B = 0; var k = 0;
-                for (var dy = -r; dy <= r; dy++)
-                for (var dx = -r; dx <= r; dx++)
-                {
-                    int sx = x + dx, sy = y + dy;
-                    if (sx < 0 || sy < 0 || sx >= w || sy >= h || !cutout.Inner(sx, sy)) continue;
-                    var p = Lab(cutout.At(sx, sy)); L += p.L; A += p.A; B += p.B; k++;
-                }
-                if (k == 0) continue;
-                slot[t] = Nearest(pal, (L / k, A / k, B / k)) + 1;
-                seen[t] = true;
-                return;
+                if (!fromBehind) throw new InvalidOperationException("The cut-out picture is empty.");
+                return;   // a back picture with nothing in it paints nothing
             }
-        });
+            int w = img.Width, h = img.Height;
+            // One scale from the height, centred on the picture, as FrontMatch does: a model wider or narrower than
+            // its picture keeps its colours in the right place instead of being stretched sideways to fit.
+            var scale = (ay1 - ay0) / Math.Max(max.Z - bottom, 1e-9);
+            var midX = (min.X + max.X) / 2;
+            var centre = (ax0 + ax1) / 2.0;
+            double ImgX(V p) => centre + (fromBehind ? -(p.X - midX) : p.X - midX) * scale;
+            double ImgY(V p) => ay1 - (p.Z - bottom) * scale;
+            double Depth(V p) => fromBehind ? -p.Y : p.Y;   // smaller is nearer this picture
+
+            // What this picture sees: a depth buffer, in its own pixels.
+            var depth = new float[w * h];
+            Array.Fill(depth, float.MaxValue);
+            for (var t = 0; t < n; t++)
+            {
+                var (a, b, c) = mesh.Triangles[t];
+                V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
+                Raster(ImgX(pa), ImgY(pa), Depth(pa), ImgX(pb), ImgY(pb), Depth(pb), ImgX(pc), ImgY(pc), Depth(pc), depth, w, h);
+            }
+            Parallel.For(0, n, t =>
+            {
+                // Only surfaces turned well towards the picture: steep ones are squashed into a pixel or two of it,
+                // where the colour is mostly shading and edge.
+                if (fromBehind ? norm[t].Y < 0.35 : norm[t].Y > -0.35) return;
+                double fx = ImgX(cent[t]), fy = ImgY(cent[t]);
+                int x = (int)fx, y = (int)fy;
+                if (x < 0 || y < 0 || x >= w || y >= h) return;
+                if (Depth(cent[t]) > depth[y * w + x] + tolerance) return;   // hidden behind something nearer
+                // The colour around that spot, from pixels clear of the cut-out's edge (the nearest such, near the edge).
+                for (var r = 1; r <= 10; r++)
+                {
+                    double L = 0, A = 0, B = 0; var k = 0;
+                    for (var dy = -r; dy <= r; dy++)
+                    for (var dx = -r; dx <= r; dx++)
+                    {
+                        int sx = x + dx, sy = y + dy;
+                        if (sx < 0 || sy < 0 || sx >= w || sy >= h || !img.Inner(sx, sy)) continue;
+                        var p = Lab(img.At(sx, sy)); L += p.L; A += p.A; B += p.B; k++;
+                    }
+                    if (k == 0) continue;
+                    slot[t] = Nearest(pal, (L / k, A / k, B / k)) + 1;
+                    seen[t] = true;
+                    return;
+                }
+            });
+        }
 
         // The rest take the colour of the nearest seen triangle across the surface (so the back of the chest gets the
         // body's colour, not the chest's from straight through).
@@ -357,9 +398,10 @@ public static class PictureColors
     /// How well the model's front view matches the cut-out's outline: the share of the two shapes that overlaps, from
     /// 0 (nothing alike) to 1 (the same). Both are given the same height and centred on each other, so the model's
     /// size and the picture's margin don't count, but its width does: a too-thin or too-wide model leaves pixels
-    /// unmatched.
+    /// unmatched. With <paramref name="fromBehind"/>, the model is seen from behind, so its X is mirrored, as a back
+    /// picture of it would be.
     /// </summary>
-    public static double FrontMatch(SMesh mesh, Image cutout)
+    public static double FrontMatch(SMesh mesh, Image cutout, bool fromBehind = false)
     {
         int ax0 = cutout.Width, ax1 = -1, ay0 = cutout.Height, ay1 = -1;
         for (var y = 0; y < cutout.Height; y++)
@@ -375,7 +417,7 @@ public static class PictureColors
         // One scale for both axes, from the height, so the model keeps its own proportions.
         var scale = (ay1 - ay0) / Math.Max(max.Z - min.Z, 1e-9);
         var hit = new bool[w * h];
-        double ImgX(V p) => (ax0 + ax1) / 2.0 + (p.X - mid.X) * scale;
+        double ImgX(V p) => (ax0 + ax1) / 2.0 + (fromBehind ? -(p.X - mid.X) : p.X - mid.X) * scale;
         double ImgY(V p) => ay1 - (p.Z - min.Z) * scale;
         foreach (var (a, b, c) in mesh.Triangles)
         {
@@ -548,6 +590,100 @@ public static class PictureColors
             m.Write(code.Length == 0 ? $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"/>" : $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\" paint_color=\"{code}\"/>");
         }
         m.Write("""</triangles></mesh></object></resources><build><item objectid="1"/></build></model>""");
+    }
+
+    /// <summary>
+    /// Splits each triangle that lies on a colour border into four, <paramref name="levels"/> times, so the border can
+    /// follow the picture instead of the old triangles. Paint is then run again on the finer mesh: that is what makes the
+    /// colours stop at the right place. The rest of the mesh is left as it is.
+    /// </summary>
+    public static SMesh Refine(SMesh mesh, int[] slot, int levels = 2)
+    {
+        var current = mesh;
+        var labels = slot;
+        for (var level = 0; level < levels; level++)
+        {
+            // The two triangles on each edge, so a triangle on a colour border can be found.
+            var owner = new Dictionary<(int, int), (int A, int B)>();
+            for (var t = 0; t < current.Triangles.Count; t++)
+            {
+                var (a, b, c) = current.Triangles[t];
+                foreach (var (u, v) in new[] { (a, b), (b, c), (c, a) })
+                {
+                    var key = u < v ? (u, v) : (v, u);
+                    owner[key] = owner.TryGetValue(key, out var two) ? (two.A, t) : (t, -1);
+                }
+            }
+            // Only the edges between two colours are halved; each triangle then splits along the halved edges it has
+            // (red-green), so a neighbour is never left with a crack along an edge that was halved.
+            var split = new HashSet<(int, int)>();
+            foreach (var (key, two) in owner)
+                if (two.B >= 0 && labels[two.A] != labels[two.B]) split.Add(key);
+            if (split.Count == 0) break;
+            bool Halved(int u, int v) => split.Contains(u < v ? (u, v) : (v, u));
+            var next = new SMesh();
+            next.Vertices.AddRange(current.Vertices);
+            var middle = new Dictionary<(int, int), int>();
+            int Mid(int u, int v)
+            {
+                var key = u < v ? (u, v) : (v, u);
+                if (!middle.TryGetValue(key, out var n))
+                {
+                    n = next.Vertices.Count;
+                    middle[key] = n;
+                    var (p, q) = (current.Vertices[u], current.Vertices[v]);
+                    next.Vertices.Add(new V((p.X + q.X) / 2, (p.Y + q.Y) / 2, (p.Z + q.Z) / 2));
+                }
+                return n;
+            }
+            var nextSlot = new List<int>(current.Triangles.Count);
+            void Add((int, int, int) tri, int k) { next.Triangles.Add(tri); nextSlot.Add(k); }
+            for (var t = 0; t < current.Triangles.Count; t++)
+            {
+                var (a, b, c) = current.Triangles[t];
+                var k = labels[t];
+                var (ab, bc, ca) = (Halved(a, b), Halved(b, c), Halved(c, a));
+                if (!ab && !bc && !ca) { Add((a, b, c), k); continue; }
+                if (ab && !bc && !ca)
+                {
+                    var m = Mid(a, b);
+                    Add((a, m, c), k); Add((m, b, c), k);
+                }
+                else if (bc && !ab && !ca)
+                {
+                    var m = Mid(b, c);
+                    Add((b, m, a), k); Add((m, c, a), k);
+                }
+                else if (ca && !ab && !bc)
+                {
+                    var m = Mid(c, a);
+                    Add((c, m, b), k); Add((m, a, b), k);
+                }
+                else if (ab && bc && !ca)
+                {
+                    var (m1, m2) = (Mid(a, b), Mid(b, c));
+                    Add((a, m1, c), k); Add((m1, b, m2), k); Add((m1, m2, c), k);
+                }
+                else if (bc && ca && !ab)
+                {
+                    var (m1, m2) = (Mid(b, c), Mid(c, a));
+                    Add((b, m1, a), k); Add((m1, c, m2), k); Add((m1, m2, a), k);
+                }
+                else if (ca && ab && !bc)
+                {
+                    var (m1, m2) = (Mid(c, a), Mid(a, b));
+                    Add((c, m1, b), k); Add((m1, a, m2), k); Add((m1, m2, b), k);
+                }
+                else
+                {
+                    var (m1, m2, m3) = (Mid(a, b), Mid(b, c), Mid(c, a));
+                    Add((a, m1, m3), k); Add((m1, b, m2), k); Add((m3, m2, c), k); Add((m1, m2, m3), k);
+                }
+            }
+            current = next;
+            labels = nextSlot.ToArray();
+        }
+        return current;
     }
 
     /// <summary>The mesh split by filament, each with its colour, for <see cref="Sculpt.Render"/>.</summary>

@@ -10,7 +10,7 @@ namespace ForgeControl.Services;
 /// what came before it (or carved out of it) with a smooth blend. ForgeControl turns that into one smooth, closed mesh
 /// (an STL to print) and a preview picture Claude can look at. Sizes are in mm, Z is up and the bed is at Z = 0.
 /// </summary>
-public static class Sculpt
+public static partial class Sculpt
 {
     // ---- vectors ---------------------------------------------------------------------------------------------------
 
@@ -26,10 +26,13 @@ public static class Sculpt
         public V Normal => this * (1 / Math.Max(Length, 1e-12));
         public V Abs => new(Math.Abs(X), Math.Abs(Y), Math.Abs(Z));
         public double Max => Math.Max(X, Math.Max(Y, Z));
+
+        // The compiler's record version calls itself, which overflows the stack when a test prints a point.
+        public override string ToString() => $"{X:0.###}, {Y:0.###}, {Z:0.###}";
     }
 
     /// <summary>A turn given as degrees about X, then Y, then Z; <see cref="ToLocal"/> undoes it.</summary>
-    sealed class Turn
+    internal sealed class Turn
     {
         readonly double[] m;   // rows of R (world = R * local); local = R^T * world
         public Turn(V deg)
@@ -45,6 +48,7 @@ public static class Sculpt
             ];
         }
         public V ToLocal(V p) => new(m[0] * p.X + m[3] * p.Y + m[6] * p.Z, m[1] * p.X + m[4] * p.Y + m[7] * p.Z, m[2] * p.X + m[5] * p.Y + m[8] * p.Z);
+        public V ToWorld(V p) => new(m[0] * p.X + m[1] * p.Y + m[2] * p.Z, m[3] * p.X + m[4] * p.Y + m[5] * p.Z, m[6] * p.X + m[7] * p.Y + m[8] * p.Z);
     }
 
     // ---- shapes ----------------------------------------------------------------------------------------------------
@@ -53,11 +57,16 @@ public static class Sculpt
     public abstract class Shape
     {
         public bool Subtract;
+        /// <summary>The part it prints as: null means "main" when it adds material, and every part when it subtracts.</summary>
+        public string? Part;
         public double Blend;
         /// <summary>The filament slot (1–4) it's printed in; later shapes paint over earlier ones.</summary>
         public int Color = 1;
         public V BoundCenter;
         public double BoundRadius;
+        /// <summary>How far the field can change faster than the distance (1 = exact): a warp raises it, so the mesher
+        /// never skips a patch and the mesh gets no holes.</summary>
+        public double Steep = 1;
         public abstract double Distance(V p);
     }
 
@@ -167,6 +176,200 @@ public static class Sculpt
         }
     }
 
+    /// <summary>
+    /// A profile of [radius, height] points spun round local Z: nutcracker bodies, hats, bases, vases, goose bodies. The
+    /// profile is closed along the axis when an end isn't on it, so an open outline still makes a solid.
+    /// </summary>
+    sealed class Revolve(V c, IReadOnlyList<double> rs, IReadOnlyList<double> zs, Turn? turn) : Shape
+    {
+        public override double Distance(V p)
+        {
+            var q = turn?.ToLocal(p - c) ?? p - c;
+            return Poly(Math.Sqrt(q.X * q.X + q.Y * q.Y), q.Z, rs, zs);
+        }
+    }
+
+    /// <summary>An outline in X-Y pushed up through local Z, with a bevel: badges, feet, wings, a beak, a base plate.</summary>
+    sealed class Extrude(V c, IReadOnlyList<double> xs, IReadOnlyList<double> ys, double height, double bevel, Turn? turn) : Shape
+    {
+        public override double Distance(V p)
+        {
+            var q = turn?.ToLocal(p - c) ?? p - c;
+            var w1 = Poly(q.X, q.Y, xs, ys) + bevel;   // the outline, shrunk by the bevel
+            var w2 = Math.Abs(q.Z) - height / 2 + bevel;
+            var ox = Math.Max(w1, 0);
+            var oy = Math.Max(w2, 0);
+            return Math.Min(Math.Max(w1, w2), 0) + Math.Sqrt(ox * ox + oy * oy) - bevel;
+        }
+    }
+
+    /// <summary>
+    /// One rounded rectangle to another along a straight axis: torsos, boots, a body that gets narrower at the top. Ends
+    /// are flat. Its field isn't exact, so it is scaled down to stay on the safe side: more for a steep side.
+    /// </summary>
+    sealed class Loft : Shape
+    {
+        readonly V _a, _dir, _u, _v;
+        readonly double _len, _w0, _d0, _w1, _d1, _round, _scale;
+
+        public Loft(V a, V b, double w0, double d0, double w1, double d1, double round)
+        {
+            _a = a;
+            _len = Math.Max((b - a).Length, 1e-9);
+            _dir = (b - a).Normal;
+            // The width runs across X where it can, so size [w, d] is [along X, along Y] for a part standing up.
+            var u = new V(1, 0, 0) - _dir * _dir.X;
+            if (u.Length < 0.3) u = new V(0, 1, 0) - _dir * _dir.Y;
+            _u = u.Normal;
+            _v = _dir.Cross(_u).Normal;
+            (_w0, _d0, _w1, _d1, _round) = (w0, d0, w1, d1, round);
+            // The side of a narrowing loft leans in by this much per mm of height. A leaning side makes the field
+            // change faster than the distance, so the field is scaled down by 1/sqrt(1 + slope²) to keep a margin,
+            // and Steep says how much faster it really changes.
+            var slope = Math.Max(Math.Abs(w1 - w0), Math.Abs(d1 - d0)) / (2 * _len);
+            _scale = Math.Min(0.8, 1 / Math.Sqrt(1 + slope * slope));
+            Steep = 1 / _scale;
+        }
+
+        public override double Distance(V p)
+        {
+            var rel = p - _a;
+            var along = rel.Dot(_dir);
+            var t = Math.Clamp(along / _len, 0, 1);
+            var hw = (_w0 + (_w1 - _w0) * t) / 2;
+            var hd = (_d0 + (_d1 - _d0) * t) / 2;
+            var r = Math.Min(_round, Math.Min(hw, hd));
+            var w1 = RoundRect(rel.Dot(_u), rel.Dot(_v), hw, hd, r);
+            var w2 = Math.Abs(along - _len / 2) - _len / 2;
+            var ox = Math.Max(w1, 0);
+            var oy = Math.Max(w2, 0);
+            return (Math.Min(Math.Max(w1, w2), 0) + Math.Sqrt(ox * ox + oy * oy)) * _scale;
+        }
+    }
+
+    /// <summary>
+    /// A shape with a taper (narrower or wider at the top), a twist (a turn from the bottom to the top) or a bend (the
+    /// whole shape curving toward +X). The point is moved back through the warp before the shape works out its distance,
+    /// and the distance is divided by how far the warp stretches the shape, so the mesher never skips a patch.
+    /// </summary>
+    sealed class Warped : Shape
+    {
+        readonly Shape _s;
+        readonly double _taper, _twist, _bend, _z0, _z1, _cx, _cy;
+
+        public Warped(Shape s, double taper, double twist, double bend)
+        {
+            _s = s;
+            (_taper, _twist, _bend) = (taper, twist, bend);
+            _cx = s.BoundCenter.X;
+            _cy = s.BoundCenter.Y;
+            (_z0, _z1) = Extent(s);
+            var span = Math.Max(_z1 - _z0, 1e-9);
+            var shear = Math.Abs(twist) * Math.PI / 180 * s.BoundRadius / span;
+            var stretch = Math.Max(Math.Max(taper, 1 / taper), Math.Sqrt(1 + shear * shear));
+            if (bend != 0)
+            {
+                // Undoing a bend stretches the inside of the curve, by r / (r - the shape's radius) at most.
+                var r = span / (Math.Abs(bend) * Math.PI / 180);
+                stretch = Math.Max(stretch, r / Math.Max(r - s.BoundRadius, r * 0.25));
+            }
+            Stretch = Math.Clamp(stretch, 1, 4);
+            BoundCenter = s.BoundCenter;
+            BoundRadius = s.BoundRadius * 1.5;
+            Steep = s.Steep * Stretch;
+        }
+
+        /// <summary>How far the warp stretches the shape (1 or more).</summary>
+        public double Stretch { get; }
+
+        public override double Distance(V p)
+        {
+            double x = p.X, y = p.Y, z = p.Z;
+            if (_bend != 0)
+            {
+                // The bend turns about a centre R to the +X side, so the top leans toward +X.
+                var sign = Math.Sign(_bend);
+                var r = Math.Max(_z1 - _z0, 1e-6) / (Math.Abs(_bend) * Math.PI / 180);
+                var px = _cx + sign * (x - _cx);
+                var dx = px - (_cx + r);
+                var dz = z - _z0;
+                var rho = Math.Sqrt(dx * dx + dz * dz);
+                var phi = Math.Atan2(dz, -dx);
+                x = _cx + sign * (r - rho);
+                z = _z0 + r * phi;
+            }
+            // How far up the shape this point is, taken after the bend is undone: z is the shape's own height.
+            var t = Math.Clamp((z - _z0) / Math.Max(_z1 - _z0, 1e-9), 0, 1);
+            if (_twist != 0)
+            {
+                var a = -_twist * Math.PI / 180 * t;
+                var (c, s) = (Math.Cos(a), Math.Sin(a));
+                var (nx, ny) = (x - _cx, y - _cy);
+                x = _cx + nx * c - ny * s;
+                y = _cy + nx * s + ny * c;
+            }
+            if (_taper != 1)
+            {
+                var f = 1 + (_taper - 1) * t;
+                x = _cx + (x - _cx) / f;
+                y = _cy + (y - _cy) / f;
+            }
+            return _s.Distance(new V(x, y, z)) / Stretch;
+        }
+
+        /// <summary>The shape's lowest and highest point, found by looking for surface points near its bound.</summary>
+        static (double Lo, double Hi) Extent(Shape s)
+        {
+            const int n = 16;
+            var r = s.BoundRadius;
+            var step = 2 * r / n;
+            double lo = double.MaxValue, hi = double.MinValue;
+            var hit = false;
+            for (var k = 0; k < n; k++)
+            for (var j = 0; j < n; j++)
+            for (var i = 0; i < n; i++)
+            {
+                var p = new V(s.BoundCenter.X - r + i * step, s.BoundCenter.Y - r + j * step, s.BoundCenter.Z - r + k * step);
+                if (Math.Abs(s.Distance(p)) > step) continue;
+                hit = true;
+                lo = Math.Min(lo, p.Z);
+                hi = Math.Max(hi, p.Z);
+            }
+            if (!hit) return (s.BoundCenter.Z - r, s.BoundCenter.Z + r);
+            // Look again, columns of the same grid but slices a quarter of the coarse step, and take the ends from the
+            // points that are inside the shape. The coarse pass counts any point near the surface, so its ends can be
+            // a whole step too far out; taking the inside points pulls them in again.
+            var fine = step / 4;
+            return Fine(s, r, n, step, fine, lo - step, hi + step) ?? (lo, hi);
+        }
+
+        /// <summary>The lowest and highest height where the shape is solid, found on fine slices (or null if none).</summary>
+        static (double Lo, double Hi)? Fine(Shape s, double r, int n, double step, double fine, double from, double to)
+        {
+            var slices = Math.Max(2, (int)Math.Ceiling((to - from) / fine));
+            double lo = double.MaxValue, hi = double.MinValue;
+            for (var j = 0; j < n; j++)
+            for (var i = 0; i < n; i++)
+            {
+                var x = s.BoundCenter.X - r + i * step;
+                var y = s.BoundCenter.Y - r + j * step;
+                var inside = false;
+                var low = 0.0;
+                for (var k = 0; k <= slices; k++)
+                {
+                    var z = from + (to - from) * k / slices;
+                    if (s.Distance(new V(x, y, z)) > 0) continue;
+                    if (!inside) low = z;
+                    inside = true;
+                    hi = Math.Max(hi, z);
+                }
+                if (inside) lo = Math.Min(lo, low);
+            }
+            if (lo > hi) return null;
+            return (lo - fine, hi + fine);
+        }
+    }
+
     /// <summary>The shape and its mirror image across X = 0 (the figure's middle, left to right): pairs that match.</summary>
     sealed class Mirrored : Shape
     {
@@ -176,6 +379,7 @@ public static class Sculpt
             _s = s;
             BoundCenter = new V(0, s.BoundCenter.Y, s.BoundCenter.Z);
             BoundRadius = Math.Abs(s.BoundCenter.X) + s.BoundRadius;
+            Steep = s.Steep;
         }
         public override double Distance(V p) => Math.Min(_s.Distance(p), _s.Distance(new V(-p.X, p.Y, p.Z)));
     }
@@ -284,6 +488,7 @@ public static class Sculpt
             _t = t;
             BoundCenter = s.BoundCenter;
             BoundRadius = s.BoundRadius + t.Depth / 2;
+            Steep = s.Steep;
         }
         public override double Distance(V p)
         {
@@ -373,19 +578,85 @@ public static class Sculpt
         }
     }
 
+    /// <summary>
+    /// Where two parts meet: a point on the seam, the direction from <c>b</c> into <c>a</c>, and the peg's diameter.
+    /// The part <c>a</c> gets a socket and the part <c>b</c> a peg, both cut flat on one side so they can't turn.
+    /// </summary>
+    public sealed class Join(string a, string b, V at, V axis, double size)
+    {
+        /// <summary>The gap all round the peg, so the parts still fit after printing.</summary>
+        public const double Gap = 0.15;
+
+        public string A { get; } = a;
+        public string B { get; } = b;
+        public V At { get; } = at;
+        /// <summary>From <c>b</c> into <c>a</c>, a unit vector.</summary>
+        public V Axis { get; } = axis.Normal;
+        /// <summary>The peg's diameter in mm.</summary>
+        public double Size { get; } = size;
+        /// <summary>The way the peg's flat faces: any unit vector across the axis, the same for the peg and its socket.</summary>
+        public V Flat { get; } = Across(axis.Normal);
+
+        static V Across(V axis)
+        {
+            var other = Math.Abs(axis.X) < 0.9 ? new V(1, 0, 0) : new V(0, 1, 0);
+            var c = axis.Cross(other);
+            return c.Length < 1e-9 ? axis.Cross(new V(0, 0, 1)).Normal : c.Normal;
+        }
+
+        /// <summary>How far along the axis a point is from the seam (positive on the <c>a</c> side).</summary>
+        public double H(V p) => (p - At).Dot(Axis);
+
+        /// <summary>The peg: a D-shaped cylinder sunk 0.5 mm into <c>b</c>, reaching <c>size</c> mm into <c>a</c>, with a chamfer at its tip.</summary>
+        public double Peg(V p) => D(p, 0, Size / 2, -0.5, Size, 0.4);
+
+        /// <summary>The socket: the same D, 0.15 mm bigger all round, from just below the seam to past the peg's tip.</summary>
+        public double Socket(V p) => D(p, Gap, Size / 2 + Gap, -0.1, Size + 0.4, 0);
+
+        double D(V p, double grow, double r, double h0, double h1, double chamfer)
+        {
+            var h = H(p);
+            var rel = p - At;
+            var across = rel - Axis * h;
+            // The key: the round side is cut flat at 0.6 of the size, so the peg can only go in one way.
+            var shrink = chamfer > 0 ? Math.Clamp(h - (h1 - chamfer), 0, chamfer) : 0;
+            var radial = Math.Max(across.Length - (r - shrink), across.Dot(Flat) - (Size * 0.3 + grow));
+            var along = Math.Max(h0 - h, h - h1);
+            var ox = Math.Max(radial, 0);
+            var oy = Math.Max(along, 0);
+            return Math.Min(Math.Max(radial, along), 0) + Math.Sqrt(ox * ox + oy * oy);
+        }
+    }
+
     // ---- the sculpt ------------------------------------------------------------------------------------------------
 
     public sealed class Model
     {
         public readonly List<Shape> Shapes = [];
+        /// <summary>Two parts meet here: a socket in <see cref="Join.A"/>, a peg on <see cref="Join.B"/>.</summary>
+        public readonly List<Join> Joins = [];
+        /// <summary>The parts to print, in order of first appearance ("main" for shapes with no part).</summary>
+        public readonly List<string> PartNames = [];
+        /// <summary>Where model files came from: their names, triangle counts and how long they took to read.</summary>
+        public readonly List<string> Sources = [];
+        /// <summary>Things about the model files that Claude should know before printing (open edges).</summary>
+        public readonly List<string> Warnings = [];
+        /// <summary>True when any shape names a part: only then is the model split into parts.</summary>
+        public bool HasParts;
         /// <summary>Cut flat at Z = 0, so it stands on the bed.</summary>
         public bool FlatBottom = true;
         /// <summary>The grid step in mm (smaller = finer and slower); 0 = chosen from the size.</summary>
         public double Detail;
 
-        /// <summary>The field: negative inside the part.</summary>
+        /// <summary>The field: negative inside the part. With parts, the sharp union of the parts' fields.</summary>
         public double Field(V p)
         {
+            if (HasParts)
+            {
+                var u = 1e9;
+                foreach (var part in PartNames) u = Math.Min(u, PartField(p, part));
+                return u;
+            }
             var d = 1e9;
             foreach (var s in Shapes)
             {
@@ -408,8 +679,19 @@ public static class Sculpt
         /// <summary>The textures on the shapes.</summary>
         public readonly List<Texture> Textures = [];
 
-        /// <summary>How fast the field can change, mm per mm (1 for exact distances; textures make it steeper).</summary>
-        public double Steepness => 1.5 + (Textures.Count == 0 ? 0 : Textures.Max(t => 3 * t.Depth / t.Size));
+        /// <summary>
+        /// How fast the field can change, mm per mm (1.5 for exact distances; a warp or a texture makes it steeper). The
+        /// mesher uses it to skip work, so a value that is too small makes holes.
+        /// </summary>
+        public double Steepness
+        {
+            get
+            {
+                var steep = 1.0;
+                foreach (var s in Shapes) steep = Math.Max(steep, s.Steep);
+                return Math.Max(1.5, steep * 1.5) + (Textures.Count == 0 ? 0 : Textures.Max(t => 3 * t.Depth / t.Size));
+            }
+        }
 
         /// <summary>The filament slots used, in order.</summary>
         public List<int> Colors => Shapes.Where(s => !s.Subtract).Select(s => s.Color).Distinct().Order().ToList();
@@ -434,7 +716,80 @@ public static class Sculpt
 
         /// <summary>The part in filament slot <paramref name="color"/> only.</summary>
         public double PieceField(V p, int color) => Math.Max(Field(p), Paint(p, color));
+
+        /// <summary>
+        /// One part's field: its own adding shapes, the subtracts with no part, the seam cut, and the peg or socket of
+        /// every join that names it. Parts never blend into each other.
+        /// </summary>
+        public double PartField(V p, string part)
+        {
+            var d = 1e9;
+            foreach (var s in Shapes)
+            {
+                if (s.Subtract)
+                {
+                    // A subtract with no part carves every part; one with a part carves only that part.
+                    if (s.Part != null && !SameName(s.Part, part)) continue;
+                    d = SmoothMax(d, -s.Distance(p), s.Blend);
+                }
+                else
+                {
+                    if (!SameName(s.Part ?? "main", part)) continue;
+                    if ((p - s.BoundCenter).Length - s.BoundRadius > d + s.Blend) continue;
+                    d = SmoothMin(d, s.Distance(p), s.Blend);
+                }
+            }
+            foreach (var j in Joins)
+            {
+                // The seam: a keeps its side of the plane, b keeps the other.
+                if (SameName(j.A, part)) d = Math.Max(d, -j.H(p));
+                if (SameName(j.B, part)) d = Math.Max(d, j.H(p));
+            }
+            foreach (var j in Joins)
+            {
+                if (SameName(j.B, part)) d = Math.Min(d, j.Peg(p));      // sharp union
+                if (SameName(j.A, part)) d = Math.Max(d, -j.Socket(p));   // sharp subtract
+            }
+            if (FlatBottom) d = Math.Max(d, -p.Z);
+            return d;
+        }
+
+        /// <summary>
+        /// Negative where a part is in filament slot <paramref name="color"/>: like <see cref="Paint"/> but over that
+        /// part's shapes only. The peg takes the part's first colour.
+        /// </summary>
+        public double PartPaint(V p, string part, int color)
+        {
+            var first = PartColor(part);
+            var d = first == color ? -1e9 : 1e9;
+            foreach (var s in Shapes)
+            {
+                if (s.Subtract || !SameName(s.Part ?? "main", part)) continue;
+                var e = s.Distance(p);
+                d = s.Color == color ? Math.Min(d, e) : Math.Max(d, -e);
+            }
+            foreach (var j in Joins)
+                if (SameName(j.B, part))
+                {
+                    var peg = j.Peg(p);
+                    d = first == color ? Math.Min(d, peg) : Math.Max(d, -peg);
+                }
+            return d;
+        }
+
+        /// <summary>One part in one filament slot only.</summary>
+        public double PieceField(V p, string part, int color) => Math.Max(PartField(p, part), PartPaint(p, part, color));
+
+        /// <summary>The filament slot of a part's first shape.</summary>
+        public int PartColor(string part) => Shapes.First(s => !s.Subtract && SameName(s.Part ?? "main", part)).Color;
+
+        /// <summary>The filament slots used by a part's shapes, in order.</summary>
+        public List<int> ColorsOfPart(string part) =>
+            Shapes.Where(s => !s.Subtract && SameName(s.Part ?? "main", part)).Select(s => s.Color).Distinct().Order().ToList();
     }
+
+    /// <summary>Part names are compared without regard to case.</summary>
+    static bool SameName(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     public static double SmoothMin(double a, double b, double k)
     {
@@ -444,6 +799,63 @@ public static class Sculpt
     }
 
     public static double SmoothMax(double a, double b, double k) => -SmoothMin(-a, -b, k);
+
+    /// <summary>
+    /// Signed distance from (px, py) to a closed 2D outline: negative inside. Exact (edge distances, sign from a
+    /// crossing count), so a profile or an outline can be any shape. Given clockwise or anticlockwise, it is the same.
+    /// </summary>
+    static double Poly(double px, double py, IReadOnlyList<double> xs, IReadOnlyList<double> ys)
+    {
+        var d = double.MaxValue;
+        var inside = false;
+        for (var i = 0; i < xs.Count; i++)
+        {
+            var j = i == 0 ? xs.Count - 1 : i - 1;
+            double xi = xs[i], yi = ys[i], xj = xs[j], yj = ys[j];
+            var ex = xj - xi;
+            var ey = yj - yi;
+            var wx = px - xi;
+            var wy = py - yi;
+            var t = Math.Clamp((wx * ex + wy * ey) / Math.Max(ex * ex + ey * ey, 1e-18), 0, 1);
+            var dx = wx - ex * t;
+            var dy = wy - ey * t;
+            d = Math.Min(d, dx * dx + dy * dy);
+            if (yi > py != yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return (inside ? -1 : 1) * Math.Sqrt(d);
+    }
+
+    /// <summary>Signed distance to a rounded rectangle of half sizes (hw, hd) and corner radius r.</summary>
+    static double RoundRect(double px, double py, double hw, double hd, double r)
+    {
+        var qx = Math.Abs(px) - hw + r;
+        var qy = Math.Abs(py) - hd + r;
+        var ox = Math.Max(qx, 0);
+        var oy = Math.Max(qy, 0);
+        return Math.Min(Math.Max(qx, qy), 0) + Math.Sqrt(ox * ox + oy * oy) - r;
+    }
+
+    /// <summary>A 2D profile run through Catmull-Rom, eight points between each pair, so it comes out round.</summary>
+    static List<(double R, double Z)> Smooth2(IReadOnlyList<(double R, double Z)> pts)
+    {
+        var smooth = new List<(double R, double Z)>();
+        for (var i = 0; i < pts.Count - 1; i++)
+        {
+            var p0 = pts[Math.Max(i - 1, 0)];
+            var p1 = pts[i];
+            var p2 = pts[i + 1];
+            var p3 = pts[Math.Min(i + 2, pts.Count - 1)];
+            for (var s = 0; s < 8; s++)
+            {
+                var t = s / 8.0;
+                double t2 = t * t, t3 = t2 * t;
+                smooth.Add((Math.Max(0, (p1.R * 2 + (p2.R - p0.R) * t + (p0.R * 2 - p1.R * 5 + p2.R * 4 - p3.R) * t2 + (p1.R * 3 - p0.R - p2.R * 3 + p3.R) * t3) * 0.5),
+                            (p1.Z * 2 + (p2.Z - p0.Z) * t + (p0.Z * 2 - p1.Z * 5 + p2.Z * 4 - p3.Z) * t2 + (p1.Z * 3 - p0.Z - p2.Z * 3 + p3.Z) * t3) * 0.5));
+            }
+        }
+        smooth.Add(pts[^1]);
+        return smooth;
+    }
 
     static double Num(JsonNode? n, string what)
     {
@@ -458,6 +870,12 @@ public static class Sculpt
         throw new InvalidOperationException($"{what} needs [x, y, z] in mm.");
     }
 
+    static (double A, double B) Pair(JsonNode? n, string what)
+    {
+        if (n is JsonArray { Count: 2 } a) return (Num(a[0], what), Num(a[1], what));
+        throw new InvalidOperationException($"{what} needs [width, depth] in mm.");
+    }
+
     static double Positive(JsonNode? n, string what)
     {
         var d = Num(n, what);
@@ -468,6 +886,7 @@ public static class Sculpt
     public static Model Parse(JsonArray shapes, double smooth, bool flatBottom, double detail)
     {
         var m = new Model { FlatBottom = flatBottom, Detail = detail };
+        var joins = new List<(string A, string B, V At, V Axis, double Size)>();
         var i = 0;
         foreach (var node in shapes)
         {
@@ -475,6 +894,21 @@ public static class Sculpt
             if (node is not JsonObject o) throw new InvalidOperationException($"Shape {i} isn't an object.");
             var type = o["type"]?.ToString().Trim().ToLowerInvariant() ?? "";
             string W(string key) => $"Shape {i} ({type}) {key}";
+            if (type == "join")
+            {
+                // Where two parts meet. Kept apart from the shapes: a join adds no material of its own.
+                string Name(string key)
+                {
+                    if (o[key] is JsonValue v && v.ToString().Trim() is { Length: > 0 } name) return name;
+                    throw new InvalidOperationException($"Join {i} needs a part name in \"{key}\".");
+                }
+                var axis = o["axis"] is null ? new V(0, 0, 1) : Vec(o["axis"], $"Join {i} axis");
+                if (axis.Length < 1e-9) throw new InvalidOperationException($"Join {i} axis can't be [0, 0, 0].");
+                var size = o["size"] is null ? 5 : Num(o["size"], $"Join {i} size");
+                if (size <= 0) throw new InvalidOperationException($"Join {i} size must be more than 0.");
+                joins.Add((Name("a"), Name("b"), Vec(o["at"], $"Join {i} at"), axis, Math.Clamp(size, 2, 12)));
+                continue;
+            }
             Turn? turn = o["rotate"] is JsonArray ? new Turn(Vec(o["rotate"], W("rotate"))) : null;
             Shape s;
             switch (type)
@@ -559,8 +993,123 @@ public static class Sculpt
                     s = new Tube(pts, ra, rb);
                     break;
                 }
+                case "revolve":
+                {
+                    // A profile of [radius, height] points, spun round local Z.
+                    var c = Vec(o["center"], W("center"));
+                    if (o["profile"] is not JsonArray { Count: >= 2 } prof)
+                        throw new InvalidOperationException($"{W("profile")} needs 2 or more [radius, height] points.");
+                    var pts = prof.Select((n, k) =>
+                    {
+                        if (n is not JsonArray { Count: 2 } a) throw new InvalidOperationException($"{W($"profile point {k + 1}")} needs [radius, height].");
+                        var r = Num(a[0], W($"profile point {k + 1} radius"));
+                        if (r < 0) throw new InvalidOperationException($"{W($"profile point {k + 1}")}: the radius can't be below 0.");
+                        return (R: r, Z: Num(a[1], W($"profile point {k + 1} height")));
+                    }).ToList();
+                    if (o["smooth"] is JsonValue sv2 && sv2.TryGetValue<bool>(out var smoothProfile) && smoothProfile) pts = Smooth2(pts);
+                    var rs = pts.Select(p => p.R).ToList();
+                    var zs = pts.Select(p => p.Z).ToList();
+                    // Close the profile along the axis when an end isn't on it, so an open outline still makes a solid.
+                    if (rs[0] > 0) { rs.Insert(0, 0); zs.Insert(0, zs[0]); }
+                    if (rs[^1] > 0) { rs.Add(0); zs.Add(zs[^1]); }
+                    var zmid = (zs.Min() + zs.Max()) / 2;
+                    var maxR = rs.Max();
+                    s = new Revolve(c, rs, zs, turn)
+                    {
+                        BoundCenter = c + (turn?.ToWorld(new V(0, 0, zmid)) ?? new V(0, 0, zmid)),
+                        BoundRadius = Math.Sqrt(maxR * maxR + Math.Pow((zs.Max() - zs.Min()) / 2, 2)),
+                    };
+                    break;
+                }
+                case "extrude":
+                {
+                    // A 2D outline in X-Y, pushed up through local Z, with a bevel on both faces.
+                    var c = Vec(o["center"], W("center"));
+                    if (o["outline"] is not JsonArray { Count: >= 3 } ol)
+                        throw new InvalidOperationException($"{W("outline")} needs 3 or more [x, y] points.");
+                    var xs = new List<double>();
+                    var ys = new List<double>();
+                    var k = 0;
+                    foreach (var n in ol)
+                    {
+                        k++;
+                        if (n is not JsonArray { Count: 2 } a) throw new InvalidOperationException($"{W($"outline point {k}")} needs [x, y].");
+                        xs.Add(Num(a[0], W($"outline point {k} x")));
+                        ys.Add(Num(a[1], W($"outline point {k} y")));
+                    }
+                    var height = Positive(o["height"], W("height"));
+                    var narrow = Math.Min(xs.Max() - xs.Min(), ys.Max() - ys.Min());
+                    var bevel = o["bevel"] is null ? 0 : Math.Clamp(Num(o["bevel"], W("bevel")), 0, Math.Min(height / 2, narrow / 2) * 0.99);
+                    var rx = Math.Max(Math.Abs(xs.Min()), Math.Abs(xs.Max()));
+                    var ry = Math.Max(Math.Abs(ys.Min()), Math.Abs(ys.Max()));
+                    s = new Extrude(c, xs, ys, height, bevel, turn)
+                    {
+                        BoundCenter = c,
+                        BoundRadius = Math.Sqrt(rx * rx + ry * ry + height * height / 4),
+                    };
+                    break;
+                }
+                case "loft":
+                {
+                    var a = Vec(o["from"], W("from"));
+                    var b = Vec(o["to"], W("to"));
+                    if ((b - a).Length < 1e-6) throw new InvalidOperationException($"{W("from/to")} must differ.");
+                    var (fw, fd) = Pair(o["size_from"], W("size_from"));
+                    var (tw, td) = Pair(o["size_to"], W("size_to"));
+                    if (fw <= 0 || fd <= 0 || tw <= 0 || td <= 0)
+                        throw new InvalidOperationException($"{W("size_from/size_to")} must all be more than 0.");
+                    var round = o["round"] is null ? 0 : Math.Max(0, Num(o["round"], W("round")));
+                    s = new Loft(a, b, fw, fd, tw, td, round)
+                    {
+                        BoundCenter = (a + b) * 0.5,
+                        BoundRadius = (b - a).Length / 2 + Math.Max(Math.Max(fw, fd), Math.Max(tw, td)) / 2 + round,
+                    };
+                    break;
+                }
+                case "mesh":
+                {
+                    // A model file's surface as a shape: the toy finish, colours, pegs or a hollow on any model.
+                    var file = o["file"]?.ToString() ?? throw new InvalidOperationException($"{W("file")} needs a model file, like \"fox_live.stl\".");
+                    var at = o["at"] is null ? new V(0, 0, 0) : Vec(o["at"], W("at"));
+                    if (o["height"] is not null && o["scale"] is not null)
+                        throw new InvalidOperationException($"{W("height")}: give height or scale, not both.");
+                    var height = 0.0;
+                    if (o["height"] is not null)
+                    {
+                        height = Num(o["height"], W("height"));
+                        if (height <= 0) throw new InvalidOperationException($"{W("height")} must be more than 0.");
+                    }
+                    var scale = 0.0;
+                    if (o["scale"] is not null)
+                    {
+                        scale = Num(o["scale"], W("scale"));
+                        if (scale <= 0) throw new InvalidOperationException($"{W("scale")} must be more than 0.");
+                    }
+                    var path = MeshFile.Locate(file);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var from = MeshFile.Read(path);
+                    var ms = new MeshShape(from, Path.GetFileName(path), at, height, scale, turn);
+                    watch.Stop();
+                    m.Sources.Add($"{Path.GetFileName(path)}: {ms.Triangles:N0} triangles, read in {watch.Elapsed.TotalSeconds:0.00} s");
+                    if (ms.OpenEdges > 0)
+                        m.Warnings.Add($"The model {Path.GetFileName(path)} has {ms.OpenEdges:N0} open edges; the winding number closes small holes, but check the preview.");
+                    s = ms;
+                    break;
+                }
                 default:
-                    throw new InvalidOperationException($"Shape {i}: unknown type \"{type}\" (sphere, ellipsoid, capsule, cylinder, box, torus, cone, wedge, tube).");
+                    throw new InvalidOperationException($"Shape {i}: unknown type \"{type}\" (sphere, ellipsoid, capsule, cylinder, box, torus, cone, wedge, tube, revolve, extrude, loft, mesh).");
+            }
+            // A taper, twist or bend warps the shape before anything else is done with it.
+            if (o["taper"] is not null || o["twist"] is not null || o["bend"] is not null)
+                s = new Warped(s,
+                    o["taper"] is null ? 1 : Math.Clamp(Num(o["taper"], W("taper")), 0.05, 20),
+                    o["twist"] is null ? 0 : Num(o["twist"], W("twist")),
+                    o["bend"] is null ? 0 : Num(o["bend"], W("bend")));
+            // A wall with an empty inside: after the warps (so the wall follows them) and before the texture.
+            if (o["hollow"] is not null)
+            {
+                var wall = Num(o["hollow"], W("hollow"));
+                if (wall > 0) s = new Hollowed(s, Math.Max(0.8, wall));
             }
             if (o["texture"] is JsonObject to)
             {
@@ -577,6 +1126,11 @@ public static class Sculpt
             }
             if (o["mirror"] is JsonValue mv && mv.TryGetValue<bool>(out var mirror) && mirror) s = new Mirrored(s);
             s.Subtract = o["subtract"] is JsonValue sv && sv.TryGetValue<bool>(out var sub) && sub;
+            if (o["part"] is not null)
+            {
+                if (o["part"]!.ToString().Trim() is not { Length: > 0 } pn) throw new InvalidOperationException($"{W("part")} needs a name, like \"head\".");
+                s.Part = pn;
+            }
             s.Blend = o["blend"] is null ? smooth : Math.Max(0, Num(o["blend"], W("blend")));
             if (o["color"] is not null)
             {
@@ -587,6 +1141,23 @@ public static class Sculpt
             m.Shapes.Add(s);
         }
         if (!m.Shapes.Any(s => !s.Subtract)) throw new InvalidOperationException("A sculpt needs at least one shape that adds material.");
+        foreach (var s in m.Shapes.Where(s => !s.Subtract))
+        {
+            var name = s.Part ?? "main";
+            if (!m.PartNames.Any(n => SameName(n, name))) m.PartNames.Add(name);
+            if (s.Part != null) m.HasParts = true;
+        }
+        if (joins.Count > 0 && !m.HasParts)
+            throw new InvalidOperationException("A join needs parts: give the shapes a \"part\" name first, like \"head\" and \"body\".");
+        foreach (var (a, b, at, axis, size) in joins)
+        {
+            if (SameName(a, b)) throw new InvalidOperationException($"A join can't join \"{a}\" to itself.");
+            if (!m.PartNames.Any(n => SameName(n, a)))
+                throw new InvalidOperationException($"A join names the part \"{a}\", but no shape has that part.");
+            if (!m.PartNames.Any(n => SameName(n, b)))
+                throw new InvalidOperationException($"A join names the part \"{b}\", but no shape has that part.");
+            m.Joins.Add(new Join(m.PartNames.First(n => SameName(n, a)), m.PartNames.First(n => SameName(n, b)), at, axis, size));
+        }
         return m;
     }
 
@@ -645,17 +1216,167 @@ public static class Sculpt
         return (new V(x0, y0, z0), new V(x1, y1, z1), StepFor(new V(x1 - x0, y1 - y0, z1 - z0), m.Detail, finest));
     }
 
+    /// <summary>
+    /// Where one part can be: its own adding shapes, plus the room a peg it carries needs past the seam. The grid step
+    /// is the whole model's, so every part has the same detail.
+    /// </summary>
+    static (V Lo, V Hi, double H) Frame(Model m, string part)
+    {
+        double x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+        void Grow(V c, double r)
+        {
+            x0 = Math.Min(x0, c.X - r); x1 = Math.Max(x1, c.X + r);
+            y0 = Math.Min(y0, c.Y - r); y1 = Math.Max(y1, c.Y + r);
+            z0 = Math.Min(z0, c.Z - r); z1 = Math.Max(z1, c.Z + r);
+        }
+        foreach (var s in m.Shapes.Where(s => !s.Subtract && SameName(s.Part ?? "main", part)))
+            Grow(s.BoundCenter, s.BoundRadius + s.Blend);
+        foreach (var j in m.Joins.Where(j => SameName(j.B, part)))
+            Grow(j.At + j.Axis * (j.Size / 2), j.Size);
+        if (m.FlatBottom) z0 = Math.Max(z0, 0);
+        if (z1 <= z0) throw new InvalidOperationException($"Part \"{part}\" has nothing above the bed (Z = 0).");
+        return (new V(x0, y0, z0), new V(x1, y1, z1), Frame(m).H);
+    }
+
     public static Mesh Build(Model m, CancellationToken ct = default)
     {
         var (lo, hi, h) = Frame(m);
+        SetFar(m, h);
         return Build(m.Field, lo, hi, h, m.Steepness, ct);
     }
+
+    /// <summary>How far from the surface a coarse cell can be and still hold the surface: a point of the cell is at
+    /// most half the cell's diagonal from one of its corners, plus a margin.</summary>
+    static double Near(double h, double steep) => steep * 2.6 * h * Math.Sqrt(3);
+
+    /// <summary>Tells each imported model how far the mesher looks, so a point far from its surface is answered without
+    /// searching its whole tree.</summary>
+    static void SetFar(Model m, double h)
+    {
+        var far = 2 * Near(h, m.Steepness);
+        foreach (var s in m.Shapes) if (s is MeshShape shape) shape.Far = far;
+    }
+
+    /// <summary>How long each part of the last build took, for the log.</summary>
+    public static string? LastTiming;
 
     /// <summary>The part in one filament slot (see <see cref="Model.Paint"/>), on the same grid as the whole part.</summary>
     public static Mesh BuildPiece(Model m, int color, CancellationToken ct = default)
     {
         var (lo, hi, h) = Frame(m);
+        SetFar(m, h);
         return Build(p => m.PieceField(p, color), lo, hi, h, m.Steepness, ct);
+    }
+
+    /// <summary>One part of the sculpt, on the whole model's grid.</summary>
+    public static Mesh BuildPart(Model m, string part, CancellationToken ct = default)
+    {
+        var (lo, hi, h) = Frame(m, part);
+        SetFar(m, h);
+        return Build(p => m.PartField(p, part), lo, hi, h, m.Steepness, ct);
+    }
+
+    /// <summary>One colour of one part, on the same grid as the part.</summary>
+    public static Mesh BuildPiece(Model m, string part, int color, CancellationToken ct = default)
+    {
+        var (lo, hi, h) = Frame(m, part);
+        SetFar(m, h);
+        return Build(p => m.PieceField(p, part, color), lo, hi, h, m.Steepness, ct);
+    }
+
+    /// <summary>
+    /// Turns a part so its best flat face lies on the bed, then sits it there with Z starting at 0 and X/Y centred.
+    /// <paramref name="seams"/> are the ways out of the part at each of its seams.
+    /// </summary>
+    public static Mesh LayFlat(Mesh mesh, IReadOnlyList<V>? seams = null) => Lay(mesh, Down(mesh, seams));
+
+    /// <summary>
+    /// The way a part should go down: the way with the biggest flat contact (any of the six axes, or a seam's way out).
+    /// Two ways within 5% of each other pick the lower part.
+    /// </summary>
+    public static V Down(Mesh mesh, IReadOnlyList<V>? seams = null)
+    {
+        var ways = new List<V> { new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1) };
+        if (seams != null) ways.AddRange(seams.Where(s => s.Length > 1e-9).Select(s => s.Normal));
+        var flat = Math.Cos(10 * Math.PI / 180);
+        var best = new V(0, 0, -1);
+        double bestArea = -1, bestHeight = 0;
+        foreach (var n in ways)
+        {
+            double top = double.MinValue, bottom = double.MaxValue;
+            foreach (var v in mesh.Vertices) { var d = v.Dot(n); top = Math.Max(top, d); bottom = Math.Min(bottom, d); }
+            // The contact area: triangles facing this way, all of them at the part's extreme.
+            double area = 0;
+            foreach (var (a, b, c) in mesh.Triangles)
+            {
+                V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
+                if (Math.Min(pa.Dot(n), Math.Min(pb.Dot(n), pc.Dot(n))) < top - 0.2) continue;
+                var cross = (pb - pa).Cross(pc - pa);
+                var len = cross.Length;
+                if (len < 1e-12 || cross.Dot(n) / len < flat) continue;
+                area += len / 2;
+            }
+            var height = top - bottom;
+            if (bestArea < 0 || area > bestArea * 1.05 || (area >= bestArea * 0.95 && height < bestHeight))
+            {
+                best = n;
+                bestArea = Math.Max(area, 0);
+                bestHeight = height;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>The turn that puts <paramref name="down"/> to -Z, worked out for one point.</summary>
+    static V TurnV(V v, V down)
+    {
+        var n = down.Normal;
+        var axis = n.Cross(new V(0, 0, -1));
+        var sin = axis.Length;
+        var cos = n.Dot(new V(0, 0, -1));
+        if (sin < 1e-9) return cos > 0 ? v : new V(v.X, -v.Y, -v.Z);   // already down, or straight up: half a turn
+        var u = axis * (1 / sin);
+        var a = Math.Atan2(sin, cos);
+        var (c, s) = (Math.Cos(a), Math.Sin(a));
+        return v * c + u.Cross(v) * s + u * (u.Dot(v) * (1 - c));
+    }
+
+    /// <summary>
+    /// Where a part lands once it is turned: its lowest point to Z = 0 and its middle to X/Y = 0. Worked out from the
+    /// whole part, so its colour pieces can take the same turn and move and still fit together.
+    /// </summary>
+    public static V MoveFor(Mesh mesh, V down)
+    {
+        double x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9;
+        foreach (var v in mesh.Vertices)
+        {
+            var t = TurnV(v, down);
+            x0 = Math.Min(x0, t.X); x1 = Math.Max(x1, t.X);
+            y0 = Math.Min(y0, t.Y); y1 = Math.Max(y1, t.Y);
+            z0 = Math.Min(z0, t.Z);
+        }
+        return new V(-(x0 + x1) / 2, -(y0 + y1) / 2, -z0);
+    }
+
+    /// <summary>The mesh turned and moved by a placement (see <see cref="MoveFor"/>).</summary>
+    public static Mesh Place(Mesh mesh, V down, V move)
+    {
+        var made = new Mesh();
+        made.Triangles.AddRange(mesh.Triangles);
+        foreach (var v in mesh.Vertices) made.Vertices.Add(TurnV(v, down) + move);
+        return made;
+    }
+
+    /// <summary>Turns a mesh so <paramref name="down"/> points to -Z, then sits it on the bed and centres X/Y.</summary>
+    public static Mesh Lay(Mesh mesh, V down) => Place(mesh, down, MoveFor(mesh, down));
+
+    /// <summary>The same mesh moved by <paramref name="by"/>.</summary>
+    public static Mesh Shift(Mesh mesh, V by)
+    {
+        var made = new Mesh();
+        made.Triangles.AddRange(mesh.Triangles);
+        foreach (var v in mesh.Vertices) made.Vertices.Add(v + by);
+        return made;
     }
 
     /// <summary>
@@ -671,6 +1392,7 @@ public static class Sculpt
         int nx = (int)Math.Ceiling((x1 - x0) / h) + 3, ny = (int)Math.Ceiling((y1 - y0) / h) + 3, nz = (int)Math.Ceiling((z1 - z0) / h) + 3;
         V At(int i, int j, int k) => new(x0 + i * h, y0 + j * h, z0 + k * h);
 
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         // The coarse grid: a point every Cs fine steps.
         const int Cs = 4;
         int mx = (nx - 1) / Cs + 2, my = (ny - 1) / Cs + 2, mz = (nz - 1) / Cs + 2;
@@ -682,9 +1404,9 @@ public static class Sculpt
             for (var i = 0; i < mx; i++)
                 coarse[CIndex(i, j, k)] = (float)f(At(i * Cs, j * Cs, k * Cs));
         });
-        // A coarse cell the surface can't reach: every corner further from it than the cell is across.
-        var reach = steep * Cs * h * Math.Sqrt(3) * 1.25;
 
+        // A coarse cell the surface can't reach: every corner further from it than a point of the cell can be.
+        var reach = Near(h, steep);
         var field = new float[(long)nx * ny * nz];
         long Index(int i, int j, int k) => ((long)k * ny + j) * nx + i;
         Parallel.For(0, nz, new ParallelOptions { CancellationToken = ct }, k =>
@@ -711,6 +1433,9 @@ public static class Sculpt
                 }
             }
         });
+
+        var fill = clock.Elapsed.TotalSeconds;
+        clock.Restart();
 
         // A vertex in each cell the surface passes through, at the average of where it crosses the cell's edges.
         int cx = nx - 1, cy = ny - 1, cz = nz - 1;
@@ -750,24 +1475,26 @@ public static class Sculpt
 
         // Pull each vertex onto the surface itself (sharper detail than the grid), never more than a step.
         var verts = mesh.Vertices;
-        var e = h * 0.05;
+        var e = h * 0.02;
         Parallel.For(0, verts.Count, new ParallelOptions { CancellationToken = ct }, vi =>
         {
             var p0 = verts[vi];
             var p = p0;
-            for (var it = 0; it < 3; it++)
+            for (var it = 0; it < 6; it++)
             {
                 var fp = f(p);
-                var g = new V(f(p + new V(e, 0, 0)) - f(p - new V(e, 0, 0)),
-                              f(p + new V(0, e, 0)) - f(p - new V(0, e, 0)),
-                              f(p + new V(0, 0, e)) - f(p - new V(0, 0, e))) * (1 / (2 * e));
+                if (Math.Abs(fp) < h * 0.01) break;   // already on the surface: most vertices need one check
+                // Forward differences: three more field calls, not six. A distance field makes them good enough,
+                // and the half step keeps the wobble on a bent surface out.
+                var g = new V(f(p + new V(e, 0, 0)) - fp, f(p + new V(0, e, 0)) - fp, f(p + new V(0, 0, e)) - fp) * (1 / e);
                 var g2 = g.Dot(g);
                 if (g2 < 1e-9) break;
-                p -= g * (fp / g2);
+                p -= g * (fp / g2 * 0.6);
             }
             var move = p - p0;
             verts[vi] = move.Length > h ? p0 + move.Normal * h : p;
         });
+        LastTiming = $"field {fill:0.00} s, vertices and pull {clock.Elapsed.TotalSeconds:0.00} s";
 
         // A face for each grid edge the surface crosses: the four cells around it, turned to face outwards.
         void Quad(int a, int b, int c, int d, bool outward)
@@ -792,7 +1519,42 @@ public static class Sculpt
                 Quad(CV(i - 1, j - 1, k), CV(i, j - 1, k), CV(i, j, k), CV(i - 1, j, k), inside);
         }
         if (mesh.Triangles.Count == 0) throw new InvalidOperationException("The shapes make nothing (everything was carved away, or it's all below the bed).");
-        return mesh;
+        return WithoutSpecks(mesh);
+    }
+
+    /// <summary>
+    /// Drops specks: a separate bit of a handful of triangles that no printer could make, such as the sliver a small
+    /// hole in an imported model leaves in its plane.
+    /// </summary>
+    static Mesh WithoutSpecks(Mesh mesh)
+    {
+        var parent = Enumerable.Range(0, mesh.Vertices.Count).ToArray();
+        int Find(int x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
+        foreach (var (a, b, c) in mesh.Triangles) { parent[Find(a)] = Find(b); parent[Find(b)] = Find(c); }
+        var volume = new Dictionary<int, double>();
+        var count = new Dictionary<int, int>();
+        foreach (var t in mesh.Triangles)
+        {
+            var root = Find(t.A);
+            volume[root] = volume.GetValueOrDefault(root) + mesh.Vertices[t.A].Dot(mesh.Vertices[t.B].Cross(mesh.Vertices[t.C])) / 6;
+            count[root] = count.GetValueOrDefault(root) + 1;
+        }
+        if (volume.Count < 2) return mesh;
+        // Keep everything but a speck: under 0.5 mm³, or under half a percent of the biggest bit, in a few triangles.
+        var big = volume.Values.Max(Math.Abs);
+        var keep = volume.Where(v => Math.Abs(v.Value) >= Math.Max(0.5, big * 0.005) && count[v.Key] >= 8)
+            .Select(v => v.Key).ToHashSet();
+        if (keep.Count == volume.Count || keep.Count == 0) return mesh;
+        var made = new Mesh();
+        var map = new Dictionary<int, int>();
+        int Map(int i)
+        {
+            if (!map.TryGetValue(i, out var at)) { at = map[i] = made.Vertices.Count; made.Vertices.Add(mesh.Vertices[i]); }
+            return at;
+        }
+        foreach (var (a, b, c) in mesh.Triangles)
+            if (keep.Contains(Find(a))) made.Triangles.Add((Map(a), Map(b), Map(c)));
+        return made;
     }
 
     // ---- preview picture ---------------------------------------------------------------------------------------------
@@ -915,15 +1677,44 @@ public static class Sculpt
     /// <summary>A close-up picture to make: the views centred on <c>Center</c>, <c>Size</c> mm across.</summary>
     public sealed record CloseUp(V Center, double Size, string Label);
 
+    /// <summary>One part of a sculpt: its laid-flat STL, the STLs of its colours, and the size it prints at.</summary>
+    public sealed record PartResult(string Part, string Stl, List<(int Color, string Stl)> ColorStls, V Size, int Color,
+                                    string? PegFor = null, string? SocketFor = null);
+
     public sealed record Result(string Stl, string Preview, V Size, double Volume, int Triangles, List<double> Pieces)
     {
-        /// <summary>One STL per filament slot, when the sculpt has more than one colour.</summary>
+        /// <summary>One STL per filament slot, when the sculpt has more than one colour and no parts.</summary>
         public List<(int Color, string Stl)> ColorStls { get; init; } = [];
         public List<(CloseUp Spec, string Png)> CloseUps { get; init; } = [];
+        /// <summary>One entry per part, when the sculpt uses parts.</summary>
+        public List<PartResult> Parts { get; init; } = [];
+        /// <summary>A picture of every part laid flat, side by side.</summary>
+        public string? PartsPng { get; init; }
+        /// <summary>Things to know before printing: a part in pieces, a thin wall round a peg hole, open edges.</summary>
+        public List<string> Warnings { get; init; } = [];
+        /// <summary>The model files in this sculpt: their names, triangle counts and how long they took to read.</summary>
+        public List<string> Sources { get; init; } = [];
         public double Step { get; init; }
-        /// <summary>The project with the colours as one object's parts (made afterwards, by the slicer).</summary>
+        /// <summary>The project with the colours as one object's parts, or one object per part (made by the slicer).</summary>
         public string? Project { get; set; }
         public string? ProjectNote { get; set; }
+
+        /// <summary>The files for the project as (object, filament slot, STL): one object per part, else one object.</summary>
+        public List<(int Object, int Color, string Stl)> AssemblePieces()
+        {
+            if (Parts.Count > 0)
+            {
+                var list = new List<(int, int, string)>();
+                for (var i = 0; i < Parts.Count; i++)
+                {
+                    var p = Parts[i];
+                    if (p.ColorStls.Count > 0) foreach (var (color, stl) in p.ColorStls) list.Add((i + 1, color, stl));
+                    else list.Add((i + 1, p.Color, p.Stl));
+                }
+                return list;
+            }
+            return ColorStls.Select(c => (1, c.Color, c.Stl)).ToList();
+        }
     }
 
     /// <summary>The mesh's triangles grouped by the filament slot painted where each one is.</summary>
@@ -931,13 +1722,23 @@ public static class Sculpt
     {
         if (colors.Count < 2) return [(colors[0], mesh)];
         var slot = new int[mesh.Triangles.Count];
+        var partNames = m.PartNames;
         Parallel.For(0, mesh.Triangles.Count, t =>
         {
             var (a, b, c) = mesh.Triangles[t];
             V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
             // Just inside the surface, under the middle of the triangle.
             var at = (pa + pb + pc) * (1.0 / 3) - (pb - pa).Cross(pc - pa).Normal * 0.05;
-            slot[t] = colors.FirstOrDefault(k => m.Paint(at, k) < 0, colors[0]);
+            if (!m.HasParts) { slot[t] = colors.FirstOrDefault(k => m.Paint(at, k) < 0, colors[0]); return; }
+            // With parts: the part this bit of surface belongs to, painted by that part's own colours.
+            var part = partNames[0];
+            var best = m.PartField(at, part);
+            foreach (var other in partNames.Skip(1))
+            {
+                var d = m.PartField(at, other);
+                if (d < best) { best = d; part = other; }
+            }
+            slot[t] = colors.FirstOrDefault(k => m.PartPaint(at, part, k) < 0, colors[0]);
         });
         return colors.Select(k =>
         {
@@ -963,6 +1764,7 @@ public static class Sculpt
                               IReadOnlyList<CloseUp>? closeUps = null, Func<int, (byte R, byte G, byte B)?>? tints = null)
     {
         var safe = Safe(name);
+        var whole = Frame(m);
         var mesh = Build(m, ct);
         var stl = Path.Combine(folder, safe + ".stl");
         var png = Path.Combine(folder, safe + "-preview.png");
@@ -972,7 +1774,64 @@ public static class Sculpt
         // the pieces themselves would show ragged seams where two of them meet).
         var colors = m.Colors;
         var colorStls = new List<(int, string)>();
-        if (colors.Count > 1)
+        var partResults = new List<PartResult>();
+        var warnings = new List<string>(m.Warnings);
+        string? partsPng = null;
+        const int panel = 480;
+        if (m.HasParts)
+        {
+            // Each part on its own, laid on its flattest side, so it prints in one colour with no supports.
+            var laid = new List<(Mesh Mesh, (byte R, byte G, byte B) Color)>();
+            double nextX = 0;
+            foreach (var part in m.PartNames)
+            {
+                ct.ThrowIfCancellationRequested();
+                var made = BuildPart(m, part, ct);
+                var seams = new List<V>();
+                foreach (var j in m.Joins.Where(j => SameName(j.B, part))) seams.Add(j.Axis);
+                foreach (var j in m.Joins.Where(j => SameName(j.A, part))) seams.Add(j.Axis * -1);
+                var down = Down(made, seams);
+                // One turn and move for the part and for all of its colour pieces, so they still line up.
+                var move = MoveFor(made, down);
+                var flat = Place(made, down, move);
+                var file = Path.Combine(folder, $"{safe}-{Safe(part)}.stl");
+                WriteStl(flat, file, $"{safe} {part}");
+                var mine = new List<(int Color, string Stl)>();
+                var shown = new List<(int Color, Mesh Mesh)>();
+                var partColors = m.ColorsOfPart(part);
+                if (partColors.Count > 1)
+                    foreach (var c in partColors)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        Mesh piece;
+                        try { piece = BuildPiece(m, part, c, ct); }
+                        catch (InvalidOperationException) { continue; }   // painted over everywhere: nothing of it shows
+                        var cf = Path.Combine(folder, $"{safe}-{Safe(part)}-color{c}.stl");
+                        WriteStl(Place(piece, down, move), cf, $"{safe} {part} colour {c}");
+                        mine.Add((c, cf));
+                        shown.Add((c, piece));
+                    }
+                var pieces = made.Pieces();
+                if (pieces.Count > 1)
+                    warnings.Add($"The {part} prints as {pieces.Count} pieces that don't touch: check that its shapes overlap.");
+                partResults.Add(new PartResult(part, file, mine, flat.Max - flat.Min, m.PartColor(part),
+                    m.Joins.FirstOrDefault(j => SameName(j.B, part))?.A,
+                    m.Joins.FirstOrDefault(j => SameName(j.A, part))?.B));
+                // The parts picture shows each colour in its own tint, where it sits on the part.
+                var offset = new V(nextX - flat.Min.X, 0, 0);
+                if (shown.Count == 0)
+                    laid.Add((Shift(flat, offset), tints?.Invoke(m.PartColor(part)) ?? SlotColors[m.PartColor(part) - 1]));
+                else
+                    foreach (var (c, pm) in shown)
+                        laid.Add((Shift(Place(pm, down, move), offset), tints?.Invoke(c) ?? SlotColors[c - 1]));
+                nextX += flat.Max.X - flat.Min.X + 10;
+            }
+            warnings.AddRange(JoinWarnings(m));
+            partsPng = Path.Combine(folder, safe + "-parts.png");
+            SavePng(Render(laid, panel), panel * 2, panel * 2, partsPng);
+        }
+        else if (colors.Count > 1)
+        {
             foreach (var c in colors)
             {
                 ct.ThrowIfCancellationRequested();
@@ -983,9 +1842,9 @@ public static class Sculpt
                 WriteStl(piece, file, $"{safe} colour {c}");
                 colorStls.Add((c, file));
             }
+        }
         var parts = Painted(m, mesh, colors).Select(p => (p.Mesh, tints?.Invoke(p.Color) ?? SlotColors[p.Color - 1])).ToList();
 
-        const int panel = 480;
         SavePng(Render(parts, panel), panel * 2, panel * 2, png);
         var shots = new List<(CloseUp, string)>();
         var n = 0;
@@ -997,12 +1856,46 @@ public static class Sculpt
             SavePng(Render(parts, panel, cu.Center, cu.Size), panel * 2, panel * 2, file);
             shots.Add((cu, file));
         }
+        // How hard the field was to read, for the log: a big model's numbers show where the time went.
+        foreach (var s in m.Shapes.OfType<MeshShape>())
+            Log.Info($"Mesh {s.Source}: {s.Triangles:N0} triangles, {s.Queries:N0} queries, {s.Nodes:N0} distance nodes, " +
+                     $"{s.WindingNodes:N0} winding nodes; {LastTiming}");
         return new Result(stl, png, mesh.Max - mesh.Min, mesh.Volume, mesh.Triangles.Count, mesh.Pieces())
         {
             ColorStls = colorStls,
             CloseUps = shots,
-            Step = Frame(m).H,
+            Parts = partResults,
+            PartsPng = partsPng,
+            Warnings = warnings,
+            Sources = m.Sources,
+            Step = whole.H,
         };
+    }
+
+    /// <summary>Warnings about the joins: a thin wall round a socket, or nothing solid under a peg.</summary>
+    public static List<string> JoinWarnings(Model m)
+    {
+        var warnings = new List<string>();
+        foreach (var j in m.Joins)
+        {
+            var r = j.Size / 2;
+            var across = j.Axis.Cross(j.Flat);
+            bool Ring(string part, double h, double radius)
+            {
+                for (var k = 0; k < 16; k++)
+                {
+                    var a = k * Math.PI / 8;
+                    var p = j.At + j.Axis * h + j.Flat * (Math.Cos(a) * radius) + across * (Math.Sin(a) * radius);
+                    if (m.PartField(p, part) > 0) return true;
+                }
+                return false;
+            }
+            if (Ring(j.A, j.Size / 2, r + Join.Gap + 1.2))
+                warnings.Add($"The {j.A} is thin around its peg hole at the join with the {j.B}: use a smaller size or move the join.");
+            if (Ring(j.B, -1, r + 1.2))
+                warnings.Add($"The {j.B} is thin under the peg at the join with the {j.A}: the peg needs solid there.");
+        }
+        return warnings;
     }
 
     /// <summary>What Claude is told about a sculpt it made.</summary>
@@ -1025,13 +1918,36 @@ public static class Sculpt
             lines.Add(string.Format(inv, "Close-up \"{0}\": {1} (the same four views, centred on [{2:0.#}, {3:0.#}, {4:0.#}], {5:0.#} mm across, grid lines {6} mm apart).",
                 cu.Label, png, cu.Center.X, cu.Center.Y, cu.Center.Z, cu.Size, cu.Size <= 25 ? 1 : cu.Size <= 60 ? 5 : 10));
         lines.Add(string.Format(inv, "Detail: {0:0.00} mm grid.", r.Step));
-        if (r.ColorStls.Count > 1)
+        foreach (var src in r.Sources) lines.Add("From " + src + ".");
+        if (r.Parts.Count > 0)
+        {
+            lines.Add("Parts, one STL each, each laid flat to print in one colour with no supports:");
+            foreach (var p in r.Parts)
+            {
+                var fits = new List<string>();
+                if (p.SocketFor != null) fits.Add($"a socket for the {p.SocketFor}");
+                if (p.PegFor != null) fits.Add($"a peg into the {p.PegFor}");
+                lines.Add(string.Format(inv, "- {0}: {1}, {2:0.0} × {3:0.0} × {4:0.0} mm, {5}{6}",
+                    p.Part, p.Stl, p.Size.X, p.Size.Y, p.Size.Z,
+                    p.ColorStls.Count > 0 ? "colours " + string.Join(", ", p.ColorStls.Select(c => c.Color)) : $"colour {p.Color}",
+                    fits.Count > 0 ? ", " + string.Join(" and ", fits) : ""));
+            }
+            if (r.PartsPng != null)
+                lines.Add($"Parts laid flat, side by side: {r.PartsPng}. Look at it: each part should sit on a flat face, with its peg or hole in place.");
+        }
+        else if (r.ColorStls.Count > 1)
         {
             lines.Add("Colours, one STL per filament slot: " + string.Join("; ", r.ColorStls.Select(c => $"slot {c.Color}: {c.Stl}")));
+        }
+        if (r.Parts.Count > 1 || r.ColorStls.Count > 1)
+        {
             lines.Add(r.Project != null
-                ? $"Project with the colours as parts of one object (filament slot n prints from filament n): {r.Project}. open_in_slicer this, not the STLs."
+                ? (r.Parts.Count > 0
+                    ? $"Project with one object per part (filament slot n prints from filament n): {r.Project}. open_in_slicer this, not the STLs."
+                    : $"Project with the colours as parts of one object (filament slot n prints from filament n): {r.Project}. open_in_slicer this, not the STLs.")
                 : "No project with the colours was made" + (r.ProjectNote != null ? $" ({r.ProjectNote})" : "") + ".");
         }
+        foreach (var w in r.Warnings) lines.Add("Warning: " + w);
         return string.Join("\n", lines);
     }
 

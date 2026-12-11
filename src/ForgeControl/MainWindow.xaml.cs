@@ -813,6 +813,15 @@ public partial class MainWindow : Window
         UpdateLayout();
         ShowWizard(false);
         UpdateLayout();
+        // The window that lists the makes, with its pictures: built, laid out and closed.
+        var make = new MakeWindow
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000,
+            ShowInTaskbar = false, ShowActivated = false, Opacity = 0,
+        };
+        make.Show();
+        make.UpdateLayout();
+        make.Close();
         // Every Make something window: built, laid out and closed (no photo or model is loaded).
         foreach (var kind in new[] { GeneratorKind.Photo, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter })
         {

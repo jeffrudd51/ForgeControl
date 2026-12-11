@@ -293,8 +293,14 @@ public partial class CalibrationWizardPane : UserControl
             var done = DoneSteps;
             var required = CalibrationWizard.Steps.Where(s => !CalibrationWizard.Optional(s)).ToList();
             var n = required.Count(done.Contains);
+            // A value kept with Mark done was not tested, so all kept is not "Calibrated": the printer card counts
+            // them the same way.
+            var flat = Flat();
+            var keptN = required.Count(s => done.Contains(s) && CalibrationStatus.Kept(s, flat));
             OverallBar.Value = (double)n / required.Count;
-            OverallText.Text = n == required.Count ? "Calibrated" : $"{n} of {required.Count} done";
+            OverallText.Text = n < required.Count ? $"{n} of {required.Count} done"
+                              : keptN == 0 ? "Calibrated"
+                              : $"{n - keptN} of {required.Count} tested, {keptN} kept";
         }
         else
         {
@@ -485,7 +491,7 @@ public partial class CalibrationWizardPane : UserControl
                     Say(Note, $"{SlicerProfiles.SlicerName} isn't set up in ForgeControl on this PC, so there's no Slicer tab.", Colors2.Amber);
                 SecondButton.Content = "Mark done";
                 SecondButton.Visibility = FilamentSide ? Visibility.Visible : Visibility.Collapsed;
-                SecondButton.ToolTip = FilamentSide ? "Keep the value the preset has now, and count this test as done" : null;
+                SecondButton.ToolTip = FilamentSide ? "Keep the value the preset has now: it shows as kept, not tested" : null;
                 SkipButton.Visibility = FilamentSide ? Visibility.Visible : Visibility.Collapsed;
                 if (FilamentSide && Kind == CalibrationKind.PressureAdvance) ShowMeasure(problem);
                 break;
@@ -913,7 +919,12 @@ public partial class CalibrationWizardPane : UserControl
         // The card has its own buttons; the step's must not stay under it.
         MainButton.Visibility = SecondButton.Visibility = SkipButton.Visibility = AskButton.Visibility = Visibility.Collapsed;
         var preset = Preset!;
-        SummaryTitle.Text = $"{SlicerProfiles.Pretty(preset)} is calibrated";
+        var flat = Flat();
+        var done = DoneSteps;
+        // A preset whose values were all kept with Mark done had nothing tested, so it isn't called calibrated.
+        var keptN = CalibrationWizard.Steps.Count(s => !CalibrationWizard.Optional(s) && done.Contains(s) && CalibrationStatus.Kept(s, flat));
+        SummaryTitle.Text = keptN == 0 ? $"{SlicerProfiles.Pretty(preset)} is calibrated"
+                                      : $"{SlicerProfiles.Pretty(preset)} is set up";
         var finish = CalibrationWizard.FinishOf(preset, SlicerProfiles.FilamentType(preset));
         SummaryText.Text = "Every print sliced with this preset now uses these settings, in the Slicer tab and from the Library" +
                            (finish == Finish.Silk ? ", tuned for the brightest, most even shine." : finish == Finish.Matte ? ", tuned for an even matte face." : ".");
@@ -923,14 +934,20 @@ public partial class CalibrationWizardPane : UserControl
         SummaryGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         SummaryGrid.ColumnDefinitions.Add(new ColumnDefinition());
         SummaryGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var flat = Flat();
-        var done = DoneSteps;
         var row = 0;
         foreach (var s in CalibrationWizard.Steps)
         {
             if (!done.Contains(s)) continue;
             SummaryGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var tick = new TextBlock { Text = "✓", Foreground = Colors2.Green, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 10, 2) };
+            // A kept value gets a dash, not a tick: it was not tested.
+            var keptStep = CalibrationStatus.Kept(s, flat);
+            var tick = new TextBlock
+            {
+                Text = keptStep ? "—" : "✓",
+                Foreground = keptStep ? (Brush)FindResource("TextFillColorSecondaryBrush") : Colors2.Green,
+                FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 10, 2),
+                ToolTip = keptStep ? "Kept from the preset, not tested" : null,
+            };
             // Each step with the preset's note for it underneath: which test set the value, where, and when.
             var name = new StackPanel { Margin = new Thickness(0, 2, 16, 2) };
             name.Children.Add(new TextBlock { Text = CalibrationWizard.Title(s), Foreground = (Brush)FindResource("TextFillColorSecondaryBrush") });
@@ -1078,8 +1095,9 @@ public partial class CalibrationWizardPane : UserControl
             _step = NextStep();
             Refresh();
             var kept = (flat != null ? CalibrationWizard.ValueText(step, flat) : null) ?? value;
-            Say(Note, $"Marked done: \"{SlicerProfiles.Pretty(name)}\" keeps {kept}. " +
-                      (AllDone() ? "Every test is done." : $"Next up: {CalibrationWizard.Title(_step)}."), Colors2.Green);
+            Say(Note, $"Marked done: \"{SlicerProfiles.Pretty(name)}\" keeps {kept}. It shows as kept, not tested, so it " +
+                      "does not count towards calibrated. " +
+                      (AllDone() ? "Every step is done." : $"Next up: {CalibrationWizard.Title(_step)}."), Colors2.Green);
         }
         catch (Exception ex)
         {

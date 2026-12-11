@@ -22,7 +22,7 @@ public partial class GeneratorWindow : Window
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly string[] Fonts = { "Segoe UI", "Bahnschrift", "Arial", "Arial Black", "Georgia", "Impact", "Consolas", "Comic Sans MS" };
-    const string DefaultProcess = "0.20 Standard @Snapmaker U1 (0.4 nozzle)";
+    const string DefaultProcess = MakeChoices.StandardProcess;
 
     readonly GeneratorKind _kind;
     readonly IList<PrinterViewModel> _printers = ((App)Application.Current).Printers;
@@ -34,7 +34,11 @@ public partial class GeneratorWindow : Window
     readonly CheckBox _border = new() { Content = "Raised border", IsChecked = true };
     readonly CheckBox _hinged = new() { Content = "Hinged (a filament pin)" };
     readonly CheckBox _frame = new() { Content = "A 4 mm frame around it", IsChecked = true };
+    readonly CheckBox _lying = new() { Content = "Lay flat (can't fall over; the picture shows its steps)" };
     readonly TextBlock _photoName = new(), _modelName = new();
+    TextBlock? _presetStatus, _presetLink, _sizeNote;
+    string? _sizedPhoto;
+    int _photoW, _photoH;
     readonly Slider _strength = new() { Minimum = 20, Maximum = 80, Value = 45, TickFrequency = 5, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
     readonly List<Version> _versions = new();
     string? _photo, _modelPath, _loadedFrom;
@@ -64,9 +68,9 @@ public partial class GeneratorWindow : Window
                 "Take one picture of a toy, a broken part or a drawing and turn it into a model to print. The PC's local 3D " +
                 "generator does this (Settings → Claude → 3D generator); a plain background and one object in the picture work best. " +
                 "A change makes a new version and keeps the old one."),
-            GeneratorKind.Lithophane => ("Light picture", "Light picture",
+            GeneratorKind.Lithophane => ("Lithophane", "Lithophane",
                 "A photo as a thin panel: thick where the photo is dark, thin where it is light, so the picture shows when light " +
-                "shines through it. It stands on the bed, has a small foot at the bottom, and prints in one color."),
+                "shines through it. It stands on the bed, with feet at the bottom, and prints in one color."),
             GeneratorKind.Words => ("Words on a model", "Words on a model",
                 "Load an STL and put raised words on its top or its front. The model is scaled to the size you pick and stands on " +
                 "the bed. A name, a date or a serial number takes a minute; no second color is used."),
@@ -82,6 +86,16 @@ public partial class GeneratorWindow : Window
         Row("Printer", _printer);
         Row(kind switch { GeneratorKind.NamePlate => "Plate from", GeneratorKind.Box => "Box from", GeneratorKind.Swatch => "Toolhead", _ => "Print from" }, _head);
         Row("Slicer preset", _preset);
+        // Under the preset: what it still needs calibrated, with a way to the wizard.
+        var presetInfo = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        _presetStatus = new TextBlock { Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        _presetLink = new TextBlock { Style = (Style)FindResource("Caption"), Visibility = Visibility.Collapsed };
+        var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("Calibrate it"));
+        link.Click += (_, _) => OpenCalibration();
+        _presetLink.Inlines.Add(link);
+        presetInfo.Children.Add(_presetStatus);
+        presetInfo.Children.Add(_presetLink);
+        Row("", presetInfo);
         if (kind is GeneratorKind.NamePlate or GeneratorKind.Box)
         {
             Row(kind == GeneratorKind.NamePlate ? "Letters from" : "Label from", _head2);
@@ -137,6 +151,13 @@ public partial class GeneratorWindow : Window
                 Num("Thin side", "min", 0.8, 0.6, 2, 0.2, "0.0");
                 Num("Thick side", "max", 3, 1.6, 6, 0.2, "0.0");
                 Row("", _frame);
+                Row("", _lying);
+                _sizeNote = new TextBlock
+                {
+                    Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap,
+                    Foreground = Colors2.Amber, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed,
+                };
+                Row("", _sizeNote);
                 break;
             case GeneratorKind.Words:
                 Row("Model", FileRow(_modelName, "No model yet", PickModel));
@@ -177,14 +198,19 @@ public partial class GeneratorWindow : Window
         foreach (var p in _printers) _printer.Items.Add(new ComboBoxItem { Content = p.Name, Tag = p });
         foreach (var n in SlicerProfiles.UserNames("process"))
             _process.Items.Add(new ComboBoxItem { Content = SlicerProfiles.Pretty(n), Tag = n });
-        _process.SelectedItem = _process.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == DefaultProcess) ?? (_process.Items.Count > 0 ? _process.Items[0] : null);
+        // The last process used for this make, else fine for a lithophane and standard for the rest.
+        var last = App.Settings.ProcessPicks.TryGetValue(_kind.ToString(), out var saved) ? saved : null;
+        var pick = MakeChoices.FirstProcess(_kind, _process.Items.Cast<ComboBoxItem>().Select(i => (string)i.Tag), last);
+        _process.SelectedItem = _process.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == pick) ?? (_process.Items.Count > 0 ? _process.Items[0] : null);
+        _process.SelectionChanged += (_, _) => RememberProcess();
 
         _printer.SelectionChanged += (_, _) => FillHeads();
         _head.SelectionChanged += (_, _) => { FillPreset(_head, _preset); Changed(); };
         _head2.SelectionChanged += (_, _) => { FillPreset(_head2, _preset2); Changed(); };
         foreach (var c in new[] { _preset, _preset2, _process, _font, _detail, _place, _shape }) c.SelectionChanged += (_, _) => Changed();
         foreach (var t in new[] { _line1, _line2, _label, _change }) t.TextChanged += (_, _) => Changed();
-        foreach (var c in new[] { _border, _hinged, _frame }) c.Click += (_, _) => Changed();
+        foreach (var c in new[] { _border, _hinged, _frame, _lying }) c.Click += (_, _) => Changed();
+        _preset.SelectionChanged += (_, _) => ShowPresetStatus();
         _version.SelectionChanged += (_, _) => { if (!_busy) Changed(); };
         if (kind == GeneratorKind.Photo)
         {
@@ -328,6 +354,68 @@ public partial class GeneratorWindow : Window
         foreach (var n in ProjectConverter.Filaments()) preset.Items.Add(new ComboBoxItem { Content = SlicerProfiles.Pretty(n), Tag = n });
         var best = FilamentPicks.PresetFor(FilamentCheck.LoadedFor(p, h));
         preset.SelectedItem = preset.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == best) ?? (preset.Items.Count > 0 ? preset.Items[0] : null);
+        if (preset == _preset) ShowPresetStatus();
+    }
+
+    /// <summary>The line under the filament preset: what it still needs calibrated, and a way to the wizard.</summary>
+    void ShowPresetStatus()
+    {
+        if (_presetStatus == null || _presetLink == null) return;
+        var text = "";
+        if (PresetOf(_preset) is { Length: > 0 } preset)
+        {
+            try { text = MakeChoices.NotCalibratedText(CalibrationStatus.Done(preset, SlicerProfiles.Flatten("filament", preset))); }
+            catch (Exception e) { Log.Warn($"Make: couldn't read the calibration of {preset}", e); }
+        }
+        _presetStatus.Text = text;
+        _presetStatus.Visibility = _presetLink.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void OpenCalibration()
+    {
+        if (Printer is { } p && HeadOf(_head) is int h) CalibrationWizardPane.Open(p, h);
+        else CalibrationWizardPane.Open();
+    }
+
+    /// <summary>Remembers the process this make was last cut with, so the window opens on it next time.</summary>
+    void RememberProcess()
+    {
+        if (!_ready || PresetOf(_process) is not { Length: > 0 } name) return;
+        if (App.Settings.ProcessPicks.GetValueOrDefault(_kind.ToString()) == name) return;
+        App.Settings.ProcessPicks[_kind.ToString()] = name;
+        App.Settings.Save();
+    }
+
+    /// <summary>A panel over 100 mm tall can tip over: say so, and offer laying it flat.</summary>
+    void ShowSizeNote()
+    {
+        if (_sizeNote == null) return;
+        var text = "";
+        if (_kind == GeneratorKind.Lithophane && _lying.IsChecked != true && _photo is { Length: > 0 } photo && File.Exists(photo))
+        {
+            SizeOf(photo);
+            var h = MakeChoices.PanelHeight(N("width"), _photoW, _photoH);
+            if (h > 100) text = $"About {h:0} mm tall: a tall panel can tip over. Use a smaller width, or tick Lay flat.";
+        }
+        _sizeNote.Text = text;
+        _sizeNote.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>The photo's pixel size, read once per photo.</summary>
+    void SizeOf(string photo)
+    {
+        if (_sizedPhoto == photo) return;
+        _sizedPhoto = photo;
+        try
+        {
+            var frame = BitmapDecoder.Create(new Uri(photo), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+            (_photoW, _photoH) = (frame.PixelWidth, frame.PixelHeight);
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"Make: couldn't read the size of {Path.GetFileName(photo)}", e);
+            _photoW = _photoH = 0;
+        }
     }
 
     // ---- the model and its picture --------------------------------------------------------------
@@ -340,6 +428,7 @@ public partial class GeneratorWindow : Window
         MakeButton.Visibility = Visibility.Visible;
         _redraw.Stop();
         _redraw.Start();
+        ShowSizeNote();
     }
 
     string FontName => (_font.SelectedItem as ComboBoxItem)?.Tag as string ?? "Segoe UI";
@@ -355,7 +444,7 @@ public partial class GeneratorWindow : Window
         GeneratorKind.Box => Generators.Box(N("w"), N("d"), N("h"), _label.Text.Trim(), FontName, TwoColors, _hinged.IsChecked == true),
         GeneratorKind.Photo => throw new InvalidOperationException("Click Make the model."),
         GeneratorKind.Lithophane => Lithophane.Make(_photo ?? throw new InvalidOperationException("Choose a photo first."),
-                                                    N("width"), N("min"), N("max"), _frame.IsChecked == true),
+                                                    N("width"), N("min"), N("max"), _frame.IsChecked == true, _lying.IsChecked == true),
         GeneratorKind.Words => WordsParts(),
         GeneratorKind.Keyring => Makers.Keyring(_line1.Text, FontName, N("cap")),
         _ => Makers.CookieCutter(ShapeName, N("width"), N("wall"), N("height"), _line2.Text, FontName),
@@ -510,18 +599,19 @@ public partial class GeneratorWindow : Window
             {
                 GeneratorKind.Swatch => Generators.SwatchProcess,
                 GeneratorKind.Lithophane => Generators.LithophaneProcess,
+                GeneratorKind.Photo => Generators.ModelProcess,   // a figure has overhangs: tree supports
                 _ => null,
             };
             var title = TitleFor();
             var status = new Progress<string>(s => Show(Note, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
             _made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
                                                 p.Tools.Count, tweak, status, CancellationToken.None, PartColors());
-            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.", Colors2.Green);
+            var supports = _kind == GeneratorKind.Photo && parts.Count > 0 ? " " + Overhang.Line(parts[0].Mesh) : "";
+            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}", Colors2.Green);
             MakeButton.Visibility = Visibility.Collapsed;
             PrintButton.Content = $"Print on {p.Name}";
             PrintButton.Visibility = SlicerButton.Visibility = Visibility.Visible;
             PrintButton.IsEnabled = true;
-            if (_kind == GeneratorKind.Photo) _change.Text = "";
         }
         catch (Exception ex)
         {
@@ -545,7 +635,7 @@ public partial class GeneratorWindow : Window
             GeneratorKind.NamePlate => $"Name plate {(_line1.Text.Trim().Length > 0 ? _line1.Text.Trim() : _line2.Text.Trim())}",
             GeneratorKind.Box => $"Box {N("w"):0}x{N("d"):0}x{N("h"):0}{(_hinged.IsChecked == true ? " hinged" : "")}",
             GeneratorKind.Photo => $"Photo model {photo}" + (PickedVersion is { } v ? $" ({v.Label})" : ""),
-            GeneratorKind.Lithophane => $"Light picture {photo}",
+            GeneratorKind.Lithophane => $"Lithophane {photo}",
             GeneratorKind.Words => $"Words on {Path.GetFileNameWithoutExtension(_modelPath)}",
             GeneratorKind.Keyring => $"Keyring {_line1.Text.Trim()}",
             _ => $"Cookie cutter {ShapeName} {N("width"):0}",
@@ -558,6 +648,7 @@ public partial class GeneratorWindow : Window
     /// </summary>
     async Task<List<GeneratedPart>> PhotoParts()
     {
+        // The spinner is Make_Click's: its finally turns it off, whatever this throws.
         if (_photo is not { Length: > 0 } photo || !File.Exists(photo))
             throw new InvalidOperationException("Choose a photo first.");
         var dir = Path.Combine(AppSettings.LocalFolder, "make");
@@ -590,11 +681,12 @@ public partial class GeneratorWindow : Window
             var label = $"Version {_versions.Count + 1}";
             var version = new Version(label, stl, picture);
             _versions.Add(version);
-            _version.Items.Add(new ComboBoxItem { Content = label, Tag = version });
-            _version.SelectedIndex = _version.Items.Count - 1;
-        }
-        Busy(false);
-        var mesh = await Task.Run(() => Mesh.ReadStl(stl));
+                            _version.Items.Add(new ComboBoxItem { Content = label, Tag = version });
+                _version.SelectedIndex = _version.Items.Count - 1;
+                // The change is used up: the next Make starts from the version just made, not the same words again.
+                _change.Text = "";
+            }
+            var mesh = await Task.Run(() => Mesh.ReadStl(stl));
         if (mesh.Faces.Count == 0) throw new InvalidOperationException("The model came out empty; try another picture.");
         return new List<GeneratedPart> { new("model", mesh, 1) };
     }

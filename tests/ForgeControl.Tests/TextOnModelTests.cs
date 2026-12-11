@@ -92,7 +92,42 @@ public class TextOnModelTests
         // The slope under the words is about 1.7 to 4.7 mm high: the letters start just below its lowest point there.
         // Before, they started at the model's highest point (20 mm) and the rest of them hung in the air.
         Assert.InRange(words.Min(v => v.Z), 1.1, 1.6);
-        Assert.InRange(words.Max(v => v.Z), 20.9, 21.1);   // they still stand 1 mm proud of the highest point
+        Assert.InRange(words.Max(v => v.Z), 5.1, 5.5);   // 1 mm above the highest point under them (about 4.3), not the ramp's 20
+    }
+
+    [Fact]
+    public void Words_on_a_closed_model_start_at_its_top_not_below_the_bed()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var model = TextOnModel.Load(Box(dir), 20);
+            var mesh = TextOnModel.Place(model, "Hi", "Segoe UI", 6, front: false, x: 5, y: 5, proud: 1).Single().Mesh;
+            var words = mesh.Faces.Skip(model.Faces.Count).SelectMany(t => t).ToList();
+            Assert.InRange(words.Min(v => v.Z), 19.5, 19.7);   // 0.4 mm into the top, not below the bed
+            Assert.InRange(words.Max(v => v.Z), 20.9, 21.1);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Words_start_at_the_surface_you_see_not_one_below_an_overhang()
+    {
+        // A wide cap on a narrow stem. The words go on the cap's top, over the middle, so the stem's top is under them
+        // too, 8 mm lower down.
+        var mushroom = new Mesh();
+        void Top(double r, double z)
+        {
+            mushroom.Triangle((-r, -r, z), (r, -r, z), (r, r, z));
+            mushroom.Triangle((-r, -r, z), (r, r, z), (-r, r, z));
+        }
+        Top(10, 12);   // the stem's top
+        Top(20, 20);   // the cap's top
+        var mesh = TextOnModel.Place(mushroom, "Hi", "Segoe UI", 6, front: false, x: 0, y: 0, proud: 1).Single().Mesh;
+        var words = mesh.Faces.Skip(4).SelectMany(t => t).ToList();
+        Assert.InRange(words.Min(v => v.Z), 19.5, 19.7);   // 0.4 mm into the cap, not into the stem
+        Assert.InRange(words.Max(v => v.Z), 20.9, 21.1);
     }
 
     [Fact]

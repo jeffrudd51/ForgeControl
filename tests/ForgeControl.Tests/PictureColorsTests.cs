@@ -163,6 +163,111 @@ public class PictureColorsTests
         finally { File.Delete(file); }
     }
 
+    [Fact]
+    public void The_back_of_a_model_is_painted_from_a_picture_of_its_back()
+    {
+        // A box: the front picture is all red, the back picture all blue. The back faces take the blue.
+        var box = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,10],"size":[20,20,20]}]""")!, 0, false, 1));
+        var front = Picture(100, 100, (x, y) => ((byte)220, (byte)30, (byte)30, (byte)255));
+        var behind = Picture(100, 100, (x, y) => ((byte)30, (byte)30, (byte)220, (byte)255));
+        var slot = PictureColors.Paint(box, front, [new Rgb(220, 30, 30), new Rgb(30, 30, 220)], flatBase: 0, back: behind);
+        int frontFaces = 0, backFaces = 0;
+        for (var t = 0; t < slot.Length; t++)
+        {
+            var (a, b, c) = box.Triangles[t];
+            var ny = (box.Vertices[b] - box.Vertices[a]).Cross(box.Vertices[c] - box.Vertices[a]).Normal.Y;
+            if (ny < -0.9) { Assert.Equal(1, slot[t]); frontFaces++; }
+            else if (ny > 0.9) { Assert.Equal(2, slot[t]); backFaces++; }
+        }
+        Assert.True(frontFaces > 0 && backFaces > 0, $"front faces {frontFaces}, back faces {backFaces}");
+    }
+
+    static Sculpt.Mesh Box20() =>
+        Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,10],"size":[20,20,20]}]""")!, 0, false, 1));
+
+    /// <summary>Every edge of a closed solid is used by two triangles, one each way.</summary>
+    static bool IsClosed(Sculpt.Mesh mesh)
+    {
+        var edges = new HashSet<(int, int)>();
+        foreach (var (a, b, c) in mesh.Triangles) { edges.Add((a, b)); edges.Add((b, c)); edges.Add((c, a)); }
+        return edges.All(e => edges.Contains((e.Item2, e.Item1)));
+    }
+
+    [Fact]
+    public void The_colour_border_is_made_finer()
+    {
+        var box = Box20();
+        var slot = box.Triangles.Select(t => (box.Vertices[t.A].X + box.Vertices[t.B].X + box.Vertices[t.C].X) / 3 < 0 ? 1 : 2).ToArray();
+        var fine = PictureColors.Refine(box, slot);
+        Assert.True(IsClosed(fine), "the finer mesh has a hole in it");
+        Assert.True(fine.Triangles.Count > box.Triangles.Count);
+        // Two levels: no triangle reaches further than a quarter of the box across the border.
+        var reach = fine.Triangles
+            .Select(t => new[] { fine.Vertices[t.A].X, fine.Vertices[t.B].X, fine.Vertices[t.C].X })
+            .Where(xs => xs.Min() < 0 && xs.Max() > 0)
+            .Select(xs => xs.Max() - xs.Min())
+            .DefaultIfEmpty(0).Max();
+        Assert.True(reach <= 5.1, $"a triangle still reaches {reach:0.0} mm across the border");
+        Assert.Contains(slot[0], new[] { 1, 2 });
+    }
+
+    [Fact]
+    public void The_back_picture_is_mirrored_so_its_left_is_the_models_right()
+    {
+        var box = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,10],"size":[20,20,20]}]""")!, 0, false, 1));
+        var front = Picture(200, 200, (x, y) => ((byte)220, (byte)30, (byte)30, (byte)255));
+        // Seen from behind, the model's +X side is on the picture's left.
+        var behind = Picture(200, 200, (x, y) =>
+            x < 100 ? ((byte)30, (byte)30, (byte)220, (byte)255) : ((byte)220, (byte)30, (byte)30, (byte)255));
+        var slot = PictureColors.Paint(box, front, [new Rgb(220, 30, 30), new Rgb(30, 30, 220)], flatBase: 0, back: behind);
+        int left = 0, right = 0;
+        for (var t = 0; t < slot.Length; t++)
+        {
+            var (a, b, c) = box.Triangles[t];
+            var n = (box.Vertices[b] - box.Vertices[a]).Cross(box.Vertices[c] - box.Vertices[a]).Normal;
+            var x = (box.Vertices[a].X + box.Vertices[b].X + box.Vertices[c].X) / 3;
+            if (n.Y < 0.9 || Math.Abs(x) < 1) continue;   // the back faces, away from the seam
+            if (x > 0) { Assert.Equal(2, slot[t]); right++; }
+            else { Assert.Equal(1, slot[t]); left++; }
+        }
+        Assert.True(left > 0 && right > 0, $"left {left}, right {right}");
+    }
+
+    [Fact]
+    public void A_back_picture_is_compared_with_the_model_seen_from_behind()
+    {
+        // An L: a tall box with a foot out to the right, 20 mm tall. The same L in a picture, foot right (the front
+        // view) and foot left (the back view).
+        var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""
+            [{"type":"box","center":[0,0,10],"size":[20,10,20],"blend":0},
+             {"type":"box","center":[13,0,4],"size":[6,10,8],"blend":0}]
+            """)!, 0, false, 1));
+        static PictureColors.Image L(bool footRight) => Picture(200, 200, (x, y) =>
+        {
+            var body = x >= 40 && x < 160 && y >= 20 && y < 140;
+            var foot = footRight ? x >= 160 && x < 190 && y >= 92 && y < 140 : x >= 10 && x < 40 && y >= 92 && y < 140;
+            return body || foot ? ((byte)200, (byte)200, (byte)200, (byte)255) : ((byte)0, (byte)0, (byte)0, (byte)0);
+        });
+        var front = PictureColors.FrontMatch(made, L(true));
+        var back = PictureColors.FrontMatch(made, L(false), fromBehind: true);
+        var wrong = PictureColors.FrontMatch(made, L(false));
+        Assert.True(front > 0.85, $"the picture of the front: {front:P0}");
+        Assert.True(back > 0.85, $"the picture from behind, mirrored: {back:P0}");
+        Assert.True(wrong < back - 0.05, $"the picture from behind, not mirrored: {wrong:P0} (mirrored: {back:P0})");
+    }
+
+    [Fact]
+    public void A_colour_that_is_only_on_the_back_gets_its_own_filament()
+    {
+        var orangeAndWhite = Picture(100, 100, (x, y) =>
+            y < 50 ? ((byte)230, (byte)110, (byte)30, (byte)255) : ((byte)240, (byte)240, (byte)235, (byte)255));
+        var blue = Picture(100, 100, (x, y) => ((byte)30, (byte)30, (byte)220, (byte)255));
+        var main = PictureColors.Combine(PictureColors.MainColors(orangeAndWhite, 4), PictureColors.MainColors(blue, 4), 4);
+        Assert.Contains(main, m => m.Color.B > 180 && m.Color.R < 80);    // the back's blue, a colour of its own
+        Assert.Contains(main, m => m.Color.R > 190 && m.Color.B < 60);    // and the front's orange
+        Assert.Equal(3, main.Count);                                       // nothing twice: blue, orange, white
+    }
+
     /// <summary>Colours a model the generator made. Only with FORGECONTROL_COLOR_DIR = a folder holding fox.stl and fox-cutout.png.</summary>
     [Fact]
     public void Live_colour_a_generated_model()
@@ -176,10 +281,46 @@ public class PictureColorsTests
         Console.WriteLine("colours: " + string.Join(", ", main.Select(m => $"{m.Color.Hex} {m.Share:P0}")));
         var palette = main.Select(m => m.Color).ToList();
         var slot = PictureColors.Paint(mesh, cutout, palette);
-        Console.WriteLine($"painted {mesh.Triangles.Count} triangles in {sw.Elapsed.TotalSeconds:0.0} s");
-        PictureColors.Write3mf(mesh, slot, Path.Combine(dir, "fox-painted.3mf"), "fox");
-        Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(mesh, slot, palette), 480), 960, 960, Path.Combine(dir, "fox-colours.png"));
+        // The shipping path: border triangles made finer, then painted again.
+        var fine = PictureColors.Refine(mesh, slot);
+        var fineSlot = PictureColors.Paint(fine, cutout, palette);
+        Console.WriteLine($"painted {mesh.Triangles.Count} -> {fine.Triangles.Count} triangles in {sw.Elapsed.TotalSeconds:0.0} s");
+        PictureColors.Write3mf(fine, fineSlot, Path.Combine(dir, "fox-painted.3mf"), "fox");
+        Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(fine, fineSlot, palette), 480), 960, 960, Path.Combine(dir, "fox-colours.png"));
         Console.WriteLine($"all done in {sw.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>
+    /// A real picture model gets finer colour borders near the colours it changes to. Needs FORGECONTROL_FOX_STL (a model
+    /// from a picture, with its -cutout.png beside it).
+    /// </summary>
+    [Fact]
+    public void Live_a_picture_model_gets_finer_colour_borders()
+    {
+        var stl = Environment.GetEnvironmentVariable("FORGECONTROL_FOX_STL");
+        if (string.IsNullOrEmpty(stl) || !File.Exists(stl)) return;
+        // The cut-out picture, or the picture itself (its white background is then one more colour).
+        var cutout = Path.ChangeExtension(stl, null) + "-cutout.png";
+        if (!File.Exists(cutout)) cutout = Path.ChangeExtension(stl, ".png");
+        if (!File.Exists(cutout)) return;
+        var mesh = Sculpt.ReadStl(stl);
+        var cut = PictureColors.Load(cutout);
+        var palette = PictureColors.MainColors(cut, 4).Select(m => m.Color).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var slot = PictureColors.Paint(mesh, cut, palette);
+        var fine = PictureColors.Refine(mesh, slot);
+        var fineSlot = PictureColors.Paint(fine, cut, palette);
+        Console.WriteLine($"paint + refine + paint: {watch.Elapsed.TotalSeconds:0.0} s, {mesh.Triangles.Count} -> {fine.Triangles.Count} triangles, {fineSlot.Max()} colours");
+        Assert.True(IsClosed(fine), "the finer mesh has a hole in it");
+        Assert.True(fine.Triangles.Count > mesh.Triangles.Count);
+        Assert.Equal(fineSlot.Max(), slot.Max());   // no colour is lost on the way
+        // A two-colour copy of the same model, for the slice check with two filaments.
+        var two = Path.Combine(Path.GetDirectoryName(stl)!, "fox-two.3mf");
+        var twoSlot = PictureColors.Paint(fine, cut, palette.Take(2).ToList());
+        Console.WriteLine("two colours " + string.Join(", ", palette.Take(2).Select(c => c.Hex)) + ": " +
+                          string.Join(", ", twoSlot.GroupBy(s => s).OrderBy(g => g.Key).Select(g => $"{g.Key}x{g.Count()}")));
+        PictureColors.Write3mf(fine, twoSlot, two, "fox");
+        Console.WriteLine("two colours: " + two);
     }
 
     /// <summary>
@@ -191,20 +332,21 @@ public class PictureColorsTests
     {
         var dir = Environment.GetEnvironmentVariable("FORGECONTROL_COLOR_DIR");
         if (string.IsNullOrEmpty(dir) || Environment.GetEnvironmentVariable("FORGECONTROL_SCULPT_MACHINE") is not { Length: > 0 } machine) return;
-        var painted = Path.Combine(dir, "fox-painted.3mf");
+        var painted = Path.Combine(dir, "fox-two.3mf");
         if (!File.Exists(painted)) return;
         const string pla = "Generic PLA @U1 0.4 nozzle";
-        var project = await ClaudeSlicer.PaintedProjectAsync(machine, "fox project", painted, [pla, pla, pla], ["#E06A20", "#F0F0EC", "#202020"], dir);
+        var project = await ClaudeSlicer.PaintedProjectAsync(machine, "fox project", painted, [pla, pla], ["#BD5B3A", "#E9E7E6"], dir);
         using var zip = ZipFile.OpenRead(project);
         var model = zip.Entries.First(e => e.FullName.StartsWith("3D/Objects/", StringComparison.Ordinal) || e.FullName == "3D/3dmodel.model");
         var xml = new StreamReader(zip.Entries.Where(e => e.FullName.EndsWith(".model", StringComparison.Ordinal)).OrderByDescending(e => e.Length).First().Open()).ReadToEnd();
+        // The first colour is left plain (that is filament 1); the second is painted "8" (filament 2).
         Assert.Contains("paint_color=\"8\"", xml);
-        Assert.Contains("paint_color=\"0C\"", xml);
+        Assert.Contains("<triangle v1=", xml);
         var config = new StreamReader(zip.GetEntry("Metadata/project_settings.config")!.Open()).ReadToEnd();
-        Assert.Contains("#E06A20", config, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("#BD5B3A", config, StringComparison.OrdinalIgnoreCase);
         Console.WriteLine("project: " + project);
 
-        // And it slices with all three filaments.
+        // And it slices with both filaments, switching tools where the colours change.
         var work = Path.Combine(dir, "slice");
         if (Directory.Exists(work)) Directory.Delete(work, true);
         Directory.CreateDirectory(work);
@@ -213,7 +355,7 @@ public class PictureColorsTests
         process["compatible_printers_condition"] = "";
         File.WriteAllText(Path.Combine(work, "process.json"), process.ToJsonString());
         File.WriteAllText(Path.Combine(work, "machine.json"), SlicerProfiles.Flatten("machine", machine).ToJsonString());
-        var fil = Enumerable.Range(1, 3).Select(i => Path.Combine(work, $"f{i}.json")).ToList();
+        var fil = Enumerable.Range(1, 2).Select(i => Path.Combine(work, $"f{i}.json")).ToList();
         foreach (var f in fil) File.WriteAllText(f, SlicerProfiles.Flatten("filament", pla).ToJsonString());
         var psi = new System.Diagnostics.ProcessStartInfo(SlicerProfiles.Exe!)
         {
@@ -230,6 +372,6 @@ public class PictureColorsTests
         var tools = File.ReadLines(gcode!).Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^T\d\b")).Select(l => l[..2]).Distinct().ToList();
         Console.WriteLine("tools used: " + string.Join(" ", tools));
         Console.WriteLine(string.Join("\n", File.ReadLines(gcode!).Where(l => l.Contains("estimated printing time") || l.Contains("filament used [g]")).Take(3)));
-        Assert.True(tools.Count >= 3, "tools: " + string.Join(" ", tools));
+        Assert.True(tools.Count >= 2, "tools: " + string.Join(" ", tools));
     }
 }

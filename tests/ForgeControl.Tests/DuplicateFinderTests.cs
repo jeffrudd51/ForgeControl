@@ -84,13 +84,28 @@ public class DuplicateFinderTests
             var keep = Printed(root, "Bunny Keep", source, [("bunny.gcode", "AAA")], [100]);
             // The copy printed the same plate, and one the kept project hasn't got.
             var copy = Printed(root, "Bunny Copy", source, [("bunny.gcode", "AAA"), ("ears.gcode", "EEE")], [200, 300]);
+            // The files they were made from, one under a name the kept project already uses.
+            Directory.CreateDirectory(Path.Combine(keep.Folder, "model"));
+            File.WriteAllText(Path.Combine(keep.Folder, "model", "fox.3mf"), "KEEP");
+            Directory.CreateDirectory(Path.Combine(copy.Folder, "model"));
+            File.WriteAllText(Path.Combine(copy.Folder, "model", "fox.3mf"), "COPY");
+            // A gcode name the kept project already uses, so the copy's plate gets a new one, and a print that names it.
+            File.WriteAllText(Path.Combine(keep.Folder, "gcode", "ears.gcode"), "OLD");
+            copy.History[^1].Gcode = "gcode\\ears.gcode";
+            File.WriteAllText(Path.Combine(copy.Folder, "project.json"),
+                System.Text.Json.JsonSerializer.Serialize(copy, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
             var merged = ProjectStore.MergeInto(keep, copy);
 
             Assert.Equal(2, merged.Plates.Count);
             Assert.Equal(new[] { 0, 0, 1 }, merged.History.Select(h => h.Plate).ToArray());   // both first prints name plate 1
             Assert.Equal(300, merged.History[^1].FilamentMm);
-            Assert.Equal("EEE", File.ReadAllText(Path.Combine(merged.Folder, "gcode", "ears.gcode")));
+            Assert.Equal("EEE", File.ReadAllText(Path.Combine(merged.Folder, "gcode", "ears_2.gcode")));
+            // The print follows its plate's new file name, not the one the copy had.
+            Assert.Equal("gcode\\ears_2.gcode", merged.History[^1].Gcode);
+            // The copy's model file came too, under a free name, so it did not go to the Recycle Bin with its folder.
+            Assert.Equal("KEEP", File.ReadAllText(Path.Combine(merged.Folder, "model", "fox.3mf")));
+            Assert.Equal("COPY", File.ReadAllText(Path.Combine(merged.Folder, "model", "fox (2).3mf")));
             Assert.False(Directory.Exists(copy.Folder));   // its folder went to the Recycle Bin
         }
         finally { try { Directory.Delete(root, true); } catch { } }
