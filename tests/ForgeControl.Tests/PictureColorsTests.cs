@@ -66,6 +66,36 @@ public class PictureColorsTests
     }
 
     [Fact]
+    public void A_small_white_stays_apart_from_the_big_orange()
+    {
+        // 80% orange in light and shade, 8% white below it, the rest dark grey: a white chest on an orange body.
+        var img = Picture(200, 200, (x, y) =>
+            y < 160 ? (x < 100 ? ((byte)230, (byte)110, (byte)30, (byte)255) : ((byte)200, (byte)95, (byte)25, (byte)255))
+            : y < 176 ? ((byte)240, (byte)240, (byte)235, (byte)255)
+            : ((byte)20, (byte)20, (byte)20, (byte)255));
+        var main = PictureColors.MainColors(img, 3);
+        Assert.Equal(3, main.Count);
+        Assert.True(main[0].Color.R > 190 && main[0].Color.B < 60, $"the biggest is not orange: {main[0].Color.Hex}");
+        var white = Assert.Single(main, m => m.Color.G > 200 && m.Color.B > 180);
+        Assert.InRange(white.Share, 0.05, 0.12);   // the small colour keeps its own filament, not merged into the orange
+    }
+
+    [Fact]
+    public void Two_shades_of_white_are_one_colour()
+    {
+        // The same white chest, half in light and half in shade: one light filament, not two.
+        var img = Picture(200, 200, (x, y) =>
+            y < 160 ? (x < 100 ? ((byte)230, (byte)110, (byte)30, (byte)255) : ((byte)200, (byte)95, (byte)25, (byte)255))
+            : y < 168 ? ((byte)245, (byte)245, (byte)240, (byte)255)
+            : y < 176 ? ((byte)205, (byte)205, (byte)200, (byte)255)
+            : ((byte)20, (byte)20, (byte)20, (byte)255));
+        var main = PictureColors.MainColors(img, 4);
+        var whites = main.Where(m => Math.Min(m.Color.R, Math.Min(m.Color.G, m.Color.B)) > 150).ToList();
+        var white = Assert.Single(whites);
+        Assert.InRange(white.Share, 0.06, 0.12);    // both shades counted as one colour
+    }
+
+    [Fact]
     public void Colours_go_in_the_slots_of_the_spools_that_look_like_them()
     {
         Rgb orange = new(225, 105, 30), white = new(240, 240, 235), black = new(25, 25, 25);

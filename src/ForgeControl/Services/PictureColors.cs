@@ -347,7 +347,7 @@ public static class PictureColors
         }
         for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = 1;   // a piece the picture never saw
 
-        // 4 mm²: the picture's own texture leaves centimetre-sized specks on a 60 mm figure, and a print shows each
+        // 4 mm²: the picture's own texture leaves millimetre-sized specks on a 60 mm figure, and a print shows each
         // speck as a colour change. Bigger than one or two layers, so eyes and markings stay.
         Tidy(mesh, slot, 4);
         return slot;

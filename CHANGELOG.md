@@ -3,6 +3,27 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.32: A Closed Base and Truer Colours
+
+### Highlights
+
+- **A model made from a picture stands on a closed, flat base.** The bottom is cut flat and sealed, so the slicer and
+  the printer see one solid model, with no open edge along the bottom.
+- **The picture's colours come out as they are.** White fur stays white, shade is not taken for a new colour, and a
+  small bright patch keeps a filament of its own instead of being lost in the big colour.
+- **The picture prompt reads as plain English.** It asks for one subject, with its own colours and style.
+
+### Changes and fixes
+
+- **A picture model is watertight.** The flat base is cut and sealed in ForgeControl's own code, so it no longer needs
+  an extra Python package that the generator's setup does not install.
+- **Two shades of one colour print as one filament.** A group that covers little of the picture, or looks like a colour
+  already kept, joins that colour; two whites keep the lighter one.
+
+### Clean-up
+
+- Code clean-up: the picture prompt's wording lives in one place, and Python cache files stay out of the repository.
+
 ## 0.1.0-alpha.31: One Full Copy, Then the Changes
 
 ### Highlights
