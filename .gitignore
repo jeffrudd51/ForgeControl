@@ -18,3 +18,7 @@ build-cache/
 CLAUDE.md
 REVIEW-NOTES.md
 RELEASING.md
+
+# Python bytecode (py_compile runs during checks)
+__pycache__/
+*.pyc
