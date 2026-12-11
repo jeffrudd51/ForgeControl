@@ -3,6 +3,26 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.34: The Size You Ask For
+
+### Highlights
+
+- **A model made from a picture is the height you ask for.** Claude trims it to that height after it makes the model,
+  so a 60 mm fox stands 60 mm tall on the plate.
+
+### Changes and fixes
+
+- **A resized model gets a safe name.** A source name with a space or other odd character gives a clean file name, and
+  the new file gets its own notes with the new height. If the name is the same as the source, the new file gets " 2".
+- **The picture's colours keep the model's shape.** Claude fits them to the model's height and centre, so a narrow
+  model no longer takes the colours of a wide picture.
+- **A try that fails no longer stops the other tries.** Claude tidies the failed try, notes it, and keeps the best
+  model that worked.
+
+### Clean-up
+
+- Code clean-up: the live picture test puts the printer profile back as it was and says when it times out.
+
 ## 0.1.0-alpha.33: Another Size in a Moment
 
 ### Highlights

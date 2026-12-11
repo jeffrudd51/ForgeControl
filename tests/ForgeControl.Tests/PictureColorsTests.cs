@@ -110,6 +110,20 @@ public class PictureColorsTests
     }
 
     [Fact]
+    public void A_model_that_is_too_narrow_is_not_a_match_for_a_wide_picture()
+    {
+        // The same bar in the picture: a model with the bar's proportions matches, a thin one does not.
+        var wide = Picture(200, 200, (x, y) =>
+            x < 10 || x >= 190 || y < 75 || y >= 125 ? ((byte)0, (byte)0, (byte)0, (byte)0) : ((byte)200, (byte)200, (byte)200, (byte)255));
+        var fits = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,5],"size":[36,10,10]}]""")!, 0, false, 1));
+        var thin = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,5],"size":[9,10,10]}]""")!, 0, false, 1));
+        var good = PictureColors.FrontMatch(fits, wide);
+        var bad = PictureColors.FrontMatch(thin, wide);
+        Assert.True(good > 0.85, $"a model the picture's width: {good:P0}");
+        Assert.True(bad < good - 0.3, $"a model a quarter as wide: {bad:P0} (the right one: {good:P0})");
+    }
+
+    [Fact]
     public void A_resized_model_is_the_new_height_and_still_stands_on_the_bed()
     {
         var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,10],"size":[10,20,20]}]""")!, 0, false, 1));

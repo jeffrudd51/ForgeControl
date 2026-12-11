@@ -355,8 +355,9 @@ public static class PictureColors
 
     /// <summary>
     /// How well the model's front view matches the cut-out's outline: the share of the two shapes that overlaps, from
-    /// 0 (nothing alike) to 1 (the same). Both are put in the same box first, so the model's size and the picture's
-    /// margin don't count.
+    /// 0 (nothing alike) to 1 (the same). Both are given the same height and centred on each other, so the model's
+    /// size and the picture's margin don't count, but its width does: a too-thin or too-wide model leaves pixels
+    /// unmatched.
     /// </summary>
     public static double FrontMatch(SMesh mesh, Image cutout)
     {
@@ -369,10 +370,13 @@ public static class PictureColors
         var w = cutout.Width;
         var h = cutout.Height;
         var min = mesh.Min;
-        var size = mesh.Max - min;
+        var max = mesh.Max;
+        var mid = (min + max) * 0.5;
+        // One scale for both axes, from the height, so the model keeps its own proportions.
+        var scale = (ay1 - ay0) / Math.Max(max.Z - min.Z, 1e-9);
         var hit = new bool[w * h];
-        double ImgX(V p) => ax0 + (p.X - min.X) / Math.Max(size.X, 1e-9) * (ax1 - ax0);
-        double ImgY(V p) => ay1 - (p.Z - min.Z) / Math.Max(size.Z, 1e-9) * (ay1 - ay0);
+        double ImgX(V p) => (ax0 + ax1) / 2.0 + (p.X - mid.X) * scale;
+        double ImgY(V p) => ay1 - (p.Z - min.Z) * scale;
         foreach (var (a, b, c) in mesh.Triangles)
         {
             var ax = ImgX(mesh.Vertices[a]); var ay = ImgY(mesh.Vertices[a]);

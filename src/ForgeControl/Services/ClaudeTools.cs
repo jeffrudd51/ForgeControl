@@ -452,9 +452,11 @@ public static class ClaudeTools
                 var png = Path.Combine(folder, safe + "-preview.png");
                 Generator3D.Made made;
                 double match;
+                var tryNote = "";
                 if (tries == 1)
                 {
                     made = await Generator3D.ModelAsync(picture, stl, height, seed, high);
+                    await FitHeightAsync(stl, safe, height);
                     match = await Task.Run(() => PictureColors.FrontMatch(Sculpt.ReadStl(stl),
                         PictureColors.Load(File.Exists(made.Cutout) ? made.Cutout : picture)));
                 }
@@ -462,15 +464,31 @@ public static class ClaudeTools
                 {
                     // A few seeds, and the one whose front view matches the picture's outline best is kept.
                     var attempts = new List<(string Stl, Generator3D.Made Made, double Match)>();
+                    string? tryError = null;
                     for (var i = 0; i < tries; i++)
                     {
                         var attempt = Path.Combine(folder, $"{safe} try {i + 1}.stl");
-                        var one = await Generator3D.ModelAsync(picture, attempt, height, seed + i, high);
-                        var cutOne = await Task.Run(() => PictureColors.Load(File.Exists(one.Cutout) ? one.Cutout : picture));
-                        var score = await Task.Run(() => PictureColors.FrontMatch(Sculpt.ReadStl(attempt), cutOne));
-                        attempts.Add((attempt, one, score));
-                        Log.Info($"Claude's model try {i + 1} from a picture ({one.Seconds:0} s) matches its outline {score:P0}");
+                        try
+                        {
+                            var one = await Generator3D.ModelAsync(picture, attempt, height, seed + i, high);
+                            await FitHeightAsync(attempt, $"{safe} try {i + 1}", height);
+                            var cutOne = await Task.Run(() => PictureColors.Load(File.Exists(one.Cutout) ? one.Cutout : picture));
+                            var score = await Task.Run(() => PictureColors.FrontMatch(Sculpt.ReadStl(attempt), cutOne));
+                            attempts.Add((attempt, one, score));
+                            Log.Info($"Claude's model try {i + 1} from a picture ({one.Seconds:0} s) matches its outline {score:P0}");
+                        }
+                        catch (Exception e)
+                        {
+                            // One seed that fails loses only that try: another may have made a good model.
+                            tryError ??= e.Message;
+                            try { File.Delete(attempt); } catch { /* nothing to tidy */ }
+                            Log.Warn($"Claude's model try {i + 1} from a picture was not made", e);
+                        }
                     }
+                    if (attempts.Count == 0) throw new InvalidOperationException($"No try made a model: {tryError}");
+                    tryNote = string.Format(Inv, " Tries: {0}; kept the best.",
+                        string.Join(", ", attempts.Select(a => (a.Match * 100).ToString("0", Inv) + "%")));
+                    if (attempts.Count < tries) tryNote += $" {attempts.Count} of {tries} tries made a model; the rest failed (see the log).";
                     var best = 0;
                     for (var i = 1; i < attempts.Count; i++) if (attempts[i].Match > attempts[best].Match) best = i;
                     made = attempts[best].Made;
@@ -513,7 +531,7 @@ public static class ClaudeTools
 
                 return string.Join("\n",
                     $"Saved {stl}",
-                    string.Format(Inv, "Front outline match {0:P0} (1 = the picture's own outline).", match),
+                    string.Format(Inv, "Front outline match {0:P0} (1 = the picture's own outline).", match) + tryNote,
                     match < 0.6 ? "The shape is loose against the picture: read the preview, and try another seed or a clearer picture if it's off." : "",
                     string.Format(Inv, "Size {0:0.0} × {1:0.0} × {2:0.0} mm (X × Y × Z), {3:0.0} cm³ (about {4:0} g solid), {5:N0} triangles, {6}.",
                         size.X, size.Y, size.Z, mesh.Volume / 1000, mesh.Volume / 1000 * 1.25, mesh.Triangles.Count,
@@ -540,21 +558,36 @@ public static class ClaudeTools
                 var most = a["colors"] is null ? 4 : (int)N(a, "colors");
                 if (most is < 1 or > 4) throw new InvalidOperationException("colors is 1 to 4.");
 
-                // The picture it was made from, noted beside the model by model_from_picture.
-                var cut = "";
-                try { cut = (JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(from, ".json"))) as JsonObject)?["cutout"]?.ToString() ?? ""; }
+                // The picture it was made from, noted beside the model by model_from_picture (and copied to the resized one).
+                JsonObject? notes = null;
+                try { notes = JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(from, ".json"))) as JsonObject; }
                 catch { /* no notes: one colour */ }
+                var cut = notes?["cutout"]?.ToString() ?? "";
 
                 var mesh = await Task.Run(() => Sculpt.ReadStl(from));
                 var was = mesh.Max.Z - mesh.Min.Z;
                 if (was < 1) throw new InvalidOperationException("That model has no height to scale.");
                 var scale = height / was;
                 var resized = await Task.Run(() => Sculpt.Resize(mesh, height));
-                var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? "") is { Length: > 0 } sn ? sn : $"{Path.GetFileNameWithoutExtension(from)} {height:0} mm";
+                // Made safe like model_from_picture's name, so the file can be found again by the name given.
+                var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? $"{Path.GetFileNameWithoutExtension(from)} {height:0} mm") is { Length: > 0 } sn
+                    ? sn : "resized";
                 var stl = Path.Combine(designs, safe + ".stl");
+                if (string.Equals(Path.GetFullPath(stl), Path.GetFullPath(from), StringComparison.OrdinalIgnoreCase))
+                {
+                    // That name is the model's own: keep the original and put the copy beside it.
+                    safe = ProjectStore.SafeName(safe + " 2") is { Length: > 0 } sn2 ? sn2 : safe + " 2";
+                    stl = Path.Combine(designs, safe + ".stl");
+                }
                 await Task.Run(() => Sculpt.WriteStl(resized, stl, safe));
                 var png = Path.Combine(designs, safe + "-preview.png");
                 await Task.Run(() => Sculpt.Picture(stl, png));
+                if (notes != null)
+                {
+                    // A second resize can paint it again from the same picture.
+                    try { notes["height_mm"] = height; File.WriteAllText(Path.Combine(designs, safe + ".json"), notes.ToJsonString()); }
+                    catch { /* the next resize is one colour */ }
+                }
                 Log.Info($"Claude resized {Path.GetFileName(from)} from {was:0.0} to {height:0.0} mm (x{scale:0.00})");
 
                 var colourLines = new List<string>();
@@ -588,6 +621,18 @@ public static class ClaudeTools
             }
             default: throw new InvalidOperationException($"There's no ForgeControl tool called {name}.");
         }
+    }
+
+    /// <summary>
+    /// The generator cuts the flat base after it scales the model, so the model comes out a little short (60 mm asked
+    /// can be 58.8 mm). Scale it to the height asked, as resize_model does, and keep the base on the bed.
+    /// </summary>
+    static async Task FitHeightAsync(string stl, string name, double height)
+    {
+        var mesh = await Task.Run(() => Sculpt.ReadStl(stl));
+        if (Math.Abs(mesh.Max.Z - mesh.Min.Z - height) < 0.05) return;
+        var fitted = await Task.Run(() => Sculpt.Resize(mesh, height));
+        await Task.Run(() => Sculpt.WriteStl(fitted, stl, name));
     }
 
     /// <summary>

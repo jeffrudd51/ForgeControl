@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Threading;
 using ForgeControl.Services;
@@ -9,63 +10,87 @@ namespace ForgeControl.Tests;
 
 /// <summary>
 /// The picture-to-model tools run for real: the PC's own 3D generator draws a fox, makes the model twice (tries 2,
-/// the best kept) and scales it. Only with FORGECONTROL_GEN_LIVE=1. It writes to its own throwaway profile, so no
-/// setting or Library of yours is touched. Takes about 6 minutes.
+/// the best kept) and scales it. Only with FORGECONTROL_GEN_LIVE=1 (otherwise it is skipped). It writes to its own
+/// throwaway profile, so no setting or Library of yours is touched. Takes about 6 minutes.
 /// </summary>
 public class GeneratorLiveTests
 {
     [Fact]
     public void The_picture_tools_make_a_fox_twice_resize_it_and_keep_the_best_shape()
     {
-        if (Environment.GetEnvironmentVariable("FORGECONTROL_GEN_LIVE") is not "1") return;
+        if (Environment.GetEnvironmentVariable("FORGECONTROL_GEN_LIVE") is not "1")
+            return;   // xUnit 2 has no run-time skip: green here means "not run", not "the generator works".
 
-        // Its own settings and Claude folder, so nothing of the real app is read or written.
+        // Its own settings and Claude folder, so nothing of the real app is read or written. The profile is put back
+        // afterwards, so a test that runs next in this process sees the usual one.
+        var was = Environment.GetEnvironmentVariable("FORGECONTROL_PROFILE");
         Environment.SetEnvironmentVariable("FORGECONTROL_PROFILE", "generator-live");
-
-        var lines = RunOnWindowThread(async () =>
+        try
         {
-            var made = new List<string>();
-
-            var picture = await Call("generate_picture", new JsonObject
+            var lines = RunOnWindowThread(async () =>
             {
-                ["description"] = "a red fox sitting, tail curled round its feet, alert ears",
-                ["name"] = "fox live",
-                ["seed"] = 7,
+                var made = new List<string>();
+
+                var picture = await Call("generate_picture", new JsonObject
+                {
+                    ["description"] = "a red fox sitting, tail curled round its feet, alert ears",
+                    ["name"] = "fox live",
+                    ["seed"] = 7,
+                });
+                made.Add(picture);
+                var png = picture.Split('\n').First(l => l.StartsWith("Picture: ", StringComparison.Ordinal))[9..].Trim();
+
+                var model = await Call("model_from_picture", new JsonObject
+                {
+                    ["picture"] = png,
+                    ["name"] = "fox live",
+                    ["height_mm"] = 60,
+                    ["tries"] = 2,
+                    ["colors"] = 1,
+                });
+                made.Add(model);
+
+                var resized = await Call("resize_model", new JsonObject
+                {
+                    ["model"] = "fox live",
+                    ["height_mm"] = 90,
+                    ["colors"] = 1,
+                });
+                made.Add(resized);
+                return made;
             });
-            made.Add(picture);
-            var png = picture.Split('\n').First(l => l.StartsWith("Picture: ", StringComparison.Ordinal))[9..].Trim();
 
-            var model = await Call("model_from_picture", new JsonObject
-            {
-                ["picture"] = png,
-                ["name"] = "fox live",
-                ["height_mm"] = 60,
-                ["tries"] = 2,
-                ["colors"] = 1,
-            });
-            made.Add(model);
+            var all = string.Join("\n\n", lines);
+            Console.WriteLine(all);
+            Assert.DoesNotContain("is not done", lines[0]);
+            Assert.Contains("Front outline match", lines[1]);
+            Assert.Contains("to 90.0 mm tall", lines[2]);
+            Assert.Contains("Saved", lines[2]);
 
-            var resized = await Call("resize_model", new JsonObject
-            {
-                ["model"] = "fox live",
-                ["height_mm"] = 90,
-                ["colors"] = 1,
-            });
-            made.Add(resized);
-            return made;
-        });
+            var designs = Path.Combine(ClaudeWorkspace.Folder, "designs");
 
-        var all = string.Join("\n\n", lines);
-        Console.WriteLine(all);
-        Assert.DoesNotContain("is not done", lines[0]);
-        Assert.Contains("Front outline match", lines[1]);
-        Assert.Contains("to 90.0 mm tall", lines[2]);
-        Assert.Contains("Saved", lines[2]);
+            // The height asked, not the 2% the flat base takes off.
+            var model = Sculpt.ReadStl(Path.Combine(designs, "fox_live.stl"));
+            Assert.Equal(60, model.Max.Z - model.Min.Z, 0.1);
+            Assert.Equal(0, model.Min.Z, 0.1);
 
-        // The file itself is the new height, on the bed.
-        var resized = Sculpt.ReadStl(Path.Combine(ClaudeWorkspace.Folder, "designs", "fox_live 90 mm.stl"));
-        Assert.Equal(90, resized.Max.Z - resized.Min.Z, 0.1);
-        Assert.Equal(0, resized.Min.Z, 0.1);
+            // The best of the tries is kept, and the other tries' files are gone.
+            Assert.Empty(Directory.GetFiles(designs, "fox_live try *.stl"));
+            var keptMatch = Regex.Match(lines[1], @"Front outline match (\d+)\s*%");
+            Assert.True(keptMatch.Success, lines[1]);
+            var kept = int.Parse(keptMatch.Groups[1].Value);
+            var tries = Regex.Match(lines[1], @"Tries: (\d+)%, (\d+)%");
+            Assert.True(tries.Success, lines[1]);
+            Assert.Equal(Math.Max(int.Parse(tries.Groups[1].Value), int.Parse(tries.Groups[2].Value)), kept);
+
+            // The resized file is the new height, on the bed, and keeps the picture's notes for another resize.
+            var resized = Sculpt.ReadStl(Path.Combine(designs, "fox_live_90_mm.stl"));
+            Assert.Equal(90, resized.Max.Z - resized.Min.Z, 0.1);
+            Assert.Equal(0, resized.Min.Z, 0.1);
+            var notes = JsonNode.Parse(File.ReadAllText(Path.Combine(designs, "fox_live_90_mm.json")))!.AsObject();
+            Assert.True(File.Exists(notes["cutout"]!.ToString()));
+        }
+        finally { Environment.SetEnvironmentVariable("FORGECONTROL_PROFILE", was); }
     }
 
     static async Task<string> Call(string tool, JsonObject args)
@@ -95,7 +120,8 @@ public class GeneratorLiveTests
         }) { IsBackground = true, Name = "generator live test" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        done.Wait(TimeSpan.FromMinutes(15));
+        if (!done.Wait(TimeSpan.FromMinutes(15)))
+            throw new Xunit.Sdk.XunitException("The picture tools did not finish in 15 minutes.");
         if (failed != null) throw new Xunit.Sdk.XunitException(failed.ToString());
         return result;
     }
