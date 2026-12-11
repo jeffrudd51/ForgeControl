@@ -82,7 +82,10 @@ public static class PictureColors
 
     // ---- colours -----------------------------------------------------------------------------------------------------
 
-    /// <summary>CIE Lab, lightness halved: shading (the same fur in light and shadow) counts for less than hue.</summary>
+    /// <summary>
+    /// CIE Lab with lightness at 0.7: shading (the same fur in light and shadow) counts for less than hue, but a white
+    /// chest stays apart from the orange around it (at 0.5 the two merged into one muddy grey).
+    /// </summary>
     static (double L, double A, double B) Lab(Rgb c)
     {
         static double Lin(byte v) { var s = v / 255.0; return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
@@ -90,7 +93,7 @@ public static class PictureColors
         double x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, y = 0.2126 * r + 0.7152 * g + 0.0722 * b, z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
         static double F(double t) => t > 0.008856 ? Math.Cbrt(t) : 7.787 * t + 16.0 / 116;
         double fx = F(x), fy = F(y), fz = F(z);
-        return ((116 * fy - 16) * 0.5, 500 * (fx - fy), 200 * (fy - fz));
+        return ((116 * fy - 16) * 0.7, 500 * (fx - fy), 200 * (fy - fz));
     }
 
     static double Dist((double L, double A, double B) p, (double L, double A, double B) q) =>
@@ -100,8 +103,9 @@ public static class PictureColors
     public static double Difference(Rgb a, Rgb b) => Dist(Lab(a), Lab(b));
 
     /// <summary>
-    /// The picture's main colours (up to <paramref name="most"/>), from its solid pixels: k-means, then colours that
-    /// cover under 3% or look alike are merged. Biggest first.
+    /// The picture's main colours (up to <paramref name="most"/>), from its solid pixels: k-means into more groups than
+    /// colours, groups that cover under 2% or look alike merged, then the colours that cover the picture best kept.
+    /// Biggest first.
     /// </summary>
     public static List<(Rgb Color, double Share)> MainColors(Image img, int most)
     {
@@ -113,9 +117,11 @@ public static class PictureColors
             if (img.Inner(x, y)) { var c = img.At(x, y); samples.Add((c, Lab(c))); }
         if (samples.Count == 0) throw new InvalidOperationException("The picture has nothing solid in it to take colours from.");
 
-        // k-means++ start, then refine.
+        // k-means++ start, then refine. More groups than colours: a small bright colour (a white chest on an orange
+        // fox) is found on its own instead of being averaged into the big one.
+        var groupsWanted = Math.Min(samples.Count, Math.Max(most + 4, 6));
         var centers = new List<(double L, double A, double B)> { samples[rnd.Next(samples.Count)].P };
-        while (centers.Count < most)
+        while (centers.Count < groupsWanted)
         {
             var d = samples.Select(s => centers.Min(c => Dist(s.P, c))).Select(v => v * v).ToArray();
             var pick = rnd.NextDouble() * d.Sum();
@@ -140,7 +146,7 @@ public static class PictureColors
         {
             var mid = groups.Select(g => Center(g)).ToList();
             int worst = -1, into = -1;
-            var small = groups.Select((g, k) => (g.Count, k)).Where(t => t.Count < samples.Count * 0.03).OrderBy(t => t.Count).FirstOrDefault();
+            var small = groups.Select((g, k) => (g.Count, k)).Where(t => t.Count < samples.Count * 0.02).OrderBy(t => t.Count).FirstOrDefault();
             if (small.Count > 0 || groups.Any(g => g.Count == 0))
             {
                 worst = groups.FindIndex(g => g.Count == 0) is var e and >= 0 ? e : small.k;
@@ -151,14 +157,49 @@ public static class PictureColors
                 var pairs = from p in Enumerable.Range(0, groups.Count) from q in Enumerable.Range(p + 1, groups.Count - p - 1)
                             select (p, q, d: Dist(mid[p], mid[q]));
                 var close = pairs.MinBy(t => t.d);
-                if (close.d >= 22) break;   // the same colour in light and shade is about 20 apart
+                if (close.d >= 26) break;   // the same colour in light and shade is about 20 apart
                 (worst, into) = groups[close.p].Count < groups[close.q].Count ? (close.p, close.q) : (close.q, close.p);
             }
             groups[into].AddRange(groups[worst]);
             groups.RemoveAt(worst);
         }
-        return groups.OrderByDescending(g => g.Count)
-                     .Select(g => (Typical(g.Select(s => samples[s].C).ToList()), g.Count / (double)samples.Count)).ToList();
+
+        // More colours than the printer has filaments: keep the biggest, then the one that adds the most to the
+        // palette (its share times how far it looks from the colours kept), so a light colour isn't dropped for a
+        // second shade of the biggest one.
+        if (groups.Count > most)
+        {
+            var mid = groups.Select(g => Center(g)).ToList();
+            var keep = new List<int> { Enumerable.Range(0, groups.Count).MaxBy(k => groups[k].Count) };
+            while (keep.Count < most)
+            {
+                var next = Enumerable.Range(0, groups.Count)
+                                     .Where(k => !keep.Contains(k))
+                                     .MaxBy(k => groups[k].Count * keep.Min(c => Dist(mid[c], mid[k])));
+                keep.Add(next);
+            }
+            groups = keep.OrderByDescending(k => groups[k].Count).Select(k => groups[k]).ToList();
+        }
+        var colours = groups.OrderByDescending(g => g.Count)
+                            .Select(g => (C: Lit(g.Select(s => samples[s]).ToList()), S: g.Count / (double)samples.Count)).ToList();
+        // Two colours can end up looking alike (a white chest and a cream belly): one filament, not two. Greys and
+        // whites are merged further apart than colours are: shading splits white fur into two greys that a print
+        // should show as one light filament, while a grey and an orange stay apart even when they are close.
+        static double Chroma(Rgb c) { var p = Lab(c); return Math.Sqrt(p.A * p.A + p.B * p.B); }
+        for (var i = colours.Count - 1; i > 0; i--)
+            for (var j = 0; j < i; j++)
+            {
+                var sameFamily = Chroma(colours[i].C) < 20 && Chroma(colours[j].C) < 20;
+                if (Difference(colours[i].C, colours[j].C) < (sameFamily ? 30 : 18))
+                {
+                    // Two whites stay the lighter one: the darker grey is that white in shade.
+                    var keep = sameFamily && Lab(colours[i].C).L > Lab(colours[j].C).L ? colours[i].C : colours[j].C;
+                    colours[j] = (keep, colours[j].S + colours[i].S);
+                    colours.RemoveAt(i);
+                    break;
+                }
+            }
+        return colours;
 
         (double, double, double) Center(List<int> g) =>
             g.Count == 0 ? (0, 0, 0) : (g.Average(s => samples[s].P.Item1), g.Average(s => samples[s].P.Item2), g.Average(s => samples[s].P.Item3));
@@ -176,6 +217,42 @@ public static class PictureColors
     {
         static byte Med(IEnumerable<byte> v) { var s = v.OrderBy(b => b).ToList(); return s[s.Count / 2]; }
         return new Rgb(Med(cs.Select(c => c.R)), Med(cs.Select(c => c.G)), Med(cs.Select(c => c.B)));
+    }
+
+    /// <summary>
+    /// A group's print colour: its median hue at the brighter end of the group's lightness. A photo's white chest is
+    /// mostly in shade, and its median is a grey; a filament is the colour the fur is, not the shade in the picture.
+    /// A dark colour is left alone: black fur is also dark in the light.
+    /// </summary>
+    static Rgb Lit(List<(Rgb C, (double L, double A, double B) P)> g)
+    {
+        var mid = Typical(g.Select(s => s.C).ToList());
+        var p = Lab(mid);
+        // A strong colour is the material already (orange fur in shade is still orange); this is for whites and greys.
+        if (p.L < 20 || Math.Sqrt(p.A * p.A + p.B * p.B) > 20) return mid;
+        var ls = g.Select(s => s.P.Item1).OrderBy(v => v).ToList();
+        var high = ls[Math.Min(ls.Count - 1, (int)(ls.Count * 0.85))];
+        var want = Math.Min(high, p.L + 18);   // a step towards the lit colour, not a white-out
+        return FromLab(want, p.A, p.B);
+    }
+
+    /// <summary>The colour of a point in Lab (lightness at 0.7, as <see cref="Lab"/>), back as RGB.</summary>
+    static Rgb FromLab(double l, double a, double b)
+    {
+        var fy = (l / 0.7 + 16) / 116;
+        var fx = fy + a / 500;
+        var fz = fy - b / 200;
+        static double Inv(double f) { var t = f * f * f; return t > 0.008856 ? t : (f - 16.0 / 116) / 7.787; }
+        double x = 0.95047 * Inv(fx), y = Inv(fy), z = 1.08883 * Inv(fz);
+        static byte Enc(double v)
+        {
+            v = Math.Clamp(v, 0, 1);
+            var s = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055;
+            return (byte)Math.Round(s * 255);
+        }
+        return new Rgb(Enc(3.2406 * x - 1.5372 * y - 0.4986 * z),
+                       Enc(-0.9689 * x + 1.8758 * y + 0.0415 * z),
+                       Enc(0.0557 * x - 0.2040 * y + 1.0570 * z));
     }
 
     // ---- painting the model ------------------------------------------------------------------------------------------
@@ -270,29 +347,10 @@ public static class PictureColors
         }
         for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = 1;   // a piece the picture never saw
 
-        Tidy(mesh, slot, 1.5);
+        // 4 mm²: the picture's own texture leaves centimetre-sized specks on a 60 mm figure, and a print shows each
+        // speck as a colour change. Bigger than one or two layers, so eyes and markings stay.
+        Tidy(mesh, slot, 4);
         return slot;
-    }
-
-    /// <summary>next[t*3+i]: the triangle across edge i of triangle t, -1 if none.</summary>
-    static int[] Neighbours(SMesh mesh)
-    {
-        var n = mesh.Triangles.Count;
-        var edges = new Dictionary<(int, int), int>(n * 3 / 2);
-        var next = new int[n * 3];
-        Array.Fill(next, -1);
-        for (var t = 0; t < n; t++)
-        {
-            var (a, b, c) = mesh.Triangles[t];
-            ReadOnlySpan<(int, int)> e = [(a, b), (b, c), (c, a)];
-            for (var i = 0; i < 3; i++)
-            {
-                var key = e[i].Item1 < e[i].Item2 ? e[i] : (e[i].Item2, e[i].Item1);
-                if (edges.Remove(key, out var other)) { next[t * 3 + i] = other / 3; next[other] = t; }
-                else edges[key] = t * 3 + i;
-            }
-        }
-        return next;
     }
 
     static void Raster(double ax, double ay, double ad, double bx, double by, double bd, double cx, double cy, double cd, float[] depth, int w, int h)
@@ -318,6 +376,27 @@ public static class PictureColors
             var d = (float)(w0 * ad + w1 * bd + w2 * cd);
             if (d < depth[y * w + x]) depth[y * w + x] = d;
         }
+    }
+
+    /// <summary>next[t*3+i]: the triangle across edge i of triangle t, -1 if none.</summary>
+    static int[] Neighbours(SMesh mesh)
+    {
+        var n = mesh.Triangles.Count;
+        var edges = new Dictionary<(int, int), int>(n * 3 / 2);
+        var next = new int[n * 3];
+        Array.Fill(next, -1);
+        for (var t = 0; t < n; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            ReadOnlySpan<(int, int)> e = [(a, b), (b, c), (c, a)];
+            for (var i = 0; i < 3; i++)
+            {
+                var key = e[i].Item1 < e[i].Item2 ? e[i] : (e[i].Item2, e[i].Item1);
+                if (edges.Remove(key, out var other)) { next[t * 3 + i] = other / 3; next[other] = t; }
+                else edges[key] = t * 3 + i;
+            }
+        }
+        return next;
     }
 
     /// <summary>

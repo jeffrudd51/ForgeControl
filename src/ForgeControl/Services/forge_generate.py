@@ -16,11 +16,17 @@ SDXL = "stabilityai/stable-diffusion-xl-base-1.0"
 HUNYUAN = "tencent/Hunyuan3D-2mini"
 HUNYUAN_SUB = "hunyuan3d-dit-v2-mini"
 
-STYLE = ("a single {what}, full body, the whole figure in frame, centered, standing on the ground, "
-         "three-quarter front view, highly detailed realistic sculpture, physically based materials, "
-         "soft even studio lighting, plain pure white background, no shadow")
-NEGATIVE = ("cropped, cut off, out of frame, multiple objects, text, watermark, busy background, scenery, "
-            "harsh shadows, blurry, low detail, deformed, extra limbs")
+STYLE = ("{what}, the whole figure in frame, standing on the ground, three-quarter front view, full body, "
+         "highly detailed realistic sculpture, physically based materials, soft even studio lighting, "
+         "plain pure white background, no shadow")
+NEGATIVE = ("cropped, cut off, out of frame, multiple objects, several views, collage, grid, text, watermark, "
+            "busy background, scenery, harsh shadows, blurry, low detail, deformed, extra limbs, extra heads")
+
+
+def subject(what):
+    """The description with one article in front, so \"a red fox\" doesn't become \"a single a red fox\"."""
+    w = what.strip()
+    return w if w.lower().startswith(("a ", "an ", "the ")) else "a " + w
 
 
 def say(obj):
@@ -64,7 +70,7 @@ def image(args):
     start = time.time()
     pipe = StableDiffusionXLPipeline.from_pretrained(sdxl_dir(),torch_dtype=torch.float16, variant="fp16", use_safetensors=True)
     pipe.enable_model_cpu_offload()   # fits an 8 GB card
-    prompt = STYLE.format(what=args.prompt.strip())
+    prompt = STYLE.format(what=subject(args.prompt))
     gen = torch.Generator("cpu").manual_seed(args.seed)
     img = pipe(prompt=prompt, negative_prompt=NEGATIVE, num_inference_steps=args.steps, guidance_scale=6.5,
                width=1024, height=1024, generator=gen).images[0]
@@ -112,11 +118,11 @@ def shape(args):
     if args.flat_base > 0:
         cut = args.height * args.flat_base
         try:
-            flat = mesh.slice_plane([0, 0, cut], [0, 0, 1], cap=True)
+            flat = flat_base(mesh, cut)
             if flat is not None and len(flat.faces) > 0:
                 mesh = flat
                 mesh.apply_translation([0, 0, -cut])
-        except Exception as e:  # no cap possible: keep it as made
+        except Exception as e:  # keep it as made
             log(f"no flat base: {e}")
 
     if len(mesh.faces) > args.max_faces:
@@ -131,6 +137,92 @@ def shape(args):
     say({"ok": True, "stl": args.out, "cutout": cut_out, "triangles": int(len(mesh.faces)),
          "watertight": bool(mesh.is_watertight), "size_mm": [round(float(v), 1) for v in (hi - lo)],
          "seconds": round(time.time() - start, 1)})
+
+
+def flat_base(mesh, cut):
+    """Cuts the model off at z = cut and fills the cut with flat lids, so it stands on the bed.
+
+    trimesh 5 slices only when shapely is installed, and the generator's setup has no shapely (an installed PC
+    would have to download 15 GB again to get it). So the cut is done here: each triangle is clipped against the
+    plane, and the outline of each piece left on the plane is filled with a fan. A model with separate feet gets a
+    lid under each foot, not a web between them.
+    """
+    import numpy as np
+    import trimesh
+
+    v = np.asarray(mesh.vertices, dtype=float)
+    z = v[:, 2] - cut
+    vs = [list(map(float, p)) for p in v]
+    faces = []
+
+    for tri in mesh.faces:
+        d = [z[i] for i in tri]
+        if d[0] >= 0 and d[1] >= 0 and d[2] >= 0:
+            faces.append([int(i) for i in tri])
+            continue
+        if d[0] < 0 and d[1] < 0 and d[2] < 0:
+            continue
+        poly = []
+        for k in range(3):
+            i, j = int(tri[k]), int(tri[(k + 1) % 3])
+            di, dj = d[k], d[(k + 1) % 3]
+            if di >= 0:
+                poly.append(i)
+            if (di >= 0) != (dj >= 0):
+                t = di / (di - dj)
+                vs.append([float(v[i][0] + t * (v[j][0] - v[i][0])),
+                           float(v[i][1] + t * (v[j][1] - v[i][1])), cut])
+                poly.append(len(vs) - 1)
+        for k in range(1, len(poly) - 1):
+            faces.append([poly[0], poly[k], poly[k + 1]])
+
+    if not faces:
+        return None
+    m = trimesh.Trimesh(vertices=np.array(vs), faces=np.array(faces), process=True)
+    m.merge_vertices()
+
+    # The outline the cut left: the edges used by one face only, both ends on the plane. Each loop gets a lid.
+    uniq, counts = np.unique(m.edges_sorted, axis=0, return_counts=True)
+    border = uniq[counts == 1]
+    if len(border) >= 3:
+        tol = max(cut * 0.002, 0.01)
+        on = np.abs(m.vertices[border, 2] - cut) < tol
+        border = border[on[:, 0] & on[:, 1]]
+    if len(border) >= 3:
+        around = {}
+        for a, b in border:
+            around.setdefault(int(a), []).append(int(b))
+            around.setdefault(int(b), []).append(int(a))
+        verts = [list(map(float, p)) for p in m.vertices]
+        tris = [list(map(int, t)) for t in m.faces]
+        seen = set()
+        for start in list(around):
+            if start in seen or len(around[start]) != 2:
+                continue
+            loop, prev, cur = [start], None, start
+            seen.add(start)
+            while True:
+                step = around[cur][0] if around[cur][0] != prev else around[cur][1]
+                if step == start or step in seen:
+                    break
+                loop.append(step)
+                seen.add(step)
+                prev, cur = cur, step
+            if len(loop) < 3:
+                continue
+            pts = np.array([verts[i] for i in loop])
+            centre = len(verts)
+            verts.append([float(pts[:, 0].mean()), float(pts[:, 1].mean()), cut])
+            fan = [[centre, loop[(k + 1) % len(loop)], loop[k]] for k in range(len(loop))]
+            # The lid must face down: which way the fan winds depends on the loop's direction.
+            a, b, c = (np.array(verts[i]) for i in fan[0])
+            if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 0:
+                fan = [[centre, loop[k], loop[(k + 1) % len(loop)]] for k in range(len(loop))]
+            tris.extend(fan)
+        m = trimesh.Trimesh(vertices=np.array(verts), faces=np.array(tris), process=True)
+        m.merge_vertices()
+        m.fix_normals()
+    return m
 
 
 def main():
