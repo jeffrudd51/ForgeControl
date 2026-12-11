@@ -177,7 +177,10 @@ public static class ClaudeWorkspace
               which colours go on which toolhead and any spool to change; `colors: 1` for a plain one-colour print. It
               runs only on this PC with its own graphics card and needs setting up once per PC (⚙ Settings → Claude →
               3D generator); if it isn't set up, say so and offer to sculpt instead. A picture the person gives can go
-              straight to `model_from_picture`.
+              straight to `model_from_picture`. For a hard shape, `tries: 2` or `3` makes that many models from
+              different seeds and keeps the one that matches the picture's outline best (each try takes 1–3 minutes).
+              Another size of the same model is `resize_model`, never a second `model_from_picture`: it scales in a
+              moment and keeps the shape and the flat base.
             - **Stylised or cute figures, toys, multi-colour minis, anything rounded and organic** → `sculpt`. Never the
               Design tab: its revolves and extrudes make stacked, ridged blobs, not a creature.
             - **Mechanical parts** (brackets, boxes, lids, clips, mounts, hinges, anything with exact flat faces and
@@ -238,7 +241,8 @@ public static class ClaudeWorkspace
             - `printers`, `library`: see what's loaded and queued; find projects and plates.
             - `slicer_presets`, `slice_model` (slicing in the background, nothing printed), `open_in_slicer`.
             - `sculpt`: figures and other organic parts, as a smooth STL with a preview picture.
-            - `generate_picture`, `model_from_picture`: realistic models from this PC's own 3D generator (when set up here).
+            - `generate_picture`, `model_from_picture`, `resize_model`: realistic models from this PC's own 3D generator
+              (when set up here), and another size of one already made.
             - `design_commands`, `design`, `design_new`, `design_to_prepare`: mechanical parts in the Design tab, sent to Prepare.
             - `print_plate` (a Library plate), `print_file` (gcode from `slice_model`), `queue_plate`, `start_next` ("bed is clear").
             - `z_offset` (live nudge, 0.1 mm a step, 0.5 mm in all), `set_temperature`, `set_fan`, `set_speed`, `set_flow`, `pause`, `resume`.

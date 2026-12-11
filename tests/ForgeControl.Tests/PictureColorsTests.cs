@@ -96,6 +96,32 @@ public class PictureColorsTests
     }
 
     [Fact]
+    public void A_models_front_view_is_compared_with_the_pictures_outline()
+    {
+        var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.5));
+        var round = Picture(200, 200, (x, y) =>
+            (x - 100) * (x - 100) + (y - 100) * (y - 100) > 80 * 80 ? ((byte)0, (byte)0, (byte)0, (byte)0) : ((byte)200, (byte)200, (byte)200, (byte)255));
+        var wide = Picture(200, 200, (x, y) =>
+            x < 10 || x >= 190 || y < 75 || y >= 125 ? ((byte)0, (byte)0, (byte)0, (byte)0) : ((byte)200, (byte)200, (byte)200, (byte)255));
+        var circle = PictureColors.FrontMatch(made, round);
+        var bar = PictureColors.FrontMatch(made, wide);
+        Assert.True(circle > 0.9, $"a round model on a round picture: {circle:P0}");
+        Assert.True(bar < circle, $"a round model on a wide picture: {bar:P0}");
+    }
+
+    [Fact]
+    public void A_resized_model_is_the_new_height_and_still_stands_on_the_bed()
+    {
+        var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,10],"size":[10,20,20]}]""")!, 0, false, 1));
+        var bigger = Sculpt.Resize(made, 40);
+        Assert.Equal(40, bigger.Max.Z - bigger.Min.Z, 0.01);
+        Assert.Equal(0, bigger.Min.Z, 3);
+        Assert.Equal(0, (bigger.Min.X + bigger.Max.X) / 2, 3);
+        Assert.Equal(0, (bigger.Min.Y + bigger.Max.Y) / 2, 3);
+        Assert.Equal(made.Triangles.Count, bigger.Triangles.Count);
+    }
+
+    [Fact]
     public void Colours_go_in_the_slots_of_the_spools_that_look_like_them()
     {
         Rgb orange = new(225, 105, 30), white = new(240, 240, 235), black = new(25, 25, 25);

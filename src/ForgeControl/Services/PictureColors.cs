@@ -353,6 +353,57 @@ public static class PictureColors
         return slot;
     }
 
+    /// <summary>
+    /// How well the model's front view matches the cut-out's outline: the share of the two shapes that overlaps, from
+    /// 0 (nothing alike) to 1 (the same). Both are put in the same box first, so the model's size and the picture's
+    /// margin don't count.
+    /// </summary>
+    public static double FrontMatch(SMesh mesh, Image cutout)
+    {
+        int ax0 = cutout.Width, ax1 = -1, ay0 = cutout.Height, ay1 = -1;
+        for (var y = 0; y < cutout.Height; y++)
+        for (var x = 0; x < cutout.Width; x++)
+            if (cutout.A(x, y) > 128) { ax0 = Math.Min(ax0, x); ax1 = Math.Max(ax1, x); ay0 = Math.Min(ay0, y); ay1 = Math.Max(ay1, y); }
+        if (ax1 < ax0) return 0;
+
+        var w = cutout.Width;
+        var h = cutout.Height;
+        var min = mesh.Min;
+        var size = mesh.Max - min;
+        var hit = new bool[w * h];
+        double ImgX(V p) => ax0 + (p.X - min.X) / Math.Max(size.X, 1e-9) * (ax1 - ax0);
+        double ImgY(V p) => ay1 - (p.Z - min.Z) / Math.Max(size.Z, 1e-9) * (ay1 - ay0);
+        foreach (var (a, b, c) in mesh.Triangles)
+        {
+            var ax = ImgX(mesh.Vertices[a]); var ay = ImgY(mesh.Vertices[a]);
+            var bx = ImgX(mesh.Vertices[b]); var by = ImgY(mesh.Vertices[b]);
+            var cx = ImgX(mesh.Vertices[c]); var cy = ImgY(mesh.Vertices[c]);
+            var area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+            if (Math.Abs(area) < 1e-12) continue;
+            var xs = Math.Max(0, (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx))));
+            var xe = Math.Min(w - 1, (int)Math.Ceiling(Math.Max(ax, Math.Max(bx, cx))));
+            var ys = Math.Max(0, (int)Math.Floor(Math.Min(ay, Math.Min(by, cy))));
+            var ye = Math.Min(h - 1, (int)Math.Ceiling(Math.Max(ay, Math.Max(by, cy))));
+            for (var y = ys; y <= ye; y++)
+            for (var x = xs; x <= xe; x++)
+            {
+                double sx = x + 0.5, sy = y + 0.5;
+                var w0 = ((bx - sx) * (cy - sy) - (by - sy) * (cx - sx)) / area;
+                var w1 = ((cx - sx) * (ay - sy) - (cy - sy) * (ax - sx)) / area;
+                if (w0 < -0.02 || w1 < -0.02 || w0 + w1 > 1.02) continue;
+                hit[y * w + x] = true;
+            }
+        }
+        int both = 0, either = 0;
+        for (var i = 0; i < hit.Length; i++)
+        {
+            var solid = cutout.Bgra[i * 4 + 3] > 128;
+            if (solid || hit[i]) either++;
+            if (solid && hit[i]) both++;
+        }
+        return either == 0 ? 0 : (double)both / either;
+    }
+
     static void Raster(double ax, double ay, double ad, double bx, double by, double bd, double cx, double cy, double cd, float[] depth, int w, int h)
     {
         int xs = Math.Max(0, (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx)))), xe = Math.Min(w - 1, (int)Math.Ceiling(Math.Max(ax, Math.Max(bx, cx))));

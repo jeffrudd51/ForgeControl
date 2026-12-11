@@ -450,6 +450,7 @@ public partial class ClaudePanel : UserControl
             "mcp__forgecontrol__sculpt" => $"Sculpted {S("name")}",
             "mcp__forgecontrol__generate_picture" => $"Drew a picture of {S("name")}",
             "mcp__forgecontrol__model_from_picture" => $"Made a 3D model of {S("name")}",
+            "mcp__forgecontrol__resize_model" => $"Resized {F(S("model"))} to {S("height_mm")} mm",
             "mcp__forgecontrol__design_commands" => "Looked at the Design tab's commands",
             "mcp__forgecontrol__design" => $"Designed in the Design tab ({(input["steps"] as JsonArray)?.Count ?? 0} steps)",
             "mcp__forgecontrol__design_new" => "Started a new design",

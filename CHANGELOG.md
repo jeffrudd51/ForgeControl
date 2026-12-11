@@ -3,6 +3,25 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.33: Another Size in a Moment
+
+### Highlights
+
+- **Ask for another size and get it in a moment.** Claude scales a model it already made, so the same shape comes
+  back bigger or smaller without running the 3D AI again.
+- **A hard subject gets two or three tries.** Claude can make the model from two or three seeds and keeps the one whose
+  front view matches the picture's outline best.
+
+### Changes and fixes
+
+- **A resized model stands on the same flat base.** The base grows or shrinks with it, and the colours are painted
+  again from the same picture.
+- **A model with a space in its name can be resized.**
+
+### Clean-up
+
+- Code clean-up: the picture, paint and project steps sit in one place, shared by both model tools.
+
 ## 0.1.0-alpha.32: A Closed Base and Truer Colours
 
 ### Highlights

@@ -134,7 +134,7 @@ public static class ClaudeTools
                 ["seed"] = Num("A different number gives a different picture of the same description (default 1)"),
             },
             "description", "name"),
-        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with this PC's own 3D AI, scaled to the height asked, on a flat base. Takes 1–3 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (parts the picture can't see, like the back, take the nearest colour it can: check the preview). Saves the STL, the project and a four-view preview: read it and compare with the picture; if the shape is off, try another seed or a clearer picture. Then open_in_slicer the project (or the STL for one colour).",
+        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with this PC's own 3D AI, scaled to the height asked, on a flat base. Takes 1–3 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (parts the picture can't see, like the back, take the nearest colour it can: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour).",
             new JsonObject
             {
                 ["picture"] = Str("The picture's path (PNG or JPG). Best: one object, whole, plain background"),
@@ -144,8 +144,19 @@ public static class ClaudeTools
                 ["detail"] = Str("\"high\" (default, finer, slower) or \"normal\""),
                 ["colors"] = Num("Most filament colours to paint it with, 1 to 4 (default 4; fewer if the picture has fewer). 1 = plain, one colour"),
                 ["printer"] = Str("The printer whose spools and printer preset the colours are matched to (default: the first with a printer preset)"),
+                ["tries"] = Num("Make 1 to 3 models from different seeds and keep the one whose front view matches the picture's outline best (default 1; each try takes 1–3 minutes)"),
             },
             "picture", "name", "height_mm"),
+        Tool("resize_model", "Make a model made from a picture bigger or smaller in a moment: it is scaled, not made again, so the shape and the flat base stay. Paints it again from the same picture and the printer's spools, and saves a new STL, preview and colour project. Use it when the person asks for another size of the same model; do not make the model again for a size change. Then open_in_slicer the project (or the STL for one colour).",
+            new JsonObject
+            {
+                ["model"] = Str("The model's path, or its file name as model_from_picture gave it"),
+                ["height_mm"] = Num("The new height, in mm (5 to 300)"),
+                ["name"] = Str("File name for the resized model, e.g. \"red fox 80 mm\" (default: its name and the new height)"),
+                ["colors"] = Num("Most filament colours to paint it with, 1 to 4 (default 4)"),
+                ["printer"] = Str("The printer whose spools the colours are matched to (default: the first with a printer preset)"),
+            },
+            "model", "height_mm"),
         Tool("design_new","Start a new, empty design in the Design tab. It drops the design open there (not what's on the plates in Prepare)." + Ask, new JsonObject()),
         Tool("design_to_prepare", "Send the design to the Prepare tab, like the Design tab's Commit to Plate button: the part is added to the current plate, ready to slice there (or save the project and use slice_model). Nothing is printed.",
             new JsonObject { ["separate"] = new JsonObject { ["type"] = "boolean", ["description"] = "Several bodies: each as its own object (true) or together as one assembly (false, the default)" } }),
@@ -419,6 +430,8 @@ public static class ClaudeTools
                 var stl = Path.Combine(folder, safe + ".stl");
                 var most = a["colors"] is null ? 4 : (int)N(a, "colors");
                 if (most is < 1 or > 4) throw new InvalidOperationException("colors is 1 to 4.");
+                var tries = a["tries"] is null ? 1 : (int)N(a, "tries");
+                if (tries is < 1 or > 3) throw new InvalidOperationException("tries is 1 to 3.");
 
                 // The printer whose spools the colours go to (read here, on the UI thread).
                 PrinterViewModel? printer = null;
@@ -436,64 +449,72 @@ public static class ClaudeTools
                 }
                 var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
 
-                var made = await Generator3D.ModelAsync(picture, stl, height, seed, high);
                 var png = Path.Combine(folder, safe + "-preview.png");
+                Generator3D.Made made;
+                double match;
+                if (tries == 1)
+                {
+                    made = await Generator3D.ModelAsync(picture, stl, height, seed, high);
+                    match = await Task.Run(() => PictureColors.FrontMatch(Sculpt.ReadStl(stl),
+                        PictureColors.Load(File.Exists(made.Cutout) ? made.Cutout : picture)));
+                }
+                else
+                {
+                    // A few seeds, and the one whose front view matches the picture's outline best is kept.
+                    var attempts = new List<(string Stl, Generator3D.Made Made, double Match)>();
+                    for (var i = 0; i < tries; i++)
+                    {
+                        var attempt = Path.Combine(folder, $"{safe} try {i + 1}.stl");
+                        var one = await Generator3D.ModelAsync(picture, attempt, height, seed + i, high);
+                        var cutOne = await Task.Run(() => PictureColors.Load(File.Exists(one.Cutout) ? one.Cutout : picture));
+                        var score = await Task.Run(() => PictureColors.FrontMatch(Sculpt.ReadStl(attempt), cutOne));
+                        attempts.Add((attempt, one, score));
+                        Log.Info($"Claude's model try {i + 1} from a picture ({one.Seconds:0} s) matches its outline {score:P0}");
+                    }
+                    var best = 0;
+                    for (var i = 1; i < attempts.Count; i++) if (attempts[i].Match > attempts[best].Match) best = i;
+                    made = attempts[best].Made;
+                    match = attempts[best].Match;
+                    if (!string.Equals(attempts[best].Stl, stl, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Move(attempts[best].Stl, stl, true);
+                        made = made with { Stl = stl };
+                    }
+                    foreach (var (otherStl, otherMade, _) in attempts)
+                    {
+                        try { if (File.Exists(otherStl) && !string.Equals(otherStl, stl, StringComparison.OrdinalIgnoreCase)) File.Delete(otherStl); } catch { }
+                        try { if (File.Exists(otherMade.Cutout) && !string.Equals(otherMade.Cutout, made.Cutout, StringComparison.OrdinalIgnoreCase)) File.Delete(otherMade.Cutout); } catch { }
+                    }
+                }
                 var mesh = await Task.Run(() => Sculpt.Picture(stl, png));
                 var size = mesh.Max - mesh.Min;
                 var pieces = mesh.Pieces();
-                Log.Info($"Claude made a model from a picture ({made.Seconds:0} s, {made.Triangles} triangles): {Path.GetFileName(stl)}");
+                Log.Info($"Claude made a model from a picture ({made.Seconds:0} s, {made.Triangles} triangles, outline match {match:P0}): {Path.GetFileName(stl)}");
 
                 // Colours from the picture, as filaments, and a project with them painted on.
                 var colourLines = new List<string>();
                 string? project = null;
                 if (most > 1)
-                    try
+                    (colourLines, project) = await PaintFromPicture(mesh, File.Exists(made.Cutout) ? made.Cutout : picture, folder, safe, most, printer, loaded, pla, png);
+
+                // Noted beside the model, so resize_model can paint it again from the same picture.
+                try
+                {
+                    File.WriteAllText(Path.Combine(folder, safe + ".json"), new JsonObject
                     {
-                        var cut = await Task.Run(() => PictureColors.Load(File.Exists(made.Cutout) ? made.Cutout : picture));
-                        var main = await Task.Run(() => PictureColors.MainColors(cut, most));
-                        if (main.Count < 2) colourLines.Add("The picture has one main colour: left plain.");
-                        else
-                        {
-                            var palette = main.Select(m => m.Color).ToList();
-                            var to = PictureColors.MatchSlots(palette, loaded.Select(l => l.Color).ToList());
-                            var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette));
-                            var slot = painted.Select(p => to[p - 1]).ToArray();
-                            var slots = to.Max();
-                            var colours = new string[slots];
-                            var presets = new string[slots];
-                            for (var s = 1; s <= slots; s++)
-                            {
-                                var p = Array.IndexOf(to, s);
-                                var spool = s - 1 < loaded.Count ? loaded[s - 1] : default;
-                                colours[s - 1] = p >= 0 ? palette[p].Hex : spool.Color?.Hex ?? "#FFFFFF";
-                                presets[s - 1] = spool.Preset ?? pla ?? "";
-                            }
-                            var tints = Enumerable.Range(1, slots).Select(s => Array.IndexOf(to, s) is var p and >= 0 ? palette[p] : new PictureColors.Rgb(200, 200, 200)).ToList();
-                            await Task.Run(() => Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(mesh, slot, tints), 480), 960, 960, png));
-                            var paintedFile = Path.Combine(folder, safe + "-painted.3mf");
-                            await Task.Run(() => PictureColors.Write3mf(mesh, slot, paintedFile, safe));
-                            for (var p = 0; p < palette.Count; p++)
-                            {
-                                var s = to[p];
-                                var spool = s - 1 < loaded.Count ? loaded[s - 1] : default;
-                                var match = spool.Color is { } sc && PictureColors.Difference(palette[p], sc) < 30;
-                                colourLines.Add(string.Format(Inv, "Filament {0} (T{1}): {2} {3:P0} of the picture; {4}", s, s - 1, palette[p].Hex, main[p].Share,
-                                    printer == null ? "no printer to match spools from"
-                                    : match ? $"T{s - 1} holds {spool.Text}, a good match"
-                                    : $"T{s - 1} holds {spool.Text}: load a spool of about this colour, or say which colour to use instead"));
-                            }
-                            if (printer == null) colourLines.Add($"No project made: no printer has a printer preset. The painted model is {paintedFile} (it opens painted in the slicer).");
-                            else if (presets.Any(f => f.Length == 0)) colourLines.Add($"No project made: no filament preset to use. The painted model is {paintedFile}.");
-                            else
-                                try { project = await ClaudeSlicer.PaintedProjectAsync(printer, safe, paintedFile, presets, colours, folder); }
-                                catch (Exception e) { colourLines.Add($"No project made ({e.Message}). The painted model is {paintedFile}."); Log.Warn("Claude model: no colour project", e); }
-                            Log.Info($"Claude coloured {Path.GetFileName(stl)} from its picture: {string.Join(", ", palette.Select((c, i) => $"{c.Hex}→{to[i]}"))}");
-                        }
-                    }
-                    catch (Exception e) { colourLines.Add($"Couldn't colour it ({e.Message}): it's one colour."); Log.Warn("Claude model: colouring failed", e); }
+                        ["picture"] = picture,
+                        ["cutout"] = made.Cutout,
+                        ["height_mm"] = height,
+                        ["seed"] = seed,
+                        ["high"] = high,
+                    }.ToJsonString());
+                }
+                catch { /* resize_model then makes it one colour */ }
 
                 return string.Join("\n",
                     $"Saved {stl}",
+                    string.Format(Inv, "Front outline match {0:P0} (1 = the picture's own outline).", match),
+                    match < 0.6 ? "The shape is loose against the picture: read the preview, and try another seed or a clearer picture if it's off." : "",
                     string.Format(Inv, "Size {0:0.0} × {1:0.0} × {2:0.0} mm (X × Y × Z), {3:0.0} cm³ (about {4:0} g solid), {5:N0} triangles, {6}.",
                         size.X, size.Y, size.Z, mesh.Volume / 1000, mesh.Volume / 1000 * 1.25, mesh.Triangles.Count,
                         made.Watertight ? "closed (printable as it is)" : "not fully closed (the slicer usually repairs that)"),
@@ -502,6 +523,60 @@ public static class ClaudeTools
                     string.Join("\n", colourLines),
                     project != null ? $"Project with the colours painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
                     $"Preview: {png} (top row: front, right side; bottom row: top, three-quarter view; grid lines 10 mm apart{(project != null ? "; in the picture's colours" : "")}). Compare it with the picture before sending it on.")
+                    .Replace("\n\n", "\n");
+            }
+            case "resize_model":
+            {
+                var asked = a["model"]?.ToString()?.Trim().Trim('"') ?? "";
+                if (asked.Length == 0) throw new InvalidOperationException("Say which model to resize.");
+                var designs = Path.Combine(ClaudeWorkspace.Folder, "designs");
+                // The name model_from_picture saved it under (spaces and symbols become underscores).
+                var plain = Path.GetFileNameWithoutExtension(asked);
+                var named = ProjectStore.SafeName(plain) is { Length: > 0 } fixedName ? fixedName : plain;
+                var from = File.Exists(asked) ? asked : Path.Combine(designs, named + ".stl");
+                if (!File.Exists(from)) throw new InvalidOperationException($"There's no model at {from}.");
+                var height = N(a, "height_mm");
+                if (height is < 5 or > 300) throw new InvalidOperationException("height_mm is 5 to 300 mm.");
+                var most = a["colors"] is null ? 4 : (int)N(a, "colors");
+                if (most is < 1 or > 4) throw new InvalidOperationException("colors is 1 to 4.");
+
+                // The picture it was made from, noted beside the model by model_from_picture.
+                var cut = "";
+                try { cut = (JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(from, ".json"))) as JsonObject)?["cutout"]?.ToString() ?? ""; }
+                catch { /* no notes: one colour */ }
+
+                var mesh = await Task.Run(() => Sculpt.ReadStl(from));
+                var was = mesh.Max.Z - mesh.Min.Z;
+                if (was < 1) throw new InvalidOperationException("That model has no height to scale.");
+                var scale = height / was;
+                var resized = await Task.Run(() => Sculpt.Resize(mesh, height));
+                var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? "") is { Length: > 0 } sn ? sn : $"{Path.GetFileNameWithoutExtension(from)} {height:0} mm";
+                var stl = Path.Combine(designs, safe + ".stl");
+                await Task.Run(() => Sculpt.WriteStl(resized, stl, safe));
+                var png = Path.Combine(designs, safe + "-preview.png");
+                await Task.Run(() => Sculpt.Picture(stl, png));
+                Log.Info($"Claude resized {Path.GetFileName(from)} from {was:0.0} to {height:0.0} mm (x{scale:0.00})");
+
+                var colourLines = new List<string>();
+                string? project = null;
+                if (most > 1 && cut.Length > 0 && File.Exists(cut))
+                {
+                    var printer = a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
+                    var loaded = LoadedSpools(printer);
+                    var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
+                    (colourLines, project) = await PaintFromPicture(resized, cut, designs, safe, most, printer, loaded, pla, png);
+                }
+                else if (most > 1) colourLines.Add("No picture noted with this model, so it is one colour.");
+
+                var size = resized.Max - resized.Min;
+                return string.Join("\n",
+                    $"Saved {stl}",
+                    string.Format(Inv, "Scaled from {0:0.0} mm to {1:0.0} mm tall (x{2:0.00}): the same shape, on the same flat base, so it still stands.", was, height, scale),
+                    string.Format(Inv, "Size {0:0.0} × {1:0.0} × {2:0.0} mm (X × Y × Z), {3:0.0} cm³ (about {4:0} g solid), {5:N0} triangles.",
+                        size.X, size.Y, size.Z, resized.Volume / 1000, resized.Volume / 1000 * 1.25, resized.Triangles.Count),
+                    string.Join("\n", colourLines),
+                    project != null ? $"Project with the colours painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
+                    $"Preview: {png}")
                     .Replace("\n\n", "\n");
             }
             case "design_to_prepare":
@@ -513,6 +588,77 @@ public static class ClaudeTools
             }
             default: throw new InvalidOperationException($"There's no ForgeControl tool called {name}.");
         }
+    }
+
+    /// <summary>
+    /// Paints a model from its picture with up to <paramref name="most"/> colours, saves the painted 3MF and the
+    /// coloured preview, and makes the project. Shared by model_from_picture and resize_model.
+    /// </summary>
+    static async Task<(List<string> Lines, string? Project)> PaintFromPicture(
+        Sculpt.Mesh mesh, string cutoutFile, string folder, string safe, int most,
+        PrinterViewModel? printer, List<(PictureColors.Rgb? Color, string Text, string? Preset)> loaded, string? pla, string png)
+    {
+        var colourLines = new List<string>();
+        string? project = null;
+        try
+        {
+            var cut = await Task.Run(() => PictureColors.Load(cutoutFile));
+            var main = await Task.Run(() => PictureColors.MainColors(cut, most));
+            if (main.Count < 2) colourLines.Add("The picture has one main colour: left plain.");
+            else
+            {
+                var palette = main.Select(m => m.Color).ToList();
+                var to = PictureColors.MatchSlots(palette, loaded.Select(l => l.Color).ToList());
+                var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette));
+                var slot = painted.Select(p => to[p - 1]).ToArray();
+                var slots = to.Max();
+                var colours = new string[slots];
+                var presets = new string[slots];
+                for (var s = 1; s <= slots; s++)
+                {
+                    var p = Array.IndexOf(to, s);
+                    var spool = s - 1 < loaded.Count ? loaded[s - 1] : default;
+                    colours[s - 1] = p >= 0 ? palette[p].Hex : spool.Color?.Hex ?? "#FFFFFF";
+                    presets[s - 1] = spool.Preset ?? pla ?? "";
+                }
+                var tints = Enumerable.Range(1, slots).Select(s => Array.IndexOf(to, s) is var p and >= 0 ? palette[p] : new PictureColors.Rgb(200, 200, 200)).ToList();
+                await Task.Run(() => Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(mesh, slot, tints), 480), 960, 960, png));
+                var paintedFile = Path.Combine(folder, safe + "-painted.3mf");
+                await Task.Run(() => PictureColors.Write3mf(mesh, slot, paintedFile, safe));
+                for (var p = 0; p < palette.Count; p++)
+                {
+                    var s = to[p];
+                    var spool = s - 1 < loaded.Count ? loaded[s - 1] : default;
+                    var match = spool.Color is { } sc && PictureColors.Difference(palette[p], sc) < 30;
+                    colourLines.Add(string.Format(Inv, "Filament {0} (T{1}): {2} {3:P0} of the picture; {4}", s, s - 1, palette[p].Hex, main[p].Share,
+                        printer == null ? "no printer to match spools from"
+                        : match ? $"T{s - 1} holds {spool.Text}, a good match"
+                        : $"T{s - 1} holds {spool.Text}: load a spool of about this colour, or say which colour to use instead"));
+                }
+                if (printer == null) colourLines.Add($"No project made: no printer has a printer preset. The painted model is {paintedFile} (it opens painted in the slicer).");
+                else if (presets.Any(f => f.Length == 0)) colourLines.Add($"No project made: no filament preset to use. The painted model is {paintedFile}.");
+                else
+                    try { project = await ClaudeSlicer.PaintedProjectAsync(printer, safe, paintedFile, presets, colours, folder); }
+                    catch (Exception e) { colourLines.Add($"No project made ({e.Message}). The painted model is {paintedFile}."); Log.Warn("Claude model: no colour project", e); }
+                Log.Info($"Claude coloured {safe} from its picture: {string.Join(", ", palette.Select((c, i) => $"{c.Hex}→{to[i]}"))}");
+            }
+        }
+        catch (Exception e) { colourLines.Add($"Couldn't colour it ({e.Message}): it's one colour."); Log.Warn("Claude model: colouring failed", e); }
+        return (colourLines, project);
+    }
+
+    /// <summary>The four toolhead spools of a printer, with the filament preset each one would print with.</summary>
+    static List<(PictureColors.Rgb? Color, string Text, string? Preset)> LoadedSpools(PrinterViewModel? printer)
+    {
+        var loaded = new List<(PictureColors.Rgb? Color, string Text, string? Preset)>();
+        if (printer == null) return loaded;
+        for (var head = 0; head < 4; head++)
+        {
+            var l = FilamentCheck.LoadedFor(printer, head);
+            PictureColors.Rgb? c = !l.Empty && l.Color is System.Windows.Media.SolidColorBrush b ? new PictureColors.Rgb(b.Color.R, b.Color.G, b.Color.B) : null;
+            loaded.Add((c, l.Empty ? "nothing" : l.Text, FilamentPicks.PresetFor(l)));
+        }
+        return loaded;
     }
 
     /// <summary>

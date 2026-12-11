@@ -1075,6 +1075,22 @@ public static class Sculpt
         return mesh;
     }
 
+    /// <summary>
+    /// The same model at a new height: scaled all over, still on the bed (Z = 0) and centred left–right and
+    /// front–back. A flat base stays flat, so a resized model still stands.
+    /// </summary>
+    public static Mesh Resize(Mesh mesh, double heightMm)
+    {
+        var min = mesh.Min;
+        var max = mesh.Max;
+        var s = heightMm / Math.Max(max.Z - min.Z, 1e-9);
+        var made = new Mesh();
+        foreach (var v in mesh.Vertices)
+            made.Vertices.Add(new V((v.X - (min.X + max.X) / 2) * s, (v.Y - (min.Y + max.Y) / 2) * s, (v.Z - min.Z) * s));
+        made.Triangles.AddRange(mesh.Triangles);
+        return made;
+    }
+
     public static void WriteStl(Mesh mesh, string path, string name)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
