@@ -275,6 +275,7 @@ public partial class App : Application
         Runs = new PlateRuns(_printers);
         Spools = new SpoolBook(_printers);
         Humidity = new HumidityLog(_printers);
+        BackupRunner.Start();   // daily or weekly Library backups, when Settings says so
         // The Queue tab's count: this PC's queue (a client takes the server's from its status).
         Runs.Changed += _ => { if (!Settings.IsClient) SetQueueCount(Runs.TotalWaiting); };
         if (!Settings.IsClient) SetQueueCount(Runs.TotalWaiting);

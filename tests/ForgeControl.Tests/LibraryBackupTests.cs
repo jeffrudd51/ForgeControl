@@ -229,6 +229,83 @@ public class LibraryBackupTests
     }
 
     [Fact]
+    public void A_newer_backup_from_another_Library_is_not_the_one_it_follows()
+    {
+        var (root, backups) = Sample();
+        var (other, _) = Sample();
+        try
+        {
+            var mine = LibraryBackup.Make(root, backups);
+            LibraryBackup.MakeFull(other, backups);   // newer, but a different Library
+            var project = ProjectStore.List(root).First();
+            File.AppendAllText(Path.Combine(project.Folder, "notes.md"), "changed\n");
+
+            var change = LibraryBackup.MakeIncremental(root, backups);
+            Assert.NotNull(change);
+            Assert.False(change!.IsFull);
+            Assert.Equal(mine.Name, change.Parent);
+        }
+        finally { Clean(root, backups); Clean(other, ""); }
+    }
+
+    [Fact]
+    public void A_zip_entry_outside_the_backup_is_ignored()
+    {
+        var (root, backups) = Sample();
+        try
+        {
+            var info = LibraryBackup.Make(root, backups);
+            var marker = "fc-escape-" + Guid.NewGuid().ToString("N")[..8] + ".txt";
+            using (var zip = System.IO.Compression.ZipFile.Open(info.File, System.IO.Compression.ZipArchiveMode.Update))
+            {
+                using var w = new StreamWriter(zip.CreateEntry("../" + marker).Open());
+                w.Write("outside");
+            }
+            var fresh = Temp("escape");
+            Directory.CreateDirectory(fresh);
+            try
+            {
+                Assert.Empty(LibraryBackup.Restore(info.File, fresh, new[] { ".." }));
+                Assert.False(File.Exists(Path.Combine(Path.GetTempPath(), marker)));
+            }
+            finally
+            {
+                try { File.Delete(Path.Combine(Path.GetTempPath(), marker)); } catch { }
+                try { Directory.Delete(fresh, true); } catch { }
+            }
+        }
+        finally { Clean(root, backups); }
+    }
+
+    [Fact]
+    public void A_file_in_use_is_skipped_and_comes_back_next_time()
+    {
+        var (root, backups) = Sample();
+        try
+        {
+            LibraryBackup.MakeFull(root, backups);
+            var project = ProjectStore.List(root).First();
+            var notes = Path.Combine(project.Folder, "notes.md");
+            File.AppendAllText(notes, "changed while open\n");
+            using (var hold = new FileStream(notes, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var change = LibraryBackup.MakeIncremental(root, backups);
+                Assert.NotNull(change);
+                var rel = $"{project.FolderName}/notes.md";
+                Assert.DoesNotContain(change!.Files, f => f.Rel.Equals(rel, StringComparison.OrdinalIgnoreCase));
+                using var zip = System.IO.Compression.ZipFile.OpenRead(change.File);
+                Assert.DoesNotContain(zip.Entries, e => e.FullName.Equals(rel, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var again = LibraryBackup.MakeIncremental(root, backups);
+            Assert.NotNull(again);
+            using var zip2 = System.IO.Compression.ZipFile.OpenRead(again!.File);
+            Assert.Contains(zip2.Entries, e => e.FullName.Equals($"{project.FolderName}/notes.md", StringComparison.OrdinalIgnoreCase));
+        }
+        finally { Clean(root, backups); }
+    }
+
+    [Fact]
     public void A_zip_that_is_not_a_backup_is_left_alone()
     {
         var folder = Temp("junk");

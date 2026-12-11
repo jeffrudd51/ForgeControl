@@ -2,6 +2,7 @@
 
     forge_generate.py download                       fetch the models (setup)
     forge_generate.py image --prompt TEXT --out PNG  a picture of the thing to make (Stable Diffusion XL)
+    forge_generate.py image --prompt TEXT --init PNG --out PNG   the same picture, changed (a refine)
     forge_generate.py shape --image PNG --out STL    the picture as a printable mesh (Hunyuan3D-2 mini, shape only)
 
 The last line on stdout is one JSON object: {"ok": true, ...} or {"ok": false, "error": "..."}.
@@ -66,17 +67,30 @@ def download(_args):
 
 def image(args):
     import torch
-    from diffusers import StableDiffusionXLPipeline
+    from PIL import Image
     start = time.time()
-    pipe = StableDiffusionXLPipeline.from_pretrained(sdxl_dir(),torch_dtype=torch.float16, variant="fp16", use_safetensors=True)
-    pipe.enable_model_cpu_offload()   # fits an 8 GB card
     prompt = STYLE.format(what=subject(args.prompt))
     gen = torch.Generator("cpu").manual_seed(args.seed)
-    img = pipe(prompt=prompt, negative_prompt=NEGATIVE, num_inference_steps=args.steps, guidance_scale=6.5,
-               width=1024, height=1024, generator=gen).images[0]
+    if args.init:
+        # The same picture with a change: the old picture starts it, strength says how much may change.
+        from diffusers import StableDiffusionXLImg2ImgPipeline
+        pipe = StableDiffusionXLImg2ImgPipeline.from_pretrained(sdxl_dir(), torch_dtype=torch.float16,
+                                                               variant="fp16", use_safetensors=True)
+        pipe.enable_model_cpu_offload()   # fits an 8 GB card
+        init = Image.open(args.init).convert("RGB").resize((1024, 1024))
+        strength = max(0.1, min(0.9, args.strength))
+        img = pipe(prompt=prompt, negative_prompt=NEGATIVE, image=init, strength=strength,
+                   num_inference_steps=args.steps, guidance_scale=6.5, generator=gen).images[0]
+    else:
+        from diffusers import StableDiffusionXLPipeline
+        pipe = StableDiffusionXLPipeline.from_pretrained(sdxl_dir(),torch_dtype=torch.float16, variant="fp16", use_safetensors=True)
+        pipe.enable_model_cpu_offload()   # fits an 8 GB card
+        img = pipe(prompt=prompt, negative_prompt=NEGATIVE, num_inference_steps=args.steps, guidance_scale=6.5,
+                   width=1024, height=1024, generator=gen).images[0]
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     img.save(args.out)
-    say({"ok": True, "png": args.out, "seconds": round(time.time() - start, 1), "prompt": prompt})
+    say({"ok": True, "png": args.out, "seconds": round(time.time() - start, 1), "prompt": prompt,
+         "changed_from": args.init})
 
 
 def shape(args):
@@ -234,6 +248,8 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps", type=int, default=30)
+    p.add_argument("--init", help="an existing picture to change (a refine)")
+    p.add_argument("--strength", type=float, default=0.45, help="how much of the old picture may change, 0.1 to 0.9")
     s = sub.add_parser("shape")
     s.add_argument("--image", required=True)
     s.add_argument("--out", required=True)

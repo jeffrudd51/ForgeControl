@@ -40,6 +40,7 @@ public class Generator3DTests
         var text = new StreamReader(s!).ReadToEnd();
         Assert.Contains("Hunyuan3DDiTFlowMatchingPipeline", text);
         Assert.Contains("def shape(", text);
+        Assert.Contains("StableDiffusionXLImg2ImgPipeline", text);   // a refine keeps the old picture
     }
 
     /// <summary>Runs the real setup on this PC (a 15 GB download). Only with FORGECONTROL_GENERATOR_SETUP=1.</summary>

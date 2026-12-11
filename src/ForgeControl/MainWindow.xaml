@@ -8,6 +8,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -114,7 +115,21 @@
             <TextBlock x:Name="SummaryText" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
         </DockPanel>
 
-        <Grid Grid.Row="1">
+        <!-- One line for anything that wants you, on every tab: an offline printer, a print to save, a low spool,
+             an old backup. Hidden when there is nothing. -->
+        <Border x:Name="AttentionBar" Grid.Row="1" Margin="18,0,22,10" Padding="12,7" CornerRadius="8"
+                BorderThickness="1" Visibility="Collapsed"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <DockPanel>
+                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE7BA;" FontSize="16" Margin="0,1,10,0"
+                           VerticalAlignment="Center"/>
+                <TextBlock Text="Needs attention" FontWeight="SemiBold" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                <WrapPanel x:Name="AttentionItems" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="2">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MinWidth="380"/>
             <ColumnDefinition x:Name="SplitterColumn" Width="0"/>

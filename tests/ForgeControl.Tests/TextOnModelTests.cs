@@ -1,0 +1,98 @@
+using System.IO;
+using ForgeControl.Services;
+using Xunit;
+
+namespace ForgeControl.Tests;
+
+/// <summary>Words on a model: its size and place on the bed, the words on top or in front, and the model left as it was.</summary>
+public class TextOnModelTests
+{
+    static (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) Bounds(Mesh m)
+    {
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        foreach (var t in m.Faces)
+            foreach (var v in t)
+            {
+                minX = Math.Min(minX, v.X); maxX = Math.Max(maxX, v.X);
+                minY = Math.Min(minY, v.Y); maxY = Math.Max(maxY, v.Y);
+                minZ = Math.Min(minZ, v.Z); maxZ = Math.Max(maxZ, v.Z);
+            }
+        return (minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    static string Box(string dir)
+    {
+        var file = Path.Combine(dir, "box.stl");
+        new Mesh().Box(0, 0, 0, 60, 40, 30).WriteStl(file);
+        return file;
+    }
+
+    [Fact]
+    public void The_model_is_scaled_to_the_height_and_stood_on_the_bed()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var mesh = TextOnModel.Load(Box(dir), 20);
+            var b = Bounds(mesh);
+            Assert.Equal(0, b.MinZ, 3);
+            Assert.Equal(20, b.MaxZ, 3);
+            Assert.Equal(0, b.MinY, 3);
+            Assert.Equal(0, b.MinX + b.MaxX, 3);          // centred left–right
+            Assert.Equal(40, b.MaxX - b.MinX, 2);         // 60 mm wide at 2/3 size
+            Assert.Equal(26.67, b.MaxY, 2);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Words_on_top_stand_proud_and_leave_the_model_alone()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var model = TextOnModel.Load(Box(dir), 20);
+            var parts = TextOnModel.Place(model, "Hi", "Segoe UI", 6, front: false, x: 5, y: 5, proud: 1);
+            var b = Bounds(parts.Single().Mesh);
+            Assert.InRange(b.MaxZ, 20.9, 21.1);           // 1 mm above the top
+            Assert.Equal(0, b.MinZ, 3);                   // the model still stands on the bed
+            Assert.Equal(12, model.Faces.Count);          // the loaded model is unchanged
+            Assert.Equal(20, Bounds(model).MaxZ, 3);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Words_on_the_front_stand_out_in_front_of_y_zero()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var model = TextOnModel.Load(Box(dir), 20);
+            var b = Bounds(TextOnModel.Place(model, "Hi", "Segoe UI", 6, front: true, x: 5, y: 5, proud: 1.2).Single().Mesh);
+            Assert.InRange(b.MinY, -1.21, -1.19);         // 1.2 mm in front
+            Assert.Equal(26.67, b.MaxY, 2);               // the back of the model does not move
+            Assert.Equal(12, model.Faces.Count);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Bad_sizes_and_no_words_are_refused()
+    {
+        var model = new Mesh().Box(0, 0, 0, 20, 20, 20);
+        Assert.Throws<InvalidOperationException>(() => TextOnModel.Place(model, "  ", "Segoe UI", 6, false, 0, 0, 1));
+        Assert.Throws<InvalidOperationException>(() => TextOnModel.Place(model, "Hi", "Segoe UI", 1, false, 0, 0, 1));
+        Assert.Throws<InvalidOperationException>(() => TextOnModel.Place(model, "Hi", "Segoe UI", 70, false, 0, 0, 1));
+        Assert.Throws<InvalidOperationException>(() => TextOnModel.Place(model, "Hi", "Segoe UI", 6, false, 0, 0, 0.1));
+        Assert.Throws<InvalidOperationException>(() => TextOnModel.Place(model, "Hi", "Segoe UI", 6, false, 0, 0, 5));
+        Assert.Throws<InvalidOperationException>(() => TextOnModel.Load("no-such-file.stl", 20));
+        var notAStl = Path.GetTempFileName();
+        try { Assert.Throws<InvalidOperationException>(() => TextOnModel.Load(notAStl, 20)); }
+        finally { try { File.Delete(notAStl); } catch { } }
+    }
+}

@@ -100,6 +100,7 @@ public partial class RestoreWindow : Window
     {
         if (Tree == null || TargetRow == null) return;
         var backup = Chosen;
+        var broken = backup == null ? null : ChainProblem(backup);
         TargetRow.Visibility = PlatesRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         var nodes = new List<RestoreItem>();
         if (backup != null)
@@ -113,11 +114,12 @@ public partial class RestoreWindow : Window
             }
         }
         Tree.ItemsSource = nodes;
-        Tree.IsEnabled = backup != null && AllRadio.IsChecked != true;
+        Tree.IsEnabled = backup != null && broken == null && AllRadio.IsChecked != true;
 
         if (PlatesRadio.IsChecked == true) ShowTargets();
-        RestoreButton.IsEnabled = !_busy && backup != null;
-        if (backup != null && StatusText.Text.StartsWith("No backups"))
+        RestoreButton.IsEnabled = !_busy && backup != null && broken == null;
+        if (broken != null) StatusText.Text = broken;
+        else if (backup != null && StatusText.Text.StartsWith("No backups"))
             StatusText.Text = "";
 
         // Everything: the ticks don't matter, so show them all on.
@@ -189,12 +191,22 @@ public partial class RestoreWindow : Window
     /// <summary>The Library as it is now, so the restore can be undone. Null when it is empty.</summary>
     BackupInfo? SafeCopy(string root, IProgress<string> progress)
     {
-        try
+        // An empty Library is the only reason to skip the copy: nothing could be lost.
+        if (!Directory.Exists(root) || !Directory.EnumerateDirectories(root).Any()) return null;
+        progress.Report("Copying the Library first…");
+        try { return LibraryBackup.Make(root, BackupFolder, "Before restoring"); }
+        catch (Exception e)
         {
-            progress.Report("Copying the Library first…");
-            return LibraryBackup.Make(root, BackupFolder, "Before restoring");
+            throw new InvalidOperationException(
+                $"the copy of the Library before restoring failed ({e.Message}), so nothing was changed", e);
         }
-        catch { return null; }
+    }
+
+    /// <summary>Why this backup can't be restored, or null when its full backup and changes are all there.</summary>
+    static string? ChainProblem(BackupInfo backup)
+    {
+        try { LibraryBackup.Chain(backup); return null; }
+        catch (Exception e) { return "This backup can't be restored: " + e.Message; }
     }
 
     void SetBusy(bool busy)

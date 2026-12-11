@@ -244,6 +244,16 @@
                                     <Button x:Name="DuplicatesButton" Content="Duplicates…" Padding="12,4" Margin="8,0,0,0" Click="Duplicates_Click"
                                             AutomationProperties.Name="Find duplicate projects"/>
                                 </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <TextBlock Text="Back up by itself:" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="BackupEveryBox" Width="150" SelectionChanged="BackupEvery_Changed"
+                                              AutomationProperties.Name="Automatic backup">
+                                        <ComboBoxItem Content="Off" Tag="off"/>
+                                        <ComboBoxItem Content="Every day" Tag="day"/>
+                                        <ComboBoxItem Content="Every week" Tag="week"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <TextBlock x:Name="BackupLastText" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="BackupStatus" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
                                            Text="The first backup is a full copy: every project with its notes, pictures, model files and gcode. After that, Back up now saves only what changed. Full backup makes a new full copy whenever you want one."/>
                             </StackPanel>

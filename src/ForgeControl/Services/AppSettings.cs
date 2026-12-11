@@ -79,6 +79,17 @@ public sealed class AppSettings
     /// <summary>Where Library backups (one zip each) go. Null = Documents\ForgeControl\Backups.</summary>
     public string? BackupFolder { get; set; }
 
+    /// <summary>Automatic Library backups: "off", "day" or "week".</summary>
+    public string BackupEvery { get; set; } = "day";
+    /// <summary>When a backup last succeeded (automatic or by hand).</summary>
+    public DateTime? BackupLastAt { get; set; }
+    /// <summary>When a backup last ran, successful or not.</summary>
+    public DateTime? BackupLastTried { get; set; }
+    /// <summary>True when the last backup succeeded.</summary>
+    public bool BackupLastOk { get; set; }
+    /// <summary>What the last backup said, for Settings and the "needs attention" bar.</summary>
+    public string BackupLastResult { get; set; } = "";
+
     /// <summary>After a successful print, empty that printer's photo folder (to the Recycle Bin).</summary>
     public bool TrashPhotosAfterSuccess { get; set; } = true;
 
@@ -240,7 +251,8 @@ public sealed class AppSettings
         if (File.Exists(FilePath))
         {
             var aside = Path.Combine(Folder, $"settings.damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json");
-            try { File.Copy(FilePath, aside, true); } catch { }
+            try { File.Copy(FilePath, aside, true); }
+            catch (Exception e) { Log.Warn($"Couldn't keep a copy of the damaged settings.json as {Path.GetFileName(aside)}", e); }
             Log.Error($"settings.json can't be read ({error}); kept as {Path.GetFileName(aside)}");
             if (TryRead(BackupPath, out var backup, out _))
             {

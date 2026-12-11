@@ -81,9 +81,9 @@ public static class LibraryBackup
     {
         if (string.IsNullOrEmpty(libraryRoot) || !Directory.Exists(libraryRoot))
             throw new InvalidOperationException("There's no Library folder to back up yet.");
-        var previous = List(folder).FirstOrDefault();
+        var previous = Previous(libraryRoot, folder);
         // The first one is a full copy, and so is the next after a backup whose file list we don't know.
-        if (previous == null || previous.Files.Count == 0) return Write(libraryRoot, folder, full: true, "First backup", progress);
+        if (previous == null) return Write(libraryRoot, folder, full: true, "First backup", progress);
         var made = Write(libraryRoot, folder, full: false, null, progress);
         if (made == null) progress?.Report("Nothing changed since the last backup.");
         return made;
@@ -93,11 +93,21 @@ public static class LibraryBackup
     public static BackupInfo Make(string libraryRoot, string folder, string? label = null, IProgress<string>? progress = null) =>
         MakeFull(libraryRoot, folder, label, progress);
 
+    /// <summary>
+    /// The newest backup of this Library in the folder: not one of another Library that shares the folder (the server
+    /// and a test copy, or a Library that moved). Null when there is none with a known file list.
+    /// </summary>
+    public static BackupInfo? Previous(string libraryRoot, string folder) =>
+        List(folder).FirstOrDefault(b => Norm(b.Library) == Norm(libraryRoot) && b.Files.Count > 0);
+
+    static string Norm(string path) => path.TrimEnd('\\', '/').ToLowerInvariant();
+
     static BackupInfo? Write(string libraryRoot, string folder, bool full, string? label, IProgress<string>? progress)
     {
         if (string.IsNullOrEmpty(libraryRoot) || !Directory.Exists(libraryRoot))
             throw new InvalidOperationException("There's no Library folder to back up yet.");
-        var previous = full ? null : List(folder).FirstOrDefault();
+        var previous = full ? null : Previous(libraryRoot, folder);
+        if (!full && previous == null) full = true;   // it was removed while we looked: make a full one instead
 
         var now = Scan(libraryRoot);
         var entries = now;
@@ -138,6 +148,7 @@ public static class LibraryBackup
         };
 
         var partial = file + ".part";
+        var skipped = new List<string>();
         try
         {
             using (var zip = ZipFile.Open(partial, ZipArchiveMode.Create))
@@ -153,7 +164,19 @@ public static class LibraryBackup
                                || entry.Rel.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                                || entry.Rel.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
                                || entry.Rel.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase);
-                    zip.CreateEntryFromFile(physical, entry.Rel, fast ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
+                    try { zip.CreateEntryFromFile(physical, entry.Rel, fast ? CompressionLevel.NoCompression : CompressionLevel.Optimal); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        // A file in use (a print being saved to the Library, say): leave it for the next backup.
+                        skipped.Add(entry.Rel);
+                    }
+                }
+                if (skipped.Count > 0)
+                {
+                    // It is not in the backup, so the next change must not skip it as "unchanged".
+                    info.Files = info.Files.Where(f => !skipped.Contains(f.Rel, StringComparer.OrdinalIgnoreCase)).ToList();
+                    Log.Warn($"Backup: skipped {skipped.Count} file{(skipped.Count == 1 ? "" : "s")} in use: " +
+                             string.Join(", ", skipped.Take(3)) + (skipped.Count > 3 ? "…" : ""));
                 }
                 var manifest = zip.CreateEntry(Manifest, CompressionLevel.Optimal);
                 using var w = new StreamWriter(manifest.Open());
@@ -167,9 +190,10 @@ public static class LibraryBackup
             throw;
         }
         info.Bytes = new FileInfo(file).Length;
-        progress?.Report(full
+        progress?.Report((full
             ? $"Full backup: {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} ({BackupInfo.Size(info.Bytes)})."
-            : $"Saved {entries.Count} change{(entries.Count == 1 ? "" : "s")} ({BackupInfo.Size(info.Bytes)}).");
+            : $"Saved {entries.Count} change{(entries.Count == 1 ? "" : "s")} ({BackupInfo.Size(info.Bytes)}).")
+            + (skipped.Count > 0 ? $" Skipped {skipped.Count} file{(skipped.Count == 1 ? "" : "s")} in use." : ""));
         return info;
     }
 
@@ -241,7 +265,12 @@ public static class LibraryBackup
         {
             foreach (var folder in wanted)
             {
-                var from = Path.Combine(staging, folder.Replace('/', '\\'));
+                var from = Path.GetFullPath(Path.Combine(staging, folder.Replace('/', '\\')));
+                if (!Inside(staging, from))
+                {
+                    Log.Warn($"Restore: skipped {folder}: it points outside the backup");
+                    continue;
+                }
                 if (!Directory.Exists(from)) continue;   // not in this backup
                 var restored = PutInLibrary(libraryRoot, from, folder);
                 if (restored != null) made.Add(restored);
@@ -265,7 +294,9 @@ public static class LibraryBackup
         var staging = Stage(info, f => string.Equals(f, folderInBackup, StringComparison.OrdinalIgnoreCase), null);
         try
         {
-            var sourceFolder = Path.Combine(staging, folderInBackup.Replace('/', '\\'));
+            var sourceFolder = Path.GetFullPath(Path.Combine(staging, folderInBackup.Replace('/', '\\')));
+            if (!Inside(staging, sourceFolder))
+                throw new InvalidOperationException("That project's folder in the backup points outside it.");
             var source = ProjectStore.Load(sourceFolder) ?? throw new InvalidOperationException("That project can't be read in the backup.");
             source.Folder = sourceFolder;
 
@@ -319,7 +350,8 @@ public static class LibraryBackup
                         if (rel == Manifest || rel.EndsWith('/')) continue;
                         var folder = rel.Split('/')[0];
                         if (!wanted(folder)) continue;
-                        var dst = Path.Combine(staging, rel.Replace('/', '\\'));
+                        var dst = Path.GetFullPath(Path.Combine(staging, rel.Replace('/', '\\')));
+                        if (!Inside(staging, dst)) continue;   // an entry that points outside the backup
                         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
                         e.ExtractToFile(dst, overwrite: true);
                     }
@@ -328,7 +360,12 @@ public static class LibraryBackup
                 {
                     var rel = gone.Replace('/', '\\');
                     if (!wanted(gone.Split('/')[0])) continue;
-                    try { var dst = Path.Combine(staging, rel); if (File.Exists(dst)) File.Delete(dst); } catch { }
+                    try
+                    {
+                        var dst = Path.GetFullPath(Path.Combine(staging, rel));
+                        if (Inside(staging, dst) && File.Exists(dst)) File.Delete(dst);
+                    }
+                    catch (Exception e) { Log.Warn($"Restore: couldn't remove {gone} from the staging copy", e); }
                 }
             }
             return staging;
@@ -349,7 +386,7 @@ public static class LibraryBackup
             var first = p.Plates.Select(x => x.Thumbnail).FirstOrDefault(t => t.Length > 0 && File.Exists(Path.Combine(p.Folder, t.Replace('/', '\\'))));
             if (first != null) File.Copy(Path.Combine(p.Folder, first.Replace('/', '\\')), p.CoverPath, overwrite: true);
         }
-        catch { }
+        catch (Exception e) { Log.Warn($"Library: couldn't make a cover for {p.FolderName}", e); }
     }
 
     static void AddPlate(ProjectInfo target, ProjectInfo source, int index)
@@ -446,6 +483,13 @@ public static class LibraryBackup
             .Where(d => Numbered.IsMatch(Path.GetFileName(d)) && File.Exists(Path.Combine(d, "project.json")))
             .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    /// <summary>True when a full path is inside the root folder (not beside it, and not another drive).</summary>
+    static bool Inside(string root, string full)
+    {
+        var r = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.StartsWith(r, StringComparison.OrdinalIgnoreCase);
+    }
 
     static string FreeName(string dir, string name)
     {

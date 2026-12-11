@@ -161,8 +161,13 @@ public static class HelpText
         {
             "Process settings wizard: pick a layer height, what matters most (best looking, balanced, fastest), how strong, and supports, ironing and brim. It shows what it changes, built on Snapmaker's own U1 preset for that height, and saves a named process preset (synced to your other PCs).",
             "Filament swatch: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.",
-            "Make something: a name plate (letters, and a border, in a second color from another toolhead if you like) or a box with a lid (and a label on its front). Sizes are sliders; the picture shows the spools' colors.",
+            "Make something: a name plate (letters, and a border, in a second color from another toolhead if you like), a box with a lid (and a label on its front), a keyring, a cookie cutter, words on one of your models, a photo as a panel for the light, or a model made from a photo. Sizes are sliders; the picture shows the spools' colors.",
             "Box: the lid drops in, or tick Hinged for a lid on a hinge along the back. Its knuckles print with the box and the lid; push a piece of 1.75 mm filament through them as the pin and trim the ends.",
+            "Keyring: raised words on a rounded tag with a loop at the top. Push a split ring through the loop.",
+            "Cookie cutter: pick round, heart or star, the width, the wall and the height. It has a lip to press, and an optional name on a tab outside the cutting line, so the dough is not marked.",
+            "Words on a model: choose a binary STL, its height, the words and where they go (top or front). The words stand out 0.4 to 3 mm. The file on disk does not change: the window makes a copy with the words.",
+            "Light picture: a photo becomes a thin panel, thick where the photo is dark and thin where it is light, with a 4 mm frame and a foot. Print it in one color, then hold it in front of a lamp. A taller layer height (0.2 mm) shows the picture well.",
+            "Photo to model: one photo of a toy, a broken part or a drawing becomes a model. This uses the local 3D generator (Settings → Claude → 3D generator), so it needs the graphics card and takes a minute or two. Type a change to make a new version from the last picture, and name the whole thing in the change (\"a fox toy, with bigger ears\"), so it stays the same subject. The earlier versions stay in the Version list.",
             "Make it lays it out and slices it with your presets; then Print, or Open in Forge Slicer to change anything first.",
         }),
         new("Notifications and the tray", new[]

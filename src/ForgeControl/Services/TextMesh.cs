@@ -54,10 +54,10 @@ public static class TextMesh
     }
 
     /// <summary>
-    /// Text standing out 0.8 mm from a front face (y = 0, facing you), left edge at <paramref name="x"/>, bottom at
-    /// <paramref name="z"/>: for labels on the side of a box.
+    /// Text standing out <paramref name="proud"/> mm from a front face (y = 0, facing you), left edge at <paramref name="x"/>,
+    /// bottom at <paramref name="z"/>: for labels on the side of a box, or words on a model.
     /// </summary>
-    public static (double Width, double Height) AddTextFront(this Mesh m, string text, double x, double z, double capHeightMm, string font = "Segoe UI", bool bold = true)
+    public static (double Width, double Height) AddTextFront(this Mesh m, string text, double x, double z, double capHeightMm, string font = "Segoe UI", bool bold = true, double proud = 0.8)
     {
         var (cells, w, h) = OnSta(() => Rasterize(text, capHeightMm, font, bold));
         if (w == 0) return (0, 0);
@@ -68,7 +68,7 @@ public static class TextMesh
             var now = row < h ? cells[row] : new List<(int, int)>();
             foreach (var (run, start) in open.Where(kv => !now.Contains(kv.Key)).ToList())
             {
-                m.Box(x + run.Item1 / CellsPerMm - hair, -0.8, z + (h - row) / CellsPerMm - hair,
+                m.Box(x + run.Item1 / CellsPerMm - hair, -proud, z + (h - row) / CellsPerMm - hair,
                       x + run.Item2 / CellsPerMm + hair, 0.3, z + (h - start) / CellsPerMm + hair);
                 open.Remove(run);
             }

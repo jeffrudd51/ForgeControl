@@ -63,8 +63,10 @@ public partial class StatsView : UserControl
         var problems = new List<string>();
         var results = await Task.WhenAll(printers.Select(async p =>
         {
-            // Just after start a printer may still be connecting: give it a moment before leaving it out.
-            for (var i = 0; i < 30 && !p.IsOnline; i++) await Task.Delay(500);
+            // Just after start a printer may still be connecting: give it 2 seconds, not 15. When it comes back,
+            // WatchForOnline reloads the tab.
+            if (!p.IsOnline && (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds < 120)
+                for (var i = 0; i < 4 && !p.IsOnline; i++) await Task.Delay(500);
             if (!p.IsOnline) { lock (problems) problems.Add($"{p.Name} is offline"); WatchForOnline(p); return new List<StatJob>(); }
             try { return await PrintStats.JobsAsync(p, _since); }
             catch (Exception ex) { lock (problems) problems.Add($"{p.Name}: {ex.Message}"); return new List<StatJob>(); }

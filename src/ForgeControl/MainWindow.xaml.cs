@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using ForgeControl.Services;
@@ -187,6 +188,80 @@ public partial class MainWindow : Window
         Claude.CloseRequested += () => ShowClaude(false);
         if (App.Settings.ClaudeOpen) Loaded += (_, _) => ShowClaude(true);
         OnPrintersChanged();
+        StartAttention();
+    }
+
+    // ---- needs attention: one line above the tabs ------------------------------------------
+
+    readonly DateTime _openedAt = DateTime.Now;
+    /// <summary>Printers that have answered since this window opened: only those can be "offline".</summary>
+    readonly HashSet<string> _seenOnline = new();
+    System.Windows.Threading.DispatcherTimer? _attentionTimer;
+
+    void StartAttention()
+    {
+        ShowAttention();
+        _attentionTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _attentionTimer.Tick += (_, _) => ShowAttention();
+        _attentionTimer.Start();
+    }
+
+    /// <summary>Looks at what is wrong or waiting, and shows a button for each. Nothing to say: the line goes away.</summary>
+    void ShowAttention()
+    {
+        foreach (var p in _printers.Where(p => p.IsOnline)) _seenOnline.Add(p.Name);
+        var items = new List<(string Text, string Go)>();
+        var offline = _printers.Where(p => !p.IsOnline && _seenOnline.Contains(p.Name)
+                                           && DateTime.Now - _openedAt > TimeSpan.FromMinutes(2)).ToList();
+        if (offline.Count == 1) items.Add(($"{offline[0].Name} is offline", "printers"));
+        else if (offline.Count > 1) items.Add(($"{offline.Count} printers are offline", "printers"));
+        var toSave = _printers.Count(p => p.HasPending);
+        if (toSave == 1) items.Add(("A finished print is waiting to be saved", "printers"));
+        else if (toSave > 1) items.Add(($"{toSave} finished prints are waiting to be saved", "printers"));
+        if (!App.Settings.IsClient)
+        {
+            var low = App.Spools?.All.Count(s => s.Low) ?? 0;
+            if (low > 0) items.Add(($"{low} spool{(low == 1 ? "" : "s")} running low", "spools"));
+            if (BackupRunner.Attention(App.Settings, DateTime.Now) is { } backup) items.Add((backup, "backup"));
+            if (FreeSpace() is { } free and < 5) items.Add(($"The Library disk has {free:0.#} GB free", "settings"));
+        }
+
+        AttentionItems.Children.Clear();
+        foreach (var (text, go) in items)
+        {
+            var button = new Button
+            {
+                Content = text, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 1, 8, 1),
+                Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = go switch
+                {
+                    "spools" => "Open the Spools tab",
+                    "backup" or "settings" => "Open Settings",
+                    _ => "Show the printers",
+                },
+            };
+            button.Click += (_, _) =>
+            {
+                if (go == "spools") SpoolsTab.IsChecked = true;
+                else if (go is "backup" or "settings") SettingsRequested?.Invoke();
+                else ShowPrinters();
+            };
+            AttentionItems.Children.Add(button);
+        }
+        AttentionBar.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>GB free on the Library's drive, or null when it can't be asked (a network folder).</summary>
+    static double? FreeSpace()
+    {
+        try
+        {
+            if (App.Settings.ProjectsFolder is not { Length: > 0 } root) return null;
+            if (!Directory.Exists(root)) return null;
+            return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!).AvailableFreeSpace / (double)(1L << 30);
+        }
+        catch { return null; }
     }
 
     public event Action? SettingsRequested;
@@ -738,6 +813,18 @@ public partial class MainWindow : Window
         UpdateLayout();
         ShowWizard(false);
         UpdateLayout();
+        // Every Make something window: built, laid out and closed (no photo or model is loaded).
+        foreach (var kind in new[] { GeneratorKind.Photo, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter })
+        {
+            var g = new GeneratorWindow(kind)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000,
+                ShowInTaskbar = false, ShowActivated = false, Opacity = 0,
+            };
+            g.Show();
+            g.UpdateLayout();
+            g.Close();
+        }
     }
 
     /// <summary>The grip was let go: keep the width for next time.</summary>

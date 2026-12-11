@@ -140,7 +140,9 @@ public static class CalibrationStatus
             if (loaded.Empty) continue;
             var preset = FilamentPicks.PresetFor(loaded);
             JsonObject? flat = null;
-            if (preset != null) try { flat = SlicerProfiles.Flatten("filament", preset); } catch { }
+            if (preset != null)
+                try { flat = SlicerProfiles.Flatten("filament", preset); }
+                catch (Exception e) { Log.Warn($"Calibration: couldn't read the preset {preset}", e); }
             heads.Add((h, loaded.Text, preset, preset != null ? Done(preset, flat) : new()));
         }
         bool? z = client ? null : Calibration.Jobs().Any(j => j.Kind == CalibrationKind.ZOffset && j.Saved != null && j.Printer == p.Name);

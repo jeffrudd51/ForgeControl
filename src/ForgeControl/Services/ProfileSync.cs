@@ -105,7 +105,7 @@ public static class SlicerUserFiles
                 json = o.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
             }
         }
-        catch { }
+        catch (Exception e) { Log.Warn($"Presets: couldn't rename the copy inside {p.Key}", e); }
         // A copy is a new preset: drop the old one's ids so the slicer doesn't treat them as the same.
         var info = p.Info == null ? null : string.Join("\n", p.Info.Split('\n').Select(l =>
             l.StartsWith("setting_id", StringComparison.Ordinal) ? "setting_id = " : l));

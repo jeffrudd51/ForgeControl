@@ -343,7 +343,8 @@ public partial class PrintProjectWindow : Window
             var loaded = FilamentCheck.LoadedFor(p, head);
             if (loaded.Empty || FilamentPicks.PresetFor(loaded) is not { } preset) return null;
             System.Text.Json.Nodes.JsonObject? flat = null;
-            try { flat = SlicerProfiles.Flatten("filament", preset); } catch { }
+            try { flat = SlicerProfiles.Flatten("filament", preset); }
+            catch (Exception e) { Log.Warn($"Print check: couldn't read the filament preset {preset}", e); }
             var n = CalibrationStatus.Done(preset, flat).Count(s => !CalibrationWizard.Optional(s));
             if (n >= CalibrationStatus.Required) return null;
             var text = new TextBlock { Style = (Style)res.FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };

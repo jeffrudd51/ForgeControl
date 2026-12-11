@@ -3,6 +3,46 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.35: More Things to Make
+
+### Highlights
+
+- **Five new things to make.** Tools → Make something has **Keyring…**, **Cookie cutter…**, **Words on a model…**,
+  **Light picture…** and **Photo to model…**. Each opens its own window with a picture of what you will print, and
+  **Make it** lays it out and slices it as the other makes do.
+- **A keyring or a cookie cutter in a moment.** The keyring is a rounded tag with raised words and a loop at the top.
+  The cutter is round, heart or star, with a lip to press and an optional name on a tab outside the cutting line, so
+  the dough is not marked.
+- **Words on one of your models.** Pick a binary STL, set its height and where the words go (top or front), and type
+  the words. They stand out from the model by 0.4 to 3 mm. The file on disk does not change: the window makes a copy.
+- **A photo as a panel for the light.** Pick a photo and its width. Dark parts print thick and light parts thin, with
+  a 4 mm frame, a foot and a brim, so the panel stands in front of a lamp. Solid, so only the picture shades it.
+- **A model made from a photo, with versions.** The local 3D generator turns one photo into a model. Name the whole
+  thing with a change ("a fox toy, with bigger ears") and the window makes a new picture from the last one, then a new
+  model. The earlier versions stay in the Version list, with their files on disk.
+- **The Library backs itself up.** ⚙ Settings → Printers & Library has **Back up by itself**: every day (the default),
+  every week, or off. The first one starts within 10 minutes and the next only once a print is not saving. The window
+  says when the last backup ran and how it went, and a failure is tried again after an hour.
+- **One line for what needs you.** A bar above the tabs says **Needs attention**, with a button for each thing: a printer
+  that went offline, a finished print to save, a low spool, a failed or old backup, or a Library disk with little room.
+  It is hidden when all is well.
+
+### Changes and fixes
+
+- **A backup folder can hold more than one Library.** A backup made from another Library no longer counts as the last
+  one, so the change copy is not made against the wrong file list.
+- **Stats opens straight away when a printer is slow to answer.** It gives a printer 2 seconds after start instead of
+  15, and loads again by itself when the printer comes back.
+- **A failure that said nothing now says why.** A filament preset that can't be read, a Library cover that can't be
+  made and a damaged settings file that can't be copied each write a line in the log.
+- **The cutter prints from its lip.** The lip and the name tab are on the bed, so neither prints in the air; turn the
+  cutter over to press it.
+
+### Clean-up
+
+- Code clean-up: one backup path is used by the button and the timer, and the makes share the name plate's mesh and
+  raised-text code.
+
 ## 0.1.0-alpha.34: The Size You Ask For
 
 ### Highlights

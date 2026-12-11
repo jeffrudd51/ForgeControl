@@ -73,10 +73,15 @@
                             <TextBlock Text="Make something" FontSize="16" FontWeight="SemiBold"/>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Text="Pick a few sizes and print: a name plate (letters in a second color if you like), or a box with a drop-in or hinged lid. Open it in Forge Slicer to change anything first."/>
+                                   Text="Pick a few sizes and print: a name plate, a box with a lid, a keyring, a cookie cutter, words on one of your models, a photo as a panel for the light, or a model made from a photo. Open it in Forge Slicer to change anything first."/>
                         <WrapPanel Margin="0,14,0,0">
                             <Button Content="Name plate…" Padding="14,6" Margin="0,0,8,6" Tag="NamePlate" Click="Generator_Click"/>
                             <Button Content="Box with lid…" Padding="14,6" Margin="0,0,8,6" Tag="Box" Click="Generator_Click"/>
+                            <Button Content="Keyring…" Padding="14,6" Margin="0,0,8,6" Tag="Keyring" Click="Generator_Click"/>
+                            <Button Content="Cookie cutter…" Padding="14,6" Margin="0,0,8,6" Tag="CookieCutter" Click="Generator_Click"/>
+                            <Button Content="Words on a model…" Padding="14,6" Margin="0,0,8,6" Tag="Words" Click="Generator_Click"/>
+                            <Button Content="Light picture…" Padding="14,6" Margin="0,0,8,6" Tag="Lithophane" Click="Generator_Click"/>
+                            <Button Content="Photo to model…" Padding="14,6" Margin="0,0,8,6" Tag="Photo" Click="Generator_Click"/>
                         </WrapPanel>
                     </StackPanel>
                 </Border>

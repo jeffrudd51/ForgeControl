@@ -325,6 +325,19 @@ public static class Generators
         return (new() { new("swatch", card.Merge(text), 1) }, lines);
     }
 
+    /// <summary>
+    /// Process changes for a light picture: solid all through, no solid skins (the picture is the thickness), and a brim
+    /// so the tall panel holds on to the bed.
+    /// </summary>
+    public static void LithophaneProcess(JsonObject p)
+    {
+        Set(p, "brim_type", "outer_only");
+        Set(p, "sparse_infill_density", "100%");
+        Set(p, "top_shell_layers", "0");
+        Set(p, "bottom_shell_layers", "0");
+        Set(p, "ironing_type", "no ironing");
+    }
+
     /// <summary>Process changes for a swatch: ironed top, solid, no brim.</summary>
     public static void SwatchProcess(JsonObject p)
     {
