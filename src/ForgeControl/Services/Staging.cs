@@ -176,11 +176,17 @@ public static class Staging
 
     static readonly SemaphoreSlim DownloadLock = new(2, 2);
 
+    static int _busy;
+
+    /// <summary>True while a gcode is being downloaded: a backup should wait, not fight for the same disk.</summary>
+    public static bool IsBusy => Volatile.Read(ref _busy) > 0;
+
     /// <summary>Makes sure the gcode is fully on disk (downloads it from the printer if needed).</summary>
     public static async Task<bool> EnsureGcodeAsync(StagedJob job)
     {
         if (job.Info.GcodeComplete && File.Exists(job.GcodePath)) return true;
         await DownloadLock.WaitAsync();
+        Interlocked.Increment(ref _busy);
         try
         {
             if (job.Info.GcodeComplete && File.Exists(job.GcodePath)) return true;
@@ -200,7 +206,7 @@ public static class Staging
             return true;
         }
         catch { return false; }
-        finally { DownloadLock.Release(); }
+        finally { Interlocked.Decrement(ref _busy); DownloadLock.Release(); }
     }
 
     // Read on a background thread (a download's Save after its await) while the UI thread adds to it: a plain HashSet

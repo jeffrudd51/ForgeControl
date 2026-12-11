@@ -7,8 +7,8 @@ using ForgeControl.Services;
 namespace ForgeControl.Views;
 
 /// <summary>
-/// Lists Library projects made from the same file (see <see cref="DuplicateFinder"/>). The oldest of each group stays;
-/// the others can be deleted one by one, into the Recycle Bin.
+/// Lists Library projects made from the same file (see <see cref="DuplicateFinder"/>). The oldest of each group is the one
+/// to keep; a copy can be merged into it, so its prints and plates are not lost, or deleted into the Recycle Bin.
 /// </summary>
 public partial class DuplicateWindow : Window
 {
@@ -67,7 +67,7 @@ public partial class DuplicateWindow : Window
     Border BuildGroup(DuplicateGroup group)
     {
         var inner = new StackPanel();
-        var keep = group.Projects.OrderBy(p => p.Number).First();
+        var keep = group.Projects.OrderBy(p => p.Number).First();   // the suggestion: the oldest
         inner.Children.Add(new TextBlock
         {
             Text = group.Projects.Count + " projects made from " + (group.What.Length > 0 ? group.What : "the same file"),
@@ -75,7 +75,7 @@ public partial class DuplicateWindow : Window
             TextWrapping = TextWrapping.Wrap,
         });
         foreach (var p in group.Projects.OrderBy(p => p.Number))
-            inner.Children.Add(BuildRow(p, p.Number == keep.Number, group));
+            inner.Children.Add(BuildRow(p, keep, group));
         return new Border
         {
             Child = inner,
@@ -87,9 +87,14 @@ public partial class DuplicateWindow : Window
         };
     }
 
-    DockPanel BuildRow(ProjectInfo p, bool isKeeper, DuplicateGroup group)
+    DockPanel BuildRow(ProjectInfo p, ProjectInfo keep, DuplicateGroup group)
     {
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var isKeeper = p.Number == keep.Number;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(buttons, Dock.Right);
+        row.Children.Add(buttons);
+
         var prints = p.History.Count;
         var detail = new TextBlock
         {
@@ -99,29 +104,60 @@ public partial class DuplicateWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         row.Children.Add(detail);
-        if (isKeeper) return row;
 
-        var delete = new Button { Content = "Delete", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
-        DockPanel.SetDock(delete, Dock.Right);
-        delete.Click += async (_, _) => await DeleteAsync(p, group);
-        row.Children.Add(delete);
+        // Merge keeps the prints: they move into the project that is kept, with any plate it hasn't got.
+        if (!isKeeper)
+        {
+            var merge = new Button { Content = $"Merge into #{keep.Number}", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
+            merge.Click += async (_, _) => await MergeAsync(p, keep);
+            buttons.Children.Add(merge);
+        }
+        // The last project left in a group is the only copy: it can't be deleted.
+        if (group.Projects.Count > 1)
+        {
+            var delete = new Button { Content = "Delete", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
+            delete.Click += async (_, _) => await DeleteAsync(p, keep);
+            buttons.Children.Add(delete);
+        }
         return row;
     }
 
-    async Task DeleteAsync(ProjectInfo p, DuplicateGroup group)
+    async Task MergeAsync(ProjectInfo copy, ProjectInfo keep)
     {
-        if (Ask.Show(this, $"Delete #{p.Number} {p.Title}?\n\nIts folder (gcode, pictures, notes and print history) goes to the Recycle Bin, so it can be restored from there.",
-                "Delete this copy", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var prints = copy.History.Count;
+        var text = $"Merge #{copy.Number} {copy.Title} into #{keep.Number} {keep.Title}?\n\n" +
+                   (prints > 0 ? $"Its {prints} print{(prints == 1 ? "" : "s")} move to #{keep.Number}, " : "") +
+                   $"with any plate #{keep.Number} hasn't got, so nothing is lost. Then its folder goes to the Recycle Bin.";
+        if (Ask.Show(this, text, $"Merge into #{keep.Number}", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
-            await Task.Run(() => ProjectStore.Delete(p));
+            var merged = await Task.Run(() => ProjectStore.MergeInto(keep, copy));
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
-            App.Notify("Copy deleted", $"#{p.Number} {p.Title} went to the Recycle Bin.");
+            App.Notify($"Merged into #{merged.Number}", $"The prints and plates of #{copy.Number} {copy.Title} are in #{merged.Number} {merged.Title} now.");
             await ScanAsync();
         }
         catch (Exception ex)
         {
-            Ask.Show(this, ex.Message, "Delete this copy", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask.Show(this, ex.Message, $"Merge into #{keep.Number}", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    async Task DeleteAsync(ProjectInfo p, ProjectInfo keep)
+    {
+        var text = p.Number == keep.Number
+            ? $"Delete #{p.Number} {p.Title}?\n\nIts folder, with its prints, plates and notes, goes to the Recycle Bin and nothing moves to another project. If its prints matter, close this and merge a copy into it instead."
+            : $"Delete #{p.Number} {p.Title}?\n\nIts folder, with its prints, plates and notes, goes to the Recycle Bin and nothing moves to #{keep.Number}. Use Merge to keep them.";
+        if (Ask.Show(this, text, "Delete this project", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        try
+        {
+            await Task.Run(() => ProjectStore.Delete(p));
+            (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
+            App.Notify("Project deleted", $"#{p.Number} {p.Title} went to the Recycle Bin.");
+            await ScanAsync();
+        }
+        catch (Exception ex)
+        {
+            Ask.Show(this, ex.Message, "Delete this project", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

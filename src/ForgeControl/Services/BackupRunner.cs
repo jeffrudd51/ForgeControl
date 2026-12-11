@@ -41,7 +41,8 @@ public static class BackupRunner
         if (s.BackupLastTried is { } tried && !s.BackupLastOk && now - tried < TimeSpan.FromDays(1))
             return "The last Library backup failed";
         var last = s.BackupLastAt;
-        if (last == null) return "No Library backup yet";
+        // With the daily backup off and none ever made, there is nothing to put right: say nothing.
+        if (last == null) return IsOn(s) ? "No Library backup yet" : null;
         var days = (int)(now - last.Value).TotalDays;
         if (!IsOn(s)) return days >= 14 ? $"The last Library backup is {days} days old" : null;
         var every = s.BackupEvery == "week" ? 7 : 1;
@@ -61,10 +62,13 @@ public static class BackupRunner
             var info = await Task.Run(() => full
                 ? LibraryBackup.MakeFull(root, folder, progress: progress)
                 : LibraryBackup.MakeIncremental(root, folder, progress));
+            // Old copies would pile up for ever: keep the newest three whole chains, and say what went.
+            var removed = await Task.Run(() => LibraryBackup.PruneOld(root, folder));
+            if (removed > 0) Log.Info($"Library backup: removed {removed} old backup{(removed == 1 ? "" : "s")}.");
             var text = info == null
                 ? "Nothing changed since the last backup."
                 : $"{(info.IsFull ? "Full backup" : "Saved the changes")}: {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} " +
-                  $"({BackupInfo.Size(info.Bytes)}) in {info.Name}.";
+                  $"({BackupInfo.Size(info.Bytes)}) in {info.Name}." + InUse(info.Skipped);
             return Record(s, info, text, true);
         }
         catch (Exception e)
@@ -74,6 +78,14 @@ public static class BackupRunner
         }
         finally { Gate.Release(); }
     }
+
+    /// <summary>" 2 files in use were left for the next backup.", or nothing when none was left out.</summary>
+    static string InUse(int skipped) => skipped switch
+    {
+        0 => "",
+        1 => " 1 file in use was left for the next backup.",
+        _ => $" {skipped} files in use were left for the next backup.",
+    };
 
     static BackupOutcome Record(AppSettings s, BackupInfo? info, string text, bool ok)
     {
@@ -85,21 +97,22 @@ public static class BackupRunner
         return new(info, text, ok);
     }
 
-    /// <summary>Looks every 10 minutes, and once 20 seconds after the window opens.</summary>
+    /// <summary>
+    /// Looks every 10 minutes. The first look is 10 minutes in too, not 20 seconds: a first backup can copy the whole
+    /// Library, and the server has just been busy starting the printers.
+    /// </summary>
     public static void Start()
     {
         if (_timer != null) return;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
         _timer.Tick += async (_, _) => await MaybeRunAsync();
         _timer.Start();
-        var first = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
-        first.Tick += async (_, _) => { first.Stop(); await MaybeRunAsync(); };
-        first.Start();
     }
 
     static async Task MaybeRunAsync()
     {
-        if (_running || !IsDue(App.Settings, DateTime.Now)) return;
+        // Not while a gcode is coming in: the backup would fight a print's download for the same disk.
+        if (_running || Staging.IsBusy || !IsDue(App.Settings, DateTime.Now)) return;
         _running = true;
         try
         {

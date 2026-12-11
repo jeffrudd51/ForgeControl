@@ -40,6 +40,8 @@
                                Visibility="{Binding HasJob, Converter={StaticResource BoolToVis}}">
                         <Run Text="{Binding JobTitle, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding JobSubtitle, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding TimeLeftText, Mode=OneWay}"/>
                     </TextBlock>
+                    <!-- "No gaps in 2 h 14 min": how steady this camera has been since the window opened -->
+                    <TextBlock x:Name="GapText" Foreground="#99FFFFFF" FontSize="11" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
             </DockPanel>
         </Border>

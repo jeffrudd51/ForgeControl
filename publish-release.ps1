@@ -37,6 +37,19 @@ if (-not (Test-Path $Gh)) { throw "No GitHub CLI at $Gh. Install it, or pass -Gh
 $proj = Join-Path $root 'src\ForgeControl'
 $want = ([xml](Get-Content (Join-Path $proj 'ForgeControl.csproj') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 
+# Before the build: the release's tag must point at the code that was built, and a dirty tree can't be tagged. This
+# also saves a wasted build, and the build is then of exactly the commit that gets tagged.
+$dirty = (git -C $root status --porcelain)
+if ($dirty) { throw "There are uncommitted changes. Commit them first: the release's tag has to point at the code that was built.`n$dirty" }
+$commit = (git -C $root rev-parse HEAD).Trim()
+$branch = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
+$ahead = [int](git -C $root rev-list --count "origin/$branch..$branch")
+if ($ahead -gt 0) {
+    Write-Host "Pushing $branch to GitHub ($ahead commit(s))..."
+    git -C $root push origin $branch
+    if ($LASTEXITCODE) { throw "Couldn't push $branch; the release's source code would be out of date." }
+}
+
 # Always a clean Release build: a stale incremental build once produced the previous version.
 Write-Host "Building ForgeControl $want (clean)..."
 foreach ($d in 'obj\Release', 'bin\Release') { $p = Join-Path $proj $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
@@ -100,19 +113,6 @@ $manifest = [ordered]@{ version = $version; file = 'ForgeControl-Setup.exe'; sha
 [IO.File]::WriteAllText((Join-Path $stage 'latest.json'), ($manifest | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
 $public = dotnet run --project $signer -v q -- sign $Key (Join-Path $stage 'latest.json')
 if ($LASTEXITCODE) { throw "Signing failed." }
-
-# The release's tag must point at the code that was built. A dirty tree can't be tagged, and main has to be on
-# GitHub first: a tag made against an older main once pointed at the wrong commit.
-$dirty = (git -C $root status --porcelain)
-if ($dirty) { throw "There are uncommitted changes. Commit them first: the release's tag has to point at the code that was built.`n$dirty" }
-$commit = (git -C $root rev-parse HEAD).Trim()
-$branch = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
-$ahead = [int](git -C $root rev-list --count "origin/$branch..$branch")
-if ($ahead -gt 0) {
-    Write-Host "Pushing $branch to GitHub ($ahead commit(s))..."
-    git -C $root push origin $branch
-    if ($LASTEXITCODE) { throw "Couldn't push $branch; the release's source code would be out of date." }
-}
 
 $tag = "v$version"
 # A tag left on an older commit is moved to this one (the release follows the tag's name).

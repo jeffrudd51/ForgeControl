@@ -433,17 +433,19 @@ public static class ClaudeTools
                 var tries = a["tries"] is null ? 1 : (int)N(a, "tries");
                 if (tries is < 1 or > 3) throw new InvalidOperationException("tries is 1 to 3.");
 
-                // The printer whose spools the colours go to (read here, on the UI thread).
-                PrinterViewModel? printer = null;
+                // The printer this is for: its bed decides the size and its spools the colours (read here, on the UI thread).
+                var printer = ModelPrinter(a);
+                if (BedFor(printer) is { } bed && height > bed.H)
+                    throw new InvalidOperationException(
+                        $"A {height:0.#} mm model is taller than {printer!.Name}'s bed of {bed.H:0} mm. Make it {bed.H:0} mm or less.");
                 var loaded = new List<(PictureColors.Rgb? Color, string Text, string? Preset)>();
                 if (most > 1)
                 {
-                    printer = a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
                     if (printer != null)
                         for (var head = 0; head < 4; head++)
                         {
                             var l = FilamentCheck.LoadedFor(printer, head);
-                            PictureColors.Rgb? c = !l.Empty && l.Color is System.Windows.Media.SolidColorBrush b ? new PictureColors.Rgb(b.Color.R, b.Color.G, b.Color.B) : null;
+                            PictureColors.Rgb? c = !l.Empty && l.Color is System.Windows.Media.SolidColorBrush brush ? new PictureColors.Rgb(brush.Color.R, brush.Color.G, brush.Color.B) : null;
                             loaded.Add((c, l.Empty ? "nothing" : l.Text, FilamentPicks.PresetFor(l)));
                         }
                 }
@@ -506,6 +508,15 @@ public static class ClaudeTools
                 }
                 var mesh = await Task.Run(() => Sculpt.Picture(stl, png));
                 var size = mesh.Max - mesh.Min;
+                // The bed decides too: a model wider than it would only fail later, in the slicer.
+                var bedNote = "";
+                if (BedFor(printer) is { } b)
+                {
+                    var (fits, largest) = BedFit(b, size.X, size.Y, size.Z);
+                    if (!fits)
+                        bedNote = $"{printer!.Name}'s bed holds {b.W:0} × {b.D:0} × {b.H:0} mm, and this model is " +
+                                  $"{size.X:0} × {size.Y:0} × {size.Z:0} mm. The largest that fits is {largest:0} mm tall: resize_model it to that, or make it again shorter.";
+                }
                 var pieces = mesh.Pieces();
                 Log.Info($"Claude made a model from a picture ({made.Seconds:0} s, {made.Triangles} triangles, outline match {match:P0}): {Path.GetFileName(stl)}");
 
@@ -537,6 +548,7 @@ public static class ClaudeTools
                         size.X, size.Y, size.Z, mesh.Volume / 1000, mesh.Volume / 1000 * 1.25, mesh.Triangles.Count,
                         made.Watertight ? "closed (printable as it is)" : "not fully closed (the slicer usually repairs that)"),
                     pieces.Count > 1 ? $"{pieces.Count} separate pieces: the slicer prints them all, but small ones may be stray bits." : "One piece.",
+                    bedNote,
                     $"The cut-out picture it was made from: {made.Cutout}",
                     string.Join("\n", colourLines),
                     project != null ? $"Project with the colours painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
@@ -568,6 +580,18 @@ public static class ClaudeTools
                 var was = mesh.Max.Z - mesh.Min.Z;
                 if (was < 1) throw new InvalidOperationException("That model has no height to scale.");
                 var scale = height / was;
+
+                // The bed decides too: a size that doesn't fit would only fail later, in the slicer.
+                var printer = ModelPrinter(a);
+                if (BedFor(printer) is { } bed)
+                {
+                    var now = mesh.Max - mesh.Min;
+                    var (fits, largest) = BedFit(bed, now.X * scale, now.Y * scale, height);
+                    if (!fits)
+                        throw new InvalidOperationException(
+                            $"{printer!.Name}'s bed holds {bed.W:0} × {bed.D:0} × {bed.H:0} mm, and {height:0} mm tall this model would be " +
+                            $"{now.X * scale:0} × {now.Y * scale:0} mm across. The largest that fits is {largest:0} mm tall.");
+                }
                 var resized = await Task.Run(() => Sculpt.Resize(mesh, height));
                 // Made safe like model_from_picture's name, so the file can be found again by the name given.
                 var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? $"{Path.GetFileNameWithoutExtension(from)} {height:0} mm") is { Length: > 0 } sn
@@ -594,7 +618,6 @@ public static class ClaudeTools
                 string? project = null;
                 if (most > 1 && cut.Length > 0 && File.Exists(cut))
                 {
-                    var printer = a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
                     var loaded = LoadedSpools(printer);
                     var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
                     (colourLines, project) = await PaintFromPicture(resized, cut, designs, safe, most, printer, loaded, pla, png);
@@ -621,6 +644,41 @@ public static class ClaudeTools
             }
             default: throw new InvalidOperationException($"There's no ForgeControl tool called {name}.");
         }
+    }
+
+    /// <summary>The printer a model is made for: the one asked for, or the first that has a slicer printer preset.</summary>
+    static PrinterViewModel? ModelPrinter(JsonObject a) =>
+        a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
+
+    /// <summary>The build size of a printer's slicer preset (width, depth, height in mm), or null when it can't be read.</summary>
+    static (double W, double D, double H)? BedFor(PrinterViewModel? printer)
+    {
+        if (printer == null) return null;
+        try
+        {
+            if (SlicerProfiles.MachineFor(printer.Host) is not { } machine) return null;
+            var bed = SplitToFit.BedOf(SlicerProfiles.Flatten("machine", machine));
+            return (bed[0], bed[1], bed[2]);
+        }
+        catch (Exception e)
+        {
+            // No preset to read (or one that can't be read): today's 300 mm limit stands, so nothing is refused wrongly.
+            Log.Warn($"Couldn't read {printer.Name}'s build size, so a model's size isn't checked against the bed", e);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether a model this size fits the bed, turned a quarter if that helps, and the largest height it could be
+    /// instead. A model bigger than the bed only fails later, in the slicer, so the tools check here first.
+    /// </summary>
+    public static (bool Fits, double Largest) BedFit((double W, double D, double H) bed, double x, double y, double z)
+    {
+        var (ax, ay, az) = (Math.Max(x, 1e-6), Math.Max(y, 1e-6), Math.Max(z, 1e-6));
+        // A model can be turned a quarter on the bed, so it may use the bed either way round.
+        var plan = Math.Max(Math.Min(bed.W / ax, bed.D / ay), Math.Min(bed.W / ay, bed.D / ax));
+        var tall = bed.H / az;
+        return (plan >= 1 - 1e-9 && tall >= 1 - 1e-9, z * Math.Min(plan, tall));
     }
 
     /// <summary>
@@ -700,7 +758,7 @@ public static class ClaudeTools
         for (var head = 0; head < 4; head++)
         {
             var l = FilamentCheck.LoadedFor(printer, head);
-            PictureColors.Rgb? c = !l.Empty && l.Color is System.Windows.Media.SolidColorBrush b ? new PictureColors.Rgb(b.Color.R, b.Color.G, b.Color.B) : null;
+            PictureColors.Rgb? c = !l.Empty && l.Color is System.Windows.Media.SolidColorBrush brush ? new PictureColors.Rgb(brush.Color.R, brush.Color.G, brush.Color.B) : null;
             loaded.Add((c, l.Empty ? "nothing" : l.Text, FilamentPicks.PresetFor(l)));
         }
         return loaded;

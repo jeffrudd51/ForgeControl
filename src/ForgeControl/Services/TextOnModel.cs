@@ -15,12 +15,13 @@ public static class TextOnModel
         if (!File.Exists(stl)) throw new InvalidOperationException($"There's no model at {stl}.");
 
         // Mesh.ReadStl reads binary STL only: say so here, before it reads a text file as numbers.
+        // A few exporters pad the end of the file, so a longer file is fine: only a short one is wrong.
         using (var r = new BinaryReader(File.OpenRead(stl)))
         {
             if (r.BaseStream.Length < 84) throw new InvalidOperationException($"{Path.GetFileName(stl)} isn't an STL.");
             r.ReadBytes(80);
             var count = r.ReadUInt32();
-            if (84 + 50L * count != r.BaseStream.Length)
+            if (r.BaseStream.Length < 84 + 50L * count)
                 throw new InvalidOperationException($"{Path.GetFileName(stl)} isn't a binary STL. Save it again as binary STL.");
         }
 
@@ -58,14 +59,71 @@ public static class TextOnModel
         var made = new Mesh();
         foreach (var t in model.Faces) made.Triangle(t[0], t[1], t[2]);
 
+        // The words must reach the model all along them: on a dome or a slope only the highest point would touch, and
+        // the rest of the letters would hang in the air. Measure them, then look at the surface under their box.
+        var (width, depth) = TextMesh.Measure(text, capMm, font);
         if (front)
-            made.AddTextFront(text, x, y, capMm, font, true, proud);   // from y = -proud to 0.3: 0.3 mm into the front
+        {
+            // Out from the frontmost point under the words, back to the deepest point, 0.4 mm into it.
+            if (Under(made, front: true, x, y, x + width, y + depth) is { } face)
+                made.AddTextFront(text, x, y, capMm, font, true,
+                    proud: proud + Math.Max(0, -face.Low), into: Math.Max(0.3, face.High + 0.4));
+            else
+                made.AddTextFront(text, x, y, capMm, font, true, proud);
+        }
         else
         {
             var top = Bounds(made).MaxZ;
-            made.AddText(text, x, y, top - 0.4, top + proud, capMm, font);   // 0.4 mm into the top, so it's one piece
+            // 0.4 mm into the lowest point under the words, so every letter reaches the model.
+            var baseZ = Under(made, front: false, x, y, x + width, y + depth) is { } under ? under.Low - 0.4 : top - 0.4;
+            made.AddText(text, x, y, baseZ, top + proud, capMm, font);
         }
         return new() { new("model with words", made, 1) };
+    }
+
+    /// <summary>
+    /// The model's surface inside a box under the words: the lowest and highest of Z for words on top (their depth is
+    /// the box's y), or of Y for words on the front (their height is the box's z). A 1 mm grid follows a dome or a
+    /// slope. Null when no triangle is under the box.
+    /// </summary>
+    static (double Low, double High)? Under(Mesh m, bool front, double x0, double a0, double x1, double a1)
+    {
+        // Across and along are x and y for the top, x and z for the front; the value is the third axis.
+        var near = new List<(double Ax, double Ay, double Av, double Bx, double By, double Bv, double Cx, double Cy, double Cv)>();
+        foreach (var t in m.Faces)
+        {
+            var (ax, ay, av) = (t[0].X, front ? t[0].Z : t[0].Y, front ? t[0].Y : t[0].Z);
+            var (bx, by, bv) = (t[1].X, front ? t[1].Z : t[1].Y, front ? t[1].Y : t[1].Z);
+            var (cx, cy, cv) = (t[2].X, front ? t[2].Z : t[2].Y, front ? t[2].Y : t[2].Z);
+            // Only a triangle whose own box meets the words' box can be under them.
+            if (Math.Max(ax, Math.Max(bx, cx)) < x0 || Math.Min(ax, Math.Min(bx, cx)) > x1) continue;
+            if (Math.Max(ay, Math.Max(by, cy)) < a0 || Math.Min(ay, Math.Min(by, cy)) > a1) continue;
+            near.Add((ax, ay, av, bx, by, bv, cx, cy, cv));
+        }
+        if (near.Count == 0) return null;
+
+        double low = double.MaxValue, high = double.MinValue;
+        var steps = Math.Max(1, (int)Math.Ceiling(Math.Max(x1 - x0, a1 - a0)));   // about one sample a millimetre
+        for (var i = 0; i <= steps; i++)
+        for (var j = 0; j <= steps; j++)
+        {
+            var x = x0 + (x1 - x0) * i / steps;
+            var a = a0 + (a1 - a0) * j / steps;
+            foreach (var p in near)
+            {
+                // Inside the triangle the surface is p0 + u (p1 - p0) + w (p2 - p0): u and w from 0 to 1, u + w at most 1.
+                var den = (p.Bx - p.Ax) * (p.Cy - p.Ay) - (p.Cx - p.Ax) * (p.By - p.Ay);
+                // Only a face that points out at the words counts: the far side of a box must not set the depth.
+                if (den < 1e-9) continue;   // seen edge on, or facing away
+                var u = ((x - p.Ax) * (p.Cy - p.Ay) - (p.Cx - p.Ax) * (a - p.Ay)) / den;
+                var w = ((p.Bx - p.Ax) * (a - p.Ay) - (x - p.Ax) * (p.By - p.Ay)) / den;
+                if (u < -0.01 || w < -0.01 || u + w > 1.01) continue;
+                var v = p.Av + u * (p.Bv - p.Av) + w * (p.Cv - p.Av);
+                low = Math.Min(low, v);
+                high = Math.Max(high, v);
+            }
+        }
+        return low == double.MaxValue ? null : (low, high);
     }
 
     static (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) Bounds(Mesh m)

@@ -1043,7 +1043,8 @@ public static class Sculpt
         using var r = new BinaryReader(File.OpenRead(path));
         r.ReadBytes(80);
         var count = r.ReadUInt32();
-        if (84 + 50L * count != r.BaseStream.Length) throw new InvalidOperationException($"{Path.GetFileName(path)} isn't a binary STL.");
+        // A few exporters pad the end of the file, so a longer file is fine: only a short one is wrong.
+        if (r.BaseStream.Length < 84 + 50L * count) throw new InvalidOperationException($"{Path.GetFileName(path)} isn't a binary STL.");
         var mesh = new Mesh();
         var index = new Dictionary<(float, float, float), int>();
         int Vertex()

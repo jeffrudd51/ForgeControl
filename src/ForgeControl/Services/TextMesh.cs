@@ -55,9 +55,10 @@ public static class TextMesh
 
     /// <summary>
     /// Text standing out <paramref name="proud"/> mm from a front face (y = 0, facing you), left edge at <paramref name="x"/>,
-    /// bottom at <paramref name="z"/>: for labels on the side of a box, or words on a model.
+    /// bottom at <paramref name="z"/>: for labels on the side of a box, or words on a model. It reaches
+    /// <paramref name="into"/> mm behind that face, so it joins a front that is not flat.
     /// </summary>
-    public static (double Width, double Height) AddTextFront(this Mesh m, string text, double x, double z, double capHeightMm, string font = "Segoe UI", bool bold = true, double proud = 0.8)
+    public static (double Width, double Height) AddTextFront(this Mesh m, string text, double x, double z, double capHeightMm, string font = "Segoe UI", bool bold = true, double proud = 0.8, double into = 0.3)
     {
         var (cells, w, h) = OnSta(() => Rasterize(text, capHeightMm, font, bold));
         if (w == 0) return (0, 0);
@@ -69,7 +70,7 @@ public static class TextMesh
             foreach (var (run, start) in open.Where(kv => !now.Contains(kv.Key)).ToList())
             {
                 m.Box(x + run.Item1 / CellsPerMm - hair, -proud, z + (h - row) / CellsPerMm - hair,
-                      x + run.Item2 / CellsPerMm + hair, 0.3, z + (h - start) / CellsPerMm + hair);
+                      x + run.Item2 / CellsPerMm + hair, into, z + (h - start) / CellsPerMm + hair);
                 open.Remove(run);
             }
             foreach (var run in now) open.TryAdd(run, row);

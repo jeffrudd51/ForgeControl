@@ -48,6 +48,20 @@ public class TextOnModelTests
     }
 
     [Fact]
+    public void A_stl_with_a_few_extra_bytes_at_the_end_still_loads()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Box(dir);
+            File.AppendAllBytes(file, new byte[8]);   // some exporters pad the end of a binary STL
+            Assert.Equal(12, TextOnModel.Load(file, 20).Faces.Count);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void Words_on_top_stand_proud_and_leave_the_model_alone()
     {
         var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
@@ -63,6 +77,22 @@ public class TextOnModelTests
             Assert.Equal(20, Bounds(model).MaxZ, 3);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Words_on_a_slope_reach_the_model()
+    {
+        // A sloped top: 0 mm high at x = 0 and 20 mm at x = 60. The words go on the low, left part of it.
+        var ramp = new Mesh();
+        ramp.Triangle((0, 0, 0), (60, 0, 20), (60, 40, 20));
+        ramp.Triangle((0, 0, 0), (60, 40, 20), (0, 40, 0));
+        var mesh = TextOnModel.Place(ramp, "Hi", "Segoe UI", 6, front: false, x: 5, y: 5, proud: 1).Single().Mesh;
+        var words = mesh.Faces.Skip(2).SelectMany(t => t).ToList();   // the ramp's two triangles come first
+        Assert.NotEmpty(words);
+        // The slope under the words is about 1.7 to 4.7 mm high: the letters start just below its lowest point there.
+        // Before, they started at the model's highest point (20 mm) and the rest of them hung in the air.
+        Assert.InRange(words.Min(v => v.Z), 1.1, 1.6);
+        Assert.InRange(words.Max(v => v.Z), 20.9, 21.1);   // they still stand 1 mm proud of the highest point
     }
 
     [Fact]

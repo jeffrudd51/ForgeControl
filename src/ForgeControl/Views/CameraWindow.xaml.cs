@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
+using ForgeControl.Services;
 using ForgeControl.ViewModels;
 
 namespace ForgeControl.Views;
@@ -10,6 +12,7 @@ public partial class CameraWindow : Window
     static readonly Dictionary<PrinterViewModel, CameraWindow> OpenWindows = new();
 
     readonly PrinterViewModel _vm;
+    readonly DispatcherTimer _gaps = new() { Interval = TimeSpan.FromSeconds(1) };
     bool _fullScreen;
     WindowState _restoreState;
 
@@ -33,12 +36,19 @@ public partial class CameraWindow : Window
         DataContext = vm;
         Title = $"{vm.Name} · Camera";
         vm.PopoutOpened();
+        _gaps.Tick += (_, _) => ShowGaps();
+        _gaps.Start();
+        ShowGaps();
         Closed += (_, _) =>
         {
+            _gaps.Stop();
             OpenWindows.Remove(vm);
             vm.PopoutClosed();
         };
     }
+
+    /// <summary>"No gaps in 2 h 14 min" under the printer's name, from the feed the window is watching.</summary>
+    void ShowGaps() => GapText.Text = CameraFeed.Watched(_vm.Name)?.GapsText ?? "";
 
     void SetFullScreen(bool on)
     {

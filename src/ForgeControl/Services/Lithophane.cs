@@ -36,14 +36,23 @@ public static class Lithophane
         if (h < 40) { w *= 40 / h; h = 40; }
         if (w > 300) { h *= 300 / w; w = 300; }
 
+        // The flange wraps the panel's lowest 3 mm. Without a frame that would cover the bottom of the picture, so the
+        // picture starts above the flange and the panel is 3 mm taller.
+        const double border = 4, flangeMm = 3;
+        var lift = frame ? 0 : flangeMm;
+        var pictureH = h;
+        h += lift;
+
         // A grid of about 0.5 mm cells; very large panels get a little coarser so the file stays workable.
         var cell = Math.Max(0.5, w / 360);
         var nx = Math.Max(2, (int)Math.Ceiling(w / cell) + 1);
         var nz = Math.Max(2, (int)Math.Ceiling(h / cell) + 1);
         var dx = w / (nx - 1);
         var dz = h / (nz - 1);
-        const double border = 4;
         var T = maxMm;
+
+        // One colour per cell, so a big photo does not read one pixel in thirteen and print as noise.
+        var cells = Fit(pic, nx - 1, nz - 1);
 
         // The picture's face: y = T - thickness, so a thick (dark) part comes forward towards the camera.
         var y = new double[nx, nz];
@@ -53,7 +62,7 @@ public static class Lithophane
             double x = i * dx, z = j * dz;
             var t = frame && (x < border || x > w - border || z < border || z > h - border)
                 ? T
-                : Thickness(pic, x / w, z / h, minMm, T);
+                : Thickness(cells, x / w, (z - lift) / pictureH, minMm, T);
             y[i, j] = T - t;
         }
 
@@ -97,7 +106,7 @@ public static class Lithophane
         }
 
         // A flange at the bottom, so it stands: it wraps the panel's lowest 3 mm and comes 4 mm forward.
-        m.Box(0, -4, 0, w, T + 1, 3);
+        m.Box(0, -4, 0, w, T + 1, flangeMm);
 
         return new List<GeneratedPart> { new("light picture", m) };
     }
@@ -112,6 +121,37 @@ public static class Lithophane
         return minMm + (maxMm - minMm) * (1 - lum / 255.0);
     }
 
+    /// <summary>
+    /// The picture averaged down to one colour per cell of the panel. A 4000-pixel photo on a 0.5 mm grid would
+    /// otherwise read one pixel in thirteen, and the noise between them prints as a grainy surface.
+    /// </summary>
+    static Picture Fit(Picture pic, int cols, int rows)
+    {
+        var dst = new byte[cols * rows * 4];
+        for (var r = 0; r < rows; r++)
+        {
+            var y0 = (int)((long)r * pic.Height / rows);
+            var y1 = Math.Max(y0 + 1, (int)((long)(r + 1) * pic.Height / rows));
+            for (var c = 0; c < cols; c++)
+            {
+                var x0 = (int)((long)c * pic.Width / cols);
+                var x1 = Math.Max(x0 + 1, (int)((long)(c + 1) * pic.Width / cols));
+                long b = 0, g = 0, red = 0, a = 0;
+                var n = 0;
+                for (var yy = y0; yy < y1; yy++)
+                for (var xx = x0; xx < x1; xx++)
+                {
+                    var i = (yy * pic.Width + xx) * 4;
+                    b += pic.Pixels[i]; g += pic.Pixels[i + 1]; red += pic.Pixels[i + 2]; a += pic.Pixels[i + 3];
+                    n++;
+                }
+                var d = (r * cols + c) * 4;
+                dst[d] = (byte)(b / n); dst[d + 1] = (byte)(g / n); dst[d + 2] = (byte)(red / n); dst[d + 3] = (byte)(a / n);
+            }
+        }
+        return new Picture(dst, cols, rows);
+    }
+
     static Picture Load(string photo)
     {
         var decoder = BitmapDecoder.Create(new Uri(photo), BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -122,6 +162,52 @@ public static class Lithophane
         var h = converted.PixelHeight;
         var pixels = new byte[w * h * 4];
         converted.CopyPixels(pixels, w * 4, 0);
-        return new Picture(pixels, w, h);
+        return Turn(new Picture(pixels, w, h), Note(frame));
+    }
+
+    /// <summary>The "turn the picture this way" note a camera writes: 1 to 8, and 1 for anything else.</summary>
+    static int Note(BitmapFrame frame)
+    {
+        try
+        {
+            if (frame.Metadata is BitmapMetadata md)
+            {
+                // The same tag has a name and a raw path; a JPEG answers to the raw one even if the name is unknown.
+                var path = md.Format is "jpg" or "jpeg" ? "/app1/ifd/{ushort=274}" : "/ifd/{ushort=274}";
+                if ((md.GetQuery("System.Photo.Orientation") ?? md.GetQuery(path)) is { } tag)
+                    return Convert.ToInt32(tag);
+            }
+        }
+        catch (Exception) { /* Some files have no readable note: read them as they are. */ }
+        return 1;
+    }
+
+    /// <summary>
+    /// The picture turned to match the note: 2 across, 3 around, 4 up and down, 6 a quarter turn clockwise, 8 the
+    /// other way, and 5 and 7 a quarter turn and across. A phone saves a tall photo as a wide one with a note like 6.
+    /// </summary>
+    static Picture Turn(Picture pic, int note)
+    {
+        if (note is < 2 or > 8) return pic;
+        int w = pic.Width, h = pic.Height;
+        var quarter = note >= 5;
+        int nw = quarter ? h : w, nh = quarter ? w : h;
+        var dst = new byte[pic.Pixels.Length];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            var (nx, ny) = note switch
+            {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (h - 1 - y, x),
+                7 => (h - 1 - y, w - 1 - x),
+                _ => (y, w - 1 - x),   // 8: a quarter turn the other way
+            };
+            Buffer.BlockCopy(pic.Pixels, (y * w + x) * 4, dst, (ny * nw + nx) * 4, 4);
+        }
+        return new Picture(dst, nw, nh);
     }
 }

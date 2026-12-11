@@ -51,6 +51,9 @@ public sealed class CameraFeed
     bool _hold;                           // keep the last picture while WebRTC reconnects
     bool _rtcLive, _everLive;
     int _failures;
+    readonly DateTime _since = DateTime.Now;   // for "no gaps in 2 h 14 min"
+    int _gaps;                                 // drops that came back, since this feed started
+    double _longestGap;
     DispatcherTimer? _retry;
     WriteableBitmap? _bitmap;
     DecodedFrame? _pending;
@@ -286,7 +289,12 @@ public sealed class CameraFeed
             var gap = _dropAt == 0 ? -1 : (Environment.TickCount64 - _dropAt) / 1000.0;
             _dropAt = 0;
             if (!_everLive || gap < 0) Log.Info($"{_name} camera: WebRTC H.264 video");
-            else Log.Info($"{_name} camera: WebRTC H.264 video, back after {gap:0.0} s");
+            else
+            {
+                _gaps++;
+                _longestGap = Math.Max(_longestGap, gap);
+                Log.Info($"{_name} camera: WebRTC H.264 video, back after {gap:0.0} s");
+            }
             _everLive = true;
             _failures = 0;
             _mjpeg.RemoveViewer(this);
@@ -311,6 +319,28 @@ public sealed class CameraFeed
     string _detail = "";
     long _statsAt;
     (long Packets, long Missing, long Recovered, long Skipped) _statsFrom;
+
+    /// <summary>How many times the live video dropped and came back since this feed started.</summary>
+    public int Gaps => _gaps;
+    /// <summary>The longest of those gaps, in seconds.</summary>
+    public double LongestGap => _longestGap;
+
+    /// <summary>"No gaps in 2 h 14 min", or "2 gaps in 2 h 14 min, the longest 8 s".</summary>
+    public string GapsText
+    {
+        get
+        {
+            var t = DateTime.Now - _since;
+            if (t.TotalMinutes < 1) return _gaps == 0 ? "No gaps yet" : $"{_gaps} gap{(_gaps == 1 ? "" : "s")} so far, the longest {_longestGap:0.#} s";
+            var span = t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : $"{t.Minutes} min";
+            return _gaps == 0 ? $"No gaps in {span}" : $"{_gaps} gap{(_gaps == 1 ? "" : "s")} in {span}, the longest {_longestGap:0.#} s";
+        }
+    }
+
+    /// <summary>The feed for one of this printer's cameras that someone is watching now; null if none is. Makes nothing.</summary>
+    public static CameraFeed? Watched(string name) =>
+        Shared.Values.FirstOrDefault(f => f._viewers.Count > 0
+            && (f._name.Equals(name, StringComparison.OrdinalIgnoreCase) || f._name.Equals(name + " USB", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>"WebRTC H.264 · buffer 40 ms · 0.4% of packets missing, all recovered · 0 skips" (or MJPEG).</summary>
     public string Detail => _rtcLive ? _detail

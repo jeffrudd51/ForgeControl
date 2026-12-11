@@ -57,6 +57,15 @@ public class BackupRunnerTests
     }
 
     [Fact]
+    public void With_backups_off_and_none_made_nothing_needs_attention()
+    {
+        var now = new DateTime(2026, 12, 11, 12, 0, 0);
+        Assert.Null(BackupRunner.Attention(With("off"), now));
+        // Still said while the daily backup is on, so the first one is not forgotten.
+        Assert.Equal("No Library backup yet", BackupRunner.Attention(With("week"), now));
+    }
+
+    [Fact]
     public void The_attention_line_says_what_is_wrong()
     {
         var now = new DateTime(2026, 12, 11, 12, 0, 0);

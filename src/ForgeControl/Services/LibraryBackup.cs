@@ -44,6 +44,8 @@ public sealed class BackupInfo
     /// <summary>Full path of the zip (not inside it).</summary>
     [JsonIgnore] public string File { get; set; } = "";
     [JsonIgnore] public long Bytes { get; set; }
+    /// <summary>Files left out because another program had them open; the next backup takes them.</summary>
+    [JsonIgnore] public int Skipped { get; set; }
     [JsonIgnore] public string Name => Path.GetFileName(File);
     [JsonIgnore] public bool IsFull => Kind == "full";
     [JsonIgnore] public int PlateCount => Projects.Sum(p => p.Plates.Count);
@@ -101,6 +103,27 @@ public static class LibraryBackup
         List(folder).FirstOrDefault(b => Norm(b.Library) == Norm(libraryRoot) && b.Files.Count > 0);
 
     static string Norm(string path) => path.TrimEnd('\\', '/').ToLowerInvariant();
+
+    /// <summary>
+    /// Keeps the newest <paramref name="keepFull"/> full backups of this Library, each with every change that belongs
+    /// to it, and removes older chains whole: a change only goes with its full backup, so no chain is ever cut.
+    /// Backups of another Library that shares the folder are left alone. Returns how many files it removed.
+    /// </summary>
+    public static int PruneOld(string libraryRoot, string folder, int keepFull = 3)
+    {
+        if (keepFull < 1) keepFull = 1;
+        var here = List(folder).Where(b => Norm(b.Library) == Norm(libraryRoot)).ToList();   // newest first
+        var old = here.Where(b => b.IsFull).Skip(keepFull).Select(b => b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (old.Count == 0) return 0;
+        // A full backup names itself as its Base, so each change of an old chain goes with it.
+        var removed = 0;
+        foreach (var b in here.Where(b => old.Contains(b.Base ?? b.Name)))
+        {
+            try { File.Delete(b.File); removed++; }
+            catch (Exception e) { Log.Warn($"Library backup: couldn't remove the old backup {b.Name}", e); }
+        }
+        return removed;
+    }
 
     static BackupInfo? Write(string libraryRoot, string folder, bool full, string? label, IProgress<string>? progress)
     {
@@ -190,6 +213,7 @@ public static class LibraryBackup
             throw;
         }
         info.Bytes = new FileInfo(file).Length;
+        info.Skipped = skipped.Count;
         progress?.Report((full
             ? $"Full backup: {info.Projects.Count} project{(info.Projects.Count == 1 ? "" : "s")} ({BackupInfo.Size(info.Bytes)})."
             : $"Saved {entries.Count} change{(entries.Count == 1 ? "" : "s")} ({BackupInfo.Size(info.Bytes)}).")

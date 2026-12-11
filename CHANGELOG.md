@@ -3,6 +3,39 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.36: Sharper and Smoother
+
+### Highlights
+
+- **No prints are lost when you tidy duplicates.** Each copy in **Duplicates…** now offers **Merge into #N**: its prints
+  and plates move into the project you keep, then the copy goes. Every row has **Delete** too, so you can keep the newer
+  one.
+- **Words reach a curved surface.** Words on a model now follow the surface under them, so they touch a slope or a dome
+  all along instead of hanging in the air.
+- **A model is checked against your printer.** Photo to model and resize read the printer's bed, and say the largest size
+  that fits instead of failing later in the slicer.
+- **The camera says how steady it was.** A camera window counts the video gaps since the feed started and shows the
+  longest one: "No gaps in 2 h 14 min".
+- **Backups tidy themselves.** The 3 newest full backups stay with their change copies, and older ones are removed after
+  a good backup, so the folder no longer grows for ever. A backup also waits while a gcode is coming in.
+
+### Changes and fixes
+
+- **The printer card tells kept from tested.** It says "5 of 7 tested, 2 kept", so a filament with nothing printed no
+  longer looks fully calibrated.
+- **A sharp point keeps its wall.** The cutter's wall is the thickness you ask for all the way round, star points and the
+  heart's notch included.
+- **The light picture is smoother.** A big photo is averaged to one colour per cell, so noise no longer prints as a grainy
+  surface.
+- **The bottom of a light picture shows.** Without a frame, the picture starts above the foot instead of behind it.
+- **Phone photos come out upright.** The picture is turned the way the phone's note asks, so a portrait is not on its side.
+- **A padded STL opens.** A file with a few extra bytes at the end is read as the binary STL it is.
+- **No backup nag with backups off.** With the daily backup off and none made, the bar says nothing.
+
+### Clean-up
+
+- Code clean-up: one way to read a picture, one way to move an outline, and a release check that runs before the build.
+
 ## 0.1.0-alpha.35: More Things to Make
 
 ### Highlights

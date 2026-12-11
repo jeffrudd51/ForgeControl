@@ -43,24 +43,21 @@ public static class Makers
         // The cutting line is inside the rim by the wall and the 2 mm lip.
         var outline = Outline(shape, widthMm - wallMm - 4);
         var half = wallMm / 2;
+
+        // A 2 mm lip runs round the top, so it is easy to press down. Offset moves each corner properly, so the lip
+        // stands the same distance outside the cutting line all the way round, sharp points included. Measure how
+        // much wider it makes the shape, and cut the line back by that much: the rim comes out exactly as wide as
+        // asked, and the wall keeps the thickness asked for (scaling the three lines instead would thin them).
+        var lip = Offset(outline, half + 2);
+        var cutWidth = outline.Max(p => p.X) - outline.Min(p => p.X);
+        var lipWidth = lip.Max(p => p.X) - lip.Min(p => p.X);
+        if (cutWidth > 0 && lipWidth > cutWidth)
+            outline = Scale(outline, (widthMm - (lipWidth - cutWidth)) / cutWidth);
+
         var outer = Offset(outline, half);
         var inner = Offset(outline, -half);
+        lip = Offset(outline, half + 2);
         var mesh = new Mesh();
-
-        // A 2 mm lip around the top, so it is easy to press down. At a sharp point (a star tip) the offset comes up a
-        // little short, so all three lines are scaled together until the lip is exactly the width asked for.
-        var lip = Offset(outline, half + 2);
-        var lipWidth = lip.Max(p => p.X) - lip.Min(p => p.X);
-        if (lipWidth > 0)
-        {
-            var fit = widthMm / lipWidth;
-            if (Math.Abs(fit - 1) > 1e-6)
-            {
-                outer = Scale(outer, fit);
-                inner = Scale(inner, fit);
-                lip = Scale(lip, fit);
-            }
-        }
         // The lip and the tab are on the bed, so both print with nothing under them in the air, and the cutting edge
         // is at the top. Turn the cutter over to press it: the words then face up, clear of the dough.
         Loop(mesh, outer, inner, 0, heightMm);
@@ -145,7 +142,7 @@ public static class Makers
     static List<(double X, double Y)> Scale(IReadOnlyList<(double X, double Y)> p, double s) =>
         p.Select(v => (v.X * s, v.Y * s)).ToList();
 
-    /// <summary>The outline moved <paramref name="d"/> mm out (or in, when negative) along each corner's normal.</summary>
+    /// <summary>The outline moved <paramref name="d"/> mm out (or in, when negative), keeping the wall thickness.</summary>
     static List<(double X, double Y)> Offset(IReadOnlyList<(double X, double Y)> p, double d)
     {
         var result = new List<(double X, double Y)>(p.Count);
@@ -159,8 +156,13 @@ public static class Makers
             var nx = n1.X + n2.X;
             var ny = n1.Y + n2.Y;
             var len = Math.Sqrt(nx * nx + ny * ny);
-            if (len < 1e-9) { nx = n1.X; ny = n1.Y; len = Math.Sqrt(nx * nx + ny * ny); }
-            result.Add((cur.X + nx / len * d, cur.Y + ny / len * d));
+            // Two edges that double back on each other (a point run into itself) have no bisector: use the normal.
+            if (len < 1e-9) { result.Add((cur.X + n1.X * d, cur.Y + n1.Y * d)); continue; }
+            // The two edges meet at a corner, so the point that is d mm from both lies further out than d: by
+            // d / cos(half the angle between them), which is 2/len here. At a star's point that is about 2.6·d;
+            // a very sharp corner is cut back to 3·d, or the point would run away from the shape.
+            var miter = Math.Min(2 / len, 3);
+            result.Add((cur.X + nx / len * d * miter, cur.Y + ny / len * d * miter));
         }
         return result;
     }

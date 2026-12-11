@@ -221,4 +221,19 @@ public class SculptTests
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void A_model_bigger_than_the_bed_is_told_the_largest_size_that_fits()
+    {
+        // The check the model tools use before and after making a model (ClaudeTools.BedFit), without a printer preset.
+        var bed = (W: 270.0, D: 270.0, H: 270.0);
+        Assert.True(ClaudeTools.BedFit(bed, 100, 100, 200).Fits);
+        Assert.True(ClaudeTools.BedFit(bed, 270, 270, 270).Fits);
+        Assert.False(ClaudeTools.BedFit(bed, 300, 100, 200).Fits);          // too wide
+        Assert.InRange(ClaudeTools.BedFit(bed, 300, 100, 200).Largest, 179, 181);   // 200 mm × 270/300
+        Assert.False(ClaudeTools.BedFit(bed, 100, 100, 300).Fits);          // too tall
+        Assert.Equal(270, ClaudeTools.BedFit(bed, 100, 100, 300).Largest, 3);
+        // Turned a quarter, a model may use the bed the other way round.
+        Assert.True(ClaudeTools.BedFit((W: 270, D: 300, H: 270), 300, 250, 100).Fits);
+    }
 }

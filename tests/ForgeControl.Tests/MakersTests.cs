@@ -82,6 +82,30 @@ public class MakersTests
     }
 
     [Fact]
+    public void The_wall_is_as_thick_as_asked_at_a_star_point()
+    {
+        const double wall = 1.2;
+        var m = Makers.CookieCutter("star", 80, wall, 20, "", "Segoe UI").Single().Mesh;
+
+        // The star has a point straight up. At the cutting edge (the top of the walls) that point is two vertices on
+        // the middle line: the outside of the wall, and the inside.
+        var top = Verts(m).Distinct().Where(p => Math.Abs(p.Z - 20) < 0.01).ToList();
+        var line = top.Where(p => Math.Abs(p.X) < 0.01 && p.Y > 0).OrderBy(p => p.Y).ToList();
+        Assert.Equal(2, line.Count);
+        var inner = line[0];
+        var outer = line[^1];
+
+        // The wall beside that point runs along the star's edge, so measure across it from the inside point.
+        var next = top.Where(p => Math.Abs(p.X) >= 0.01).OrderBy(p => Sq(p, outer)).First();
+        double ux = next.X - outer.X, uy = next.Y - outer.Y;
+        var gap = Math.Abs((inner.X - outer.X) * uy - (inner.Y - outer.Y) * ux) / Math.Sqrt(ux * ux + uy * uy);
+        Assert.InRange(gap, wall * 0.9, wall * 1.1);
+    }
+
+    static double Sq((float X, float Y, float Z) a, (float X, float Y, float Z) b) =>
+        (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+
+    [Fact]
     public void Bad_cookie_cutter_settings_are_refused()
     {
         Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("square", 80, 1.2, 20, "", "Segoe UI"));

@@ -306,6 +306,33 @@ public class LibraryBackupTests
     }
 
     [Fact]
+    public void An_old_chain_goes_whole_and_the_newest_three_stay()
+    {
+        var (root, backups) = Sample();
+        try
+        {
+            var notes = Path.Combine(ProjectStore.List(root).First().Folder, "notes.md");
+            for (var i = 0; i < 4; i++)
+            {
+                LibraryBackup.MakeFull(root, backups, $"Full {i}");
+                File.AppendAllText(notes, $"change {i}\n");
+                Assert.NotNull(LibraryBackup.MakeIncremental(root, backups));
+                System.Threading.Thread.Sleep(60);   // the list goes by when each was made
+            }
+            Assert.Equal(8, LibraryBackup.List(backups).Count);
+
+            Assert.Equal(2, LibraryBackup.PruneOld(root, backups, keepFull: 3));   // the oldest full and its change
+            var left = LibraryBackup.List(backups);
+            Assert.Equal(6, left.Count);
+            Assert.Equal(3, left.Count(b => b.IsFull));
+            // No chain lost a link: every backup left still reads back to its full one.
+            foreach (var b in left) Assert.NotEmpty(LibraryBackup.Chain(b));
+            Assert.Equal(0, LibraryBackup.PruneOld(root, backups, keepFull: 3));   // nothing more to remove
+        }
+        finally { Clean(root, backups); }
+    }
+
+    [Fact]
     public void A_zip_that_is_not_a_backup_is_left_alone()
     {
         var folder = Temp("junk");

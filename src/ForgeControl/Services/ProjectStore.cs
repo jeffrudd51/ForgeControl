@@ -392,6 +392,101 @@ public static class ProjectStore
     }
 
     /// <summary>
+    /// Moves everything a copy holds into the project you keep, then sends the copy's folder to the Recycle Bin, so no
+    /// print or plate is lost. A plate the kept project already has (the same gcode name and size) is not added twice:
+    /// the copy's prints of it point at the kept project's plate. Its notes and the files it was made from go too.
+    /// Not while plates of either one print or wait.
+    /// </summary>
+    public static ProjectInfo MergeInto(ProjectInfo keep, ProjectInfo copy)
+    {
+        var fresh = Load(keep.Folder) ?? throw new InvalidOperationException("That project isn't there any more.");
+        var gone = Load(copy.Folder) ?? throw new InvalidOperationException("That copy isn't there any more.");
+        if (string.Equals(fresh.Folder, gone.Folder, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("That is the same project.");
+        foreach (var (p, which) in new[] { (fresh, "kept one"), (gone, "copy") })
+            if (PlateRuns.Load(p.Folder) is { } run && run.Plates.Any(x => x.Status != "done"))
+                throw new InvalidOperationException($"Plates of the {which} are printing or waiting. Merge when they're done (or remove the waiting plates first).");
+
+        // A print names its plate by its number, so each plate of the copy is mapped to the kept project's plate.
+        var map = new int[gone.Plates.Count];
+        var gcodeDir = Path.Combine(fresh.Folder, "gcode");
+        Directory.CreateDirectory(gcodeDir);
+        for (var i = 0; i < gone.Plates.Count; i++)
+        {
+            var plate = gone.Plates[i];
+            var same = PlateIndexOf(fresh, plate.Gcode, plate.GcodeSize);
+            if (same >= 0) { map[i] = same; continue; }
+
+            var name = FreeGcodeName(fresh.Folder, Path.GetFileName(plate.Gcode.Replace('/', '\\')));
+            var source = Path.Combine(gone.Folder, plate.Gcode);
+            if (File.Exists(source)) File.Copy(source, Path.Combine(gcodeDir, name));
+            map[i] = fresh.Plates.Count;
+            fresh.Plates.Add(new PlateInfo
+            {
+                Name = plate.Name,
+                Gcode = $"gcode\\{name}",
+                GcodeSize = plate.GcodeSize,
+                Thumbnail = CopyPlatePicture(fresh, gone.PlateThumbnail(i), fresh.Plates.Count),
+                Slicer = plate.Slicer,
+                PrinterModel = plate.PrinterModel,
+                EstimatedSeconds = plate.EstimatedSeconds,
+                WeightG = plate.WeightG,
+                LayerHeight = plate.LayerHeight,
+                ObjectHeight = plate.ObjectHeight,
+                Filaments = plate.Filaments,
+                Extra = plate.Extra,
+            });
+        }
+
+        foreach (var h in gone.History)
+            fresh.History.Add(new HistoryEntry
+            {
+                Date = h.Date,
+                Printer = h.Printer,
+                PrintSeconds = h.PrintSeconds,
+                FilamentMm = h.FilamentMm,
+                Gcode = h.Gcode,
+                Version = h.Version,
+                Cost = h.Cost,
+                Plate = h.Plate >= 0 && h.Plate < map.Length ? map[h.Plate] : 0,
+            });
+
+        // The same file still finds the kept project, and it stays in the copy's collections.
+        foreach (var s in gone.Sources ?? new())
+            if (!fresh.Sources.Any(x => x.Fingerprint == s.Fingerprint)) fresh.Sources.Add(s);
+        fresh.Collections = CleanCollections(fresh.Collections.Concat(gone.Collections ?? new()));
+        Write(fresh);
+        EnsureCover(fresh);
+
+        // Its notes, under a heading, so a word written there is not lost.
+        var notes = Path.Combine(gone.Folder, "notes.md");
+        if (File.Exists(notes))
+        {
+            var text = File.ReadAllText(notes).Trim();
+            if (text.Length > 0)
+                File.AppendAllText(Path.Combine(fresh.Folder, "notes.md"), $"\n## Notes from #{gone.Number} {gone.Title}\n\n{text}\n");
+        }
+
+        Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(gone.Folder,
+            Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        App.Settings.ActiveRuns.Remove(gone.Folder);
+        return fresh;
+    }
+
+    /// <summary>The copy's plate picture, under a free name in the kept project's plates folder; "" when it has none.</summary>
+    static string CopyPlatePicture(ProjectInfo keep, string? from, int index)
+    {
+        if (from == null || !File.Exists(from)) return "";
+        var dir = Path.Combine(keep.Folder, "plates");
+        Directory.CreateDirectory(dir);
+        var stem = $"plate_{index + 1:00}";
+        var name = stem + ".png";
+        for (var n = 2; File.Exists(Path.Combine(dir, name)); n++) name = $"{stem}_{n}.png";
+        File.Copy(from, Path.Combine(dir, name));
+        return $"plates\\{name}";
+    }
+
+    /// <summary>
     /// Renames a project: the name in project.json, and the folder too ("2-Cube_PLA_7.9g" → "2-Cube", same number)
     /// unless plates are queued or printing from it, or a file in it is open. Returns the project as it is now.
     /// </summary>

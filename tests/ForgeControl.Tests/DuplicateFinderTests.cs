@@ -54,6 +54,48 @@ public class DuplicateFinderTests
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
+    /// <summary>A project with its gcode plates and its prints, saved as project.json.</summary>
+    static ProjectInfo Printed(string root, string name, SourceFile source, (string Gcode, string Text)[] plates, double[] printMm)
+    {
+        var p = Make(root, name, [1, 2, 3]);
+        p.Sources.Add(source);
+        var dir = Path.Combine(p.Folder, "gcode");
+        Directory.CreateDirectory(dir);
+        foreach (var (gcode, text) in plates)
+        {
+            File.WriteAllText(Path.Combine(dir, gcode), text);
+            p.Plates.Add(new PlateInfo { Gcode = $"gcode\\{gcode}", GcodeSize = new FileInfo(Path.Combine(dir, gcode)).Length });
+        }
+        for (var i = 0; i < printMm.Length; i++)
+            p.History.Add(new HistoryEntry { Date = DateTime.Now.AddDays(-i), FilamentMm = printMm[i], Plate = i });
+        File.WriteAllText(Path.Combine(p.Folder, "project.json"),
+            System.Text.Json.JsonSerializer.Serialize(p, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        return p;
+    }
+
+    [Fact]
+    public void Merging_a_copy_moves_its_prints_and_plates_into_the_one_kept()
+    {
+        var root = Root("merge");
+        try
+        {
+            Directory.CreateDirectory(root);
+            var source = new SourceFile("Bunny.3mf", 3, "AAAABBBBCCCCDDDD");
+            var keep = Printed(root, "Bunny Keep", source, [("bunny.gcode", "AAA")], [100]);
+            // The copy printed the same plate, and one the kept project hasn't got.
+            var copy = Printed(root, "Bunny Copy", source, [("bunny.gcode", "AAA"), ("ears.gcode", "EEE")], [200, 300]);
+
+            var merged = ProjectStore.MergeInto(keep, copy);
+
+            Assert.Equal(2, merged.Plates.Count);
+            Assert.Equal(new[] { 0, 0, 1 }, merged.History.Select(h => h.Plate).ToArray());   // both first prints name plate 1
+            Assert.Equal(300, merged.History[^1].FilamentMm);
+            Assert.Equal("EEE", File.ReadAllText(Path.Combine(merged.Folder, "gcode", "ears.gcode")));
+            Assert.False(Directory.Exists(copy.Folder));   // its folder went to the Recycle Bin
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
     [Fact]
     public void A_noted_source_file_counts_too()
     {

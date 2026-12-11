@@ -49,6 +49,7 @@ public partial class GeneratorWindow : Window
     public GeneratorWindow(GeneratorKind kind)
     {
         InitializeComponent();
+        CleanOld();
         _kind = kind;
         (Title, HeaderTitle.Text, HeaderNote.Text) = kind switch
         {
@@ -613,6 +614,16 @@ public partial class GeneratorWindow : Window
         UploadProgress.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         UploadProgress.IsIndeterminate = on;
         if (!on) UploadProgress.Value = 0;
+    }
+
+    /// <summary>Each version keeps a picture and a model; they are kept a month, so the folder does not grow for ever.</summary>
+    static void CleanOld()
+    {
+        var dir = Path.Combine(AppSettings.LocalFolder, "make");
+        if (!Directory.Exists(dir)) return;
+        foreach (var f in Directory.EnumerateFiles(dir).ToList())
+            try { if (File.GetLastWriteTime(f) < DateTime.Now.AddDays(-30)) File.Delete(f); }
+            catch (Exception e) { Log.Warn($"Couldn't remove the old make file {f}", e); }
     }
 
     async void Print_Click(object sender, RoutedEventArgs e)
