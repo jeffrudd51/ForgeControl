@@ -108,4 +108,28 @@ public class GeneratorTests
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
+
+    [Fact]
+    public void Separate_colour_parts_each_keep_their_own_filament()
+    {
+        // Colour parts are separate objects (one group each): the command line put all of them on filament 1, which made a
+        // three-colour fox print in one colour.
+        var dir = Path.Combine(Path.GetTempPath(), "fc-3mf-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Project(dir);
+            var filament = new Dictionary<string, int> { ["box.stl"] = 1, ["label.stl"] = 2, ["lid.stl"] = 3 };
+            Slicer3mf.JoinAsParts(file, n => n, n => filament[n]);
+
+            using var zip = ZipFile.OpenRead(file);
+            var cfg = XDocument.Load(zip.GetEntry("Metadata/model_settings.config")!.Open());
+            string Ext(XElement e) => e.Elements("metadata").Single(m => m.Attribute("key")!.Value == "extruder").Attribute("value")!.Value;
+            var objects = cfg.Root!.Elements("object").ToList();
+            Assert.Equal(3, objects.Count);                                                  // nothing joined
+            Assert.Equal(new[] { "1", "2", "3" }, objects.Select(Ext));                      // the object's own, as the slicer lists it
+            Assert.Equal(new[] { "1", "2", "3" }, objects.Select(o => Ext(o.Element("part")!)));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
 }

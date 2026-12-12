@@ -64,16 +64,24 @@ public static class Slicer3mf
                 .Remove();
         }
 
-        // Each part's filament; the object keeps the first part's.
+        // Each part's filament; the object takes the first part's (a one-part object is listed with the object's).
+        string? first = null;
         foreach (var part in keepCfg.Elements("part"))
         {
             var name = part.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == "name")?.Attribute("value")?.Value ?? "";
             var ext = Math.Max(1, extruderFor(name)).ToString();
-            part.Elements("metadata").Where(m => m.Attribute("key")?.Value == "extruder").Remove();
-            part.Add(new XElement("metadata", new XAttribute("key", "extruder"), new XAttribute("value", ext)));
+            first ??= ext;
+            SetExtruder(part, ext);
         }
+        if (first != null) SetExtruder(keepCfg, first);
         if (objects.Count > 1 && keepCfg.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == "name") is { } objName)
             objName.SetAttributeValue("value", Path.GetFileNameWithoutExtension(file));
+    }
+
+    static void SetExtruder(XElement e, string ext)
+    {
+        e.Elements("metadata").Where(m => m.Attribute("key")?.Value == "extruder").Remove();
+        e.Add(new XElement("metadata", new XAttribute("key", "extruder"), new XAttribute("value", ext)));
     }
 
     static XDocument Load(ZipArchive zip, string entry)

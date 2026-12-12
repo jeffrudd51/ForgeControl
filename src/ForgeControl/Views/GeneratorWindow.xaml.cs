@@ -38,7 +38,12 @@ public partial class GeneratorWindow : Window
     readonly TextBlock _photoName = new(), _modelName = new();
     readonly TextBlock _backName = new(), _leftName = new(), _rightName = new();
     readonly CheckBox _stand = new() { Content = "On a stand (a plate with a peg in each foot)", IsChecked = true };
-    readonly CheckBox _colourParts = new() { Content = "Print in colour parts (no hand painting: each part one filament, pegs join them)" };
+    readonly CheckBox _colourParts = new()
+    {
+        Content = "Print in colour parts",
+        ToolTip = "Each colour in the picture becomes its own part, in that colour, and pegs join them. You choose which spool prints which colour when you print.",
+    };
+    bool _colourJob;   // the last Make was colour parts: Print picks the spools, as for a downloaded project
     readonly ComboBox _colours = new();
     List<PictureColors.Rgb> _splitColours = new();
     readonly ComboBox _standShape = new();
@@ -149,7 +154,8 @@ public partial class GeneratorWindow : Window
                 _detail.Items.Add(new ComboBoxItem { Content = "Normal (faster)", Tag = false });
                 _detail.SelectedIndex = 0;
                 Row("Detail", _detail);
-                for (var n = 2; n <= 6; n++) _colours.Items.Add(new ComboBoxItem { Content = n.ToString(Inv), Tag = n });
+                // One colour per toolhead (the U1 has four).
+                for (var n = 2; n <= 4; n++) _colours.Items.Add(new ComboBoxItem { Content = n.ToString(Inv), Tag = n });
                 _colours.SelectedIndex = 2;   // 4 colours
                 _colourParts.Checked += (_, _) =>
                 {
@@ -485,6 +491,7 @@ public partial class GeneratorWindow : Window
     {
         if (!_ready || _busy) return;
         _made = null;
+        _colourJob = false;
         PrintButton.Visibility = SlicerButton.Visibility = Visibility.Collapsed;
         MakeButton.Visibility = Visibility.Visible;
         _redraw.Stop();
@@ -563,6 +570,7 @@ public partial class GeneratorWindow : Window
 
     List<Color> PartColors()
     {
+        if (_colourJob) return _splitColours.Select(c => Color.FromRgb(c.R, c.G, c.B)).ToList();
         Color Of(ComboBox head)
         {
             if (Printer is { } p && HeadOf(head) is int h && FilamentCheck.LoadedFor(p, h).Color is SolidColorBrush b) return b.Color;
@@ -589,18 +597,22 @@ public partial class GeneratorWindow : Window
         }
         try
         {
-            var png = Generators.Preview(Parts(), PartColors());
-            if (png.Length == 0) { PreviewImage.Source = null; return; }
-            var img = new BitmapImage();
-            img.BeginInit();
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.StreamSource = new MemoryStream(png);
-            img.EndInit();
-            PreviewImage.Source = img;
-            PreviewNote.Text = TwoColors ? "Colors as loaded in the two toolheads" : "Color as loaded in the toolhead";
+            ShowPng(Generators.Preview(Parts(), PartColors()), TwoColors ? "Colors as loaded in the two toolheads" : "Color as loaded in the toolhead");
             Note.Text = "";
         }
         catch (Exception ex) { Show(Note, ex.Message, Colors2.Amber); }
+    }
+
+    void ShowPng(byte[] png, string note)
+    {
+        if (png.Length == 0) { PreviewImage.Source = null; return; }
+        var img = new BitmapImage();
+        img.BeginInit();
+        img.CacheOption = BitmapCacheOption.OnLoad;
+        img.StreamSource = new MemoryStream(png);
+        img.EndInit();
+        PreviewImage.Source = img;
+        PreviewNote.Text = note;
     }
 
     void ShowPhoto()
@@ -647,33 +659,23 @@ public partial class GeneratorWindow : Window
             var parts = _kind == GeneratorKind.Photo ? await PhotoParts() : Parts();
             var fils = new List<string> { preset };
             var heads = new List<int> { head };
-            if (_kind == GeneratorKind.Photo && _colourParts.IsChecked == true && _splitColours.Count > 1)
+            List<string>? colourHex = null;
+            _colourJob = _kind == GeneratorKind.Photo && _colourParts.IsChecked == true && _splitColours.Count > 1;
+            if (_colourJob)
             {
-                // S16: one filament per colour part, each from the loaded spool nearest that colour.
-                fils.Clear();
-                heads.Clear();
-                var free = Enumerable.Range(0, p.Tools.Count > 0 ? p.Tools.Count : 4).ToList();
-                for (var c = 0; c < _splitColours.Count; c++)
-                {
-                    var want = _splitColours[c];
-                    var pick = free.Select(h => (h, l: FilamentCheck.LoadedFor(p, h)))
-                                   .Where(x => !x.l.Empty && x.l.Color is SolidColorBrush)
-                                   .Select(x => (x.h, x.l, d: PictureColors.Difference(want, new PictureColors.Rgb(((SolidColorBrush)x.l.Color!).Color.R,
-                                                                                                             ((SolidColorBrush)x.l.Color!).Color.G,
-                                                                                                             ((SolidColorBrush)x.l.Color!).Color.B))))
-                                   .OrderBy(x => x.d).FirstOrDefault();
-                    if (pick.l == null || pick.d > 45)
-                        throw new InvalidOperationException($"The photo needs {_splitColours.Count} colours: no free toolhead has a spool close to colour {c + 1} ({want.Hex}). Load one, or use fewer colours.");
-                    fils.Add(FilamentPicks.PresetFor(pick.l) ?? preset);
-                    heads.Add(pick.h);
-                    free.Remove(pick.h);
-                }
+                // S16: one filament per colour, shown in the picture's colour, like a downloaded multi-colour project.
+                // Nothing has to be loaded yet: Print opens the print window, where the spools are matched to the colours,
+                // and in the slicer any part can go on any filament (or one filament, to paint by hand).
+                fils = Enumerable.Repeat(preset, _splitColours.Count).ToList();
+                heads = Enumerable.Range(0, _splitColours.Count).ToList();
+                colourHex = _splitColours.Select(c => c.Hex).ToList();
             }
             else if (TwoColors)
             {
                 fils.Add(PresetOf(_preset2) ?? throw new InvalidOperationException("Pick the preset for the second color."));
                 heads.Add(HeadOf(_head2)!.Value);
             }
+            if (!_colourJob)
             foreach (var (h, f) in heads.Zip(fils))
             {
                 var l = FilamentCheck.LoadedFor(p, h);
@@ -691,12 +693,13 @@ public partial class GeneratorWindow : Window
             var title = TitleFor();
             var status = new Progress<string>(s => Show(Note, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
             _made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
-                                                p.Tools.Count, tweak, status, CancellationToken.None, PartColors());
+                                                p.Tools.Count, tweak, status, CancellationToken.None, PartColors(), colourHex);
             var supports = _kind == GeneratorKind.Photo && parts.Count > 0 ? " " + Overhang.Line(parts[0].Mesh) : "";
             var generatorNote = _generatorNote.Length > 0 ? " " + _generatorNote : "";
             Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}{generatorNote}", Colors2.Green);
             MakeButton.Visibility = Visibility.Collapsed;
-            PrintButton.Content = $"Print on {p.Name}";
+            PrintButton.Content = _colourJob ? "Choose spools and print…" : $"Print on {p.Name}";
+            if (_colourJob) ShowPng(Generators.Preview(parts, PartColors()), "The colour parts, in the picture's colours");
             PrintButton.Visibility = SlicerButton.Visibility = Visibility.Visible;
             PrintButton.IsEnabled = true;
         }
@@ -781,6 +784,8 @@ public partial class GeneratorWindow : Window
             // S16: the picture's colours become parts; each part prints in its own filament and pegs into the next.
             Show(Note, "Cutting the model into colour parts… (a minute or two)", (Brush)FindResource("TextFillColorSecondaryBrush"));
             var most = (_colours.SelectedItem as ComboBoxItem)?.Tag is int n ? n : 4;
+            // One colour per toolhead: the printer can't print more filaments than it has heads in one go.
+            most = Math.Min(most, Printer is { Tools.Count: > 1 } pr ? pr.Tools.Count : 4);
             var settings = new ColourSplit.Settings(most, N("smallest"));
             var cut = await Task.Run(() => PictureColors.Load(picture));
             var palette = await Task.Run(() => PictureColors.MainColors(cut, most));
@@ -862,6 +867,7 @@ public partial class GeneratorWindow : Window
     async void Print_Click(object sender, RoutedEventArgs e)
     {
         if (_made == null || Printer is not { } p) return;
+        if (_colourJob) { await PrintColourPartsAsync(_made); return; }
         if (!p.CanStartPrint) { Show(Note, $"{p.Name} is busy ({p.StatusText}). Print when it's free.", Colors2.Amber); return; }
         PrintButton.IsEnabled = false;
         UploadProgress.IsIndeterminate = false;
@@ -878,6 +884,40 @@ public partial class GeneratorWindow : Window
             PrintButton.IsEnabled = true;
         }
         finally { UploadProgress.Visibility = Visibility.Collapsed; }
+    }
+
+    /// <summary>
+    /// Colour parts print the way a downloaded multi-colour project does: the plate goes into the Library, and the print
+    /// window shows each colour with the spools loaded, so the user picks (or loads) a spool per colour.
+    /// </summary>
+    async Task PrintColourPartsAsync(GeneratedPrint made)
+    {
+        var root = App.Settings.ProjectsFolder;
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+        {
+            Show(Note, "Colour parts go into your Library first, so you can pick a spool for each colour. Choose a Library folder in the Library tab, then click again.", Colors2.Amber);
+            return;
+        }
+        PrintButton.IsEnabled = false;
+        try
+        {
+            var plates = await Task.Run(() => PlateImporter.Read([made.Gcode]));
+            if (plates.Count == 0) throw new InvalidOperationException("the sliced plate couldn't be read");
+            var name = NameCleaner.Clean(made.Title);
+            if (ProjectStore.SafeName(name).Length == 0) name = "Colour parts";
+            var project = await Task.Run(() => ProjectStore.CreateFromPlates(root, name, plates, [made.Project],
+                "Made in Photo to model as colour parts: each colour is its own part, joined with pegs."));
+            Log.Info($"Make: colour parts of {made.Title} into the Library as {project.FolderName}, opening the print window");
+            (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
+            ((App)Application.Current).OpenPlatePrint(this, project, 0);
+            Show(Note, "In the Library now. Pick a spool for each colour in the print window.", Colors2.Green);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Make: colour parts couldn't go to the print window", ex);
+            Show(Note, $"Couldn't get it ready to print: {ex.Message}", Colors2.Red);
+        }
+        finally { PrintButton.IsEnabled = true; }
     }
 
     void OpenInSlicer_Click(object sender, RoutedEventArgs e)

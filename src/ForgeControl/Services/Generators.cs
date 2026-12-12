@@ -27,11 +27,14 @@ public static class Generators
     /// <summary>
     /// Slices the parts with your printer profile, a process preset and one filament preset per color; heads[i] is the
     /// toolhead filament i+1 prints from. <paramref name="tweak"/> changes the process for this print only (vase mode…).
+    /// <paramref name="filamentColours"/> ("#RRGGBB", one per filament) shows each filament in that colour, as a downloaded
+    /// multi-colour project does: colour parts take the picture's colours, and the print window picks the spools.
     /// </summary>
     public static async Task<GeneratedPrint> SliceAsync(string title, IReadOnlyList<GeneratedPart> parts, string machineName, string processName,
                                                        IReadOnlyList<string> filaments, IReadOnlyList<int> heads, int headCount,
                                                        Action<JsonObject>? tweak, IProgress<string>? status, CancellationToken ct,
-                                                       IReadOnlyList<System.Windows.Media.Color>? colors = null)
+                                                       IReadOnlyList<System.Windows.Media.Color>? colors = null,
+                                                       IReadOnlyList<string>? filamentColours = null)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't installed on this PC.");
         if (filaments.Count == 0 || filaments.Count != heads.Count) throw new ArgumentException("One toolhead per filament.");
@@ -54,6 +57,7 @@ public static class Generators
         {
             var f = Path.Combine(work, $"filament_{i + 1}.json");
             var flat = SlicerProfiles.Flatten("filament", filaments[i]);
+            if (filamentColours != null && i < filamentColours.Count) flat["filament_colour"] = new JsonArray(filamentColours[i]);
             flats.Add(flat);
             await File.WriteAllTextAsync(f, flat.ToJsonString(), ct);
             filFiles.Add(f);
@@ -80,7 +84,8 @@ public static class Generators
         args.AddRange(stls);
         await RunAsync("laying it out", work, ct, args.ToArray());
         if (!File.Exists(project)) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} didn't lay it out. Its log is in {work}.");
-        if (parts.GroupBy(p => p.Group).Any(g => g.Count() > 1))
+        // Joined parts and separate objects both get their filament here: the command line puts every object on filament 1.
+        if (parts.GroupBy(p => p.Group).Any(g => g.Count() > 1) || parts.Any(p => p.Filament != 1))
         {
             var byName = parts.ToDictionary(p => p.Name + ".stl", p => p, StringComparer.OrdinalIgnoreCase);
             Slicer3mf.JoinAsParts(project, n => byName.TryGetValue(n, out var p) ? p.Group : n, n => byName.TryGetValue(n, out var p) ? p.Filament : 1);

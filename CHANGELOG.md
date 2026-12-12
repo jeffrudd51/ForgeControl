@@ -3,6 +3,25 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.40: Colour Parts, Your Spools
+
+### Highlights
+
+- **Colour parts take the photo's colours.** Each colour in the picture becomes its own part, shown in that colour, like
+  a multi-colour project you download. You don't need the right spools loaded to make it.
+- **Pick a spool for each colour when you print.** **Choose spools and print…** puts the figure in your Library and opens
+  the print window, where you match each colour to a loaded spool. In Forge Slicer you can also put parts on one
+  filament and paint them by hand.
+
+### Changes and fixes
+
+- **Fixed:** every colour part printed in the first filament.
+- **The preview shows the colour parts** after the model is made, and the printer's screen shows them in their colours.
+- **Most colours goes up to 4**, one for each toolhead.
+
+### Clean-up
+
+- Code clean-up: shorter labels in Photo to model.
 ## 0.1.0-alpha.39: Figures in Colour
 
 ### Highlights
