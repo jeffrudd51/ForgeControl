@@ -1431,6 +1431,13 @@ public static partial class Sculpt
         return Build(m.Field, lo, hi, h, m.Steepness, ct);
     }
 
+    /// <summary>
+    /// Meshes any distance field (negative inside) on a grid of its own, for shapes made outside a sculpt: a model cut
+    /// into colour parts is one field per part.
+    /// </summary>
+    public static Mesh MeshField(Func<V, double> f, V lo, V hi, double h, double steep = 1.6, CancellationToken ct = default)
+        => Build(f, lo, hi, h, steep, ct);
+
     /// <summary>How far from the surface a coarse cell can be and still hold the surface: a point of the cell is at
     /// most half the cell's diagonal from one of its corners, plus a margin.</summary>
     static double Near(double h, double steep) => steep * 2.6 * h * Math.Sqrt(3);

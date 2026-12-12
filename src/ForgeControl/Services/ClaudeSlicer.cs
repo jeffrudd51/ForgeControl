@@ -255,6 +255,47 @@ public static class ClaudeSlicer
     }
 
     /// <summary>
+    /// Colour parts on their own plates, one plate per colour, so each plate prints with one filament: the kits' way.
+    /// Every part is its own object, printed from the filament of its colour. Returns the project.
+    /// </summary>
+    public static async Task<string> ColourPlatesAsync(PrinterViewModel printer, string name, IReadOnlyList<(int Colour, IReadOnlyList<string> Stls)> plates,
+                                                       IReadOnlyList<string> filamentPresets, IReadOnlyList<string> colours, string folder, CancellationToken ct = default)
+    {
+        SlicerProfiles.Reload();
+        var machineName = SlicerProfiles.MachineFor(printer.Host)
+            ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
+        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colours, folder, ct);
+        await Task.Run(() =>
+        {
+            var list = new JsonObject
+            {
+                ["plates"] = new JsonArray(plates.Select((plate, n) => (JsonNode)new JsonObject
+                {
+                    ["plate_name"] = $"colour {plate.Colour}",
+                    ["need_arrange"] = true,
+                    ["objects"] = new JsonArray(plate.Stls.Select((stl, i) => (JsonNode)new JsonObject
+                    {
+                        ["path"] = stl,
+                        ["count"] = 1,
+                        ["filaments"] = new JsonArray(plate.Colour),
+                        ["assemble_index"] = new JsonArray(i + n * 1000 + 1),
+                    }).ToArray()),
+                }).ToArray()),
+            };
+            File.WriteAllText(Path.Combine(work, "assemble.json"), list.ToJsonString());
+        }, ct);
+        var project = Path.Combine(folder, safe + ".3mf");
+        if (File.Exists(project)) File.Delete(project);
+        await Run("putting the colour plates together", work, ct,
+            "--load-settings", Path.Combine(work, "machine.json"),
+            "--load-filaments", string.Join(";", Enumerable.Range(1, filamentPresets.Count).Select(i => Path.Combine(work, $"filament_{i}.json"))),
+            "--load-assemble-list", Path.Combine(work, "assemble.json"),
+            "--export-3mf", Path.GetFileName(project), "--outputdir", folder);
+        if (!File.Exists(project)) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} didn't make the project (its log is in {work})");
+        return project;
+    }
+
+    /// <summary>
     /// A model already painted with filaments (a 3MF from <see cref="PictureColors.Write3mf"/>) as a project for
     /// <paramref name="printer"/>'s printer preset, filament n shown in <paramref name="colors"/>[n-1].
     /// </summary>

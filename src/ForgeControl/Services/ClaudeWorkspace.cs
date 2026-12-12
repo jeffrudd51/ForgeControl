@@ -183,7 +183,9 @@ public static class ClaudeWorkspace
               straight to `model_from_picture`. For a hard shape, `tries: 2` or `3` makes that many models from
               different seeds and keeps the one that matches the picture's outline best (each try takes 1–3 minutes).
               Another size of the same model is `resize_model`, never a second `model_from_picture`: it scales in a
-              moment and keeps the shape and the flat base.
+              moment and keeps the shape and the flat base. To print it in colour, plate by plate with no hand painting,
+              use `split_by_color`: it cuts the picture's colours into parts that peg together, lays each flat and puts
+              each colour on its own plate.
             - **Stylised or cute figures, toys, multi-colour minis, anything rounded and organic** → `sculpt`. Never the
               Design tab: its revolves and extrudes make stacked, ridged blobs, not a creature.
             - **Mechanical parts** (brackets, boxes, lids, clips, mounts, hinges, anything with exact flat faces and
@@ -246,6 +248,7 @@ public static class ClaudeWorkspace
             - `sculpt`: figures and other organic parts, as a smooth STL with a preview picture.
             - `generate_picture`, `model_from_picture`, `resize_model`: realistic models from this PC's own 3D generator
               (when set up here), and another size of one already made.
+            - `split_by_color`: a model cut into colour parts that peg together, each plate one filament (no painting).
             - `design_commands`, `design`, `design_new`, `design_to_prepare`: mechanical parts in the Design tab, sent to Prepare.
             - `print_plate` (a Library plate), `print_file` (gcode from `slice_model`), `queue_plate`, `start_next` ("bed is clear").
             - `z_offset` (live nudge, 0.1 mm a step, 0.5 mm in all), `set_temperature`, `set_fan`, `set_speed`, `set_flow`, `pause`, `resume`.

@@ -152,6 +152,16 @@ public static class ClaudeTools
                 ["tries"] = Num("Make 1 to 3 models from different seeds and keep the one whose front view matches the picture's outline best (default 1; each try takes 1–3 minutes)"),
             },
             "picture", "name", "height_mm"),
+        Tool("split_by_color", "Cut a model made from a picture into separate parts that each print in one filament, the way the big kits are made: no hand painting. The picture's colours become the parts, a small colour (an eye, a nose, a stripe) becomes an insert in a pocket, the inside is divided by the nearest colour, a 0.15 mm gap lets the parts fit, and a keyed peg under each shared face holds them together. Every part is laid flat and put on a plate of its own colour (one plate, one filament), and a project is made. Takes a minute or two. Answers with the parts, the plates, the joins and the warnings, plus pictures of the assembled model, the parts laid flat and each plate.",
+            new JsonObject
+            {
+                ["model"] = Str("The model's path, or its file name as model_from_picture gave it (it must have its picture noted beside it, so it has colours)"),
+                ["colors"] = Num("Most filament colours to use, 2 to 6 (default 4)"),
+                ["smallest_mm"] = Num("A part thinner than this merges into its neighbour, 2 to 10 mm (default 4)"),
+                ["name"] = Str("A file name for the parts, e.g. \"fox parts\" (default: the model's name and \"parts\")"),
+                ["printer"] = Str("The printer whose spools the colours are matched to (default: the first with a printer preset)"),
+            },
+            "model"),
         Tool("resize_model", "Make a model made from a picture bigger or smaller in a moment: it is scaled, not made again, so the shape and the flat base stay. Paints it again from the same picture and the printer's spools, and saves a new STL, preview and colour project. Use it when the person asks for another size of the same model; do not make the model again for a size change. Then open_in_slicer the project (or the STL for one colour).",
             new JsonObject
             {
@@ -583,6 +593,72 @@ public static class ClaudeTools
                     project != null ? $"Project with the colours painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
                     $"Preview: {png} (top row: front, right side; bottom row: top, three-quarter view; grid lines 10 mm apart{(project != null ? "; in the picture's colours" : "")}). Compare it with the picture before sending it on.")
                     .Replace("\n\n", "\n");
+            }
+            case "split_by_color":
+            {
+                var asked = a["model"]?.ToString()?.Trim().Trim('"') ?? "";
+                if (asked.Length == 0) throw new InvalidOperationException("Say which model to split.");
+                var designs = Path.Combine(ClaudeWorkspace.Folder, "designs");
+                var plain = Path.GetFileNameWithoutExtension(asked);
+                var named = ProjectStore.SafeName(plain) is { Length: > 0 } fixedName ? fixedName : plain;
+                var from = File.Exists(asked) ? asked : Path.Combine(designs, named + ".stl");
+                if (!File.Exists(from)) throw new InvalidOperationException($"There's no model at {from}.");
+                var most = a["colors"] is null ? 4 : (int)N(a, "colors");
+                if (most is < 2 or > 6) throw new InvalidOperationException("colors is 2 to 6.");
+                var smallest = a["smallest_mm"] is null ? 4 : N(a, "smallest_mm");
+                if (smallest is < 2 or > 10) throw new InvalidOperationException("smallest_mm is 2 to 10 mm.");
+                JsonObject? notes = null;
+                try { notes = JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(from, ".json"))) as JsonObject; }
+                catch { /* no notes: no picture to take the colours from */ }
+                var cut = notes?["cutout"]?.ToString() ?? "";
+                if (cut.Length == 0 || !File.Exists(cut))
+                    throw new InvalidOperationException("There's no picture noted beside this model, so it has no colours to split: split a model made by model_from_picture.");
+                var printer = ModelPrinter(a);
+                var loaded = LoadedSpools(printer);
+                var mesh = await Task.Run(() => Sculpt.ReadStl(from));
+                var cutout = await Task.Run(() => PictureColors.Load(cut));
+                var main = await Task.Run(() => PictureColors.MainColors(cutout, most));
+                if (main.Count < 2) throw new InvalidOperationException("The picture has one main colour: there is nothing to split into colours.");
+                var palette = main.Select(m => m.Color).ToList();
+                var slot = await Task.Run(() => PictureColors.Paint(mesh, cutout, palette));
+                var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? named + " parts") is { Length: > 0 } sn ? sn : named + " parts";
+                var made = await Task.Run(() => ColourSplit.Make(safe, mesh, slot, palette, new ColourSplit.Settings(most, smallest), designs));
+                var lines = new List<string> { ColourSplit.Describe(made, palette) };
+                for (var p = 0; p < palette.Count; p++)
+                {
+                    var spool = loaded.FirstOrDefault(l => l.Color is { } c && PictureColors.Difference(palette[p], c) < 30);
+                    lines.Add(spool.Color is { } sc
+                        ? $"Filament {p + 1} ({palette[p].Hex}) matches a loaded spool: {spool.Text}."
+                        : $"Filament {p + 1} ({palette[p].Hex}) has no loaded spool close to it: load one, or every plate of that colour needs it.");
+                }
+                string? project = null;
+                if (printer != null)
+                {
+                    var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
+                    var presets = new List<string>();
+                    var colours = new List<string>();
+                    for (var p = 0; p < palette.Count; p++)
+                    {
+                        var spool = loaded.FirstOrDefault(l => l.Color is { } c && PictureColors.Difference(palette[p], c) < 30);
+                        presets.Add(spool.Preset ?? pla ?? "");
+                        colours.Add(palette[p].Hex);
+                    }
+                    if (presets.Any(f => f.Length == 0)) lines.Add("No project made: no filament preset to use for a colour.");
+                    else
+                        try
+                        {
+                            var plates = made.Plates.Select(plate => (plate.Colour, (IReadOnlyList<string>)made.Parts.Where(x => plate.Names.Contains(x.Name)).Select(x => x.Stl).ToList())).ToList();
+                            project = await ClaudeSlicer.ColourPlatesAsync(printer, safe, plates, presets, colours, designs);
+                        }
+                        catch (Exception e)
+                        {
+                            lines.Add($"No project made ({e.Message}). The parts and their pictures are ready on their own.");
+                            Log.Warn("Claude split: no plate project", e);
+                        }
+                }
+                if (project != null) lines.Add($"Project with one plate per colour (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STLs.");
+                Log.Info($"Claude split {Path.GetFileName(from)} into {made.Parts.Count} colour parts ({made.Seconds:0} s)");
+                return string.Join("\n", lines);
             }
             case "resize_model":
             {

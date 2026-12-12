@@ -3,6 +3,24 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.39: Figures in Colour
+
+### Highlights
+
+- **Print a figure in colour, with no painting.** In Photo to model, tick **Print in colour parts**. The model is split
+  into single-colour parts, each printed with its own toolhead, all on one plate.
+- **Parts peg together.** Big joins get keyed pegs, so each part only fits one way. Small details like eyes and noses
+  print as inserts that press into pockets.
+
+### Changes and fixes
+
+- **Colour parts start at 100 mm tall**, so every join is big enough for a peg. The answer says the height at which
+  every join gets one, and which joins need a dab of glue.
+- **Small stray colour patches are left out**, so a figure doesn't get tiny parts that are hard to print.
+
+### Clean-up
+
+- Code clean-up: small tidy-ups in the modeller.
 ## 0.1.0-alpha.38: Figures From the Server
 
 ### Highlights

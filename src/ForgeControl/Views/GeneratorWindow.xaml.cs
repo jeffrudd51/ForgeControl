@@ -38,6 +38,9 @@ public partial class GeneratorWindow : Window
     readonly TextBlock _photoName = new(), _modelName = new();
     readonly TextBlock _backName = new(), _leftName = new(), _rightName = new();
     readonly CheckBox _stand = new() { Content = "On a stand (a plate with a peg in each foot)", IsChecked = true };
+    readonly CheckBox _colourParts = new() { Content = "Print in colour parts (no hand painting: each part one filament, pegs join them)" };
+    readonly ComboBox _colours = new();
+    List<PictureColors.Rgb> _splitColours = new();
     readonly ComboBox _standShape = new();
     readonly TextBox _standName = new();
     TextBlock? _presetStatus, _presetLink, _sizeNote;
@@ -146,6 +149,17 @@ public partial class GeneratorWindow : Window
                 _detail.Items.Add(new ComboBoxItem { Content = "Normal (faster)", Tag = false });
                 _detail.SelectedIndex = 0;
                 Row("Detail", _detail);
+                for (var n = 2; n <= 6; n++) _colours.Items.Add(new ComboBoxItem { Content = n.ToString(Inv), Tag = n });
+                _colours.SelectedIndex = 2;   // 4 colours
+                _colourParts.Checked += (_, _) =>
+                {
+                    // S16 (a): from 100 mm every join takes a peg, so colour parts start at that height.
+                    if (_num.TryGetValue("height", out var hs) && hs.Value < 100) hs.Value = 100;
+                    Changed();
+                };
+                Row("Colour parts", _colourParts);
+                Row("Most colours", _colours);
+                Num("Smallest part", "smallest", 4, 2, 10, 1);
                 _version.Items.Add(new ComboBoxItem { Content = "New model", Tag = null });
                 _version.SelectedIndex = 0;
                 Row("Version", _version);
@@ -633,7 +647,29 @@ public partial class GeneratorWindow : Window
             var parts = _kind == GeneratorKind.Photo ? await PhotoParts() : Parts();
             var fils = new List<string> { preset };
             var heads = new List<int> { head };
-            if (TwoColors)
+            if (_kind == GeneratorKind.Photo && _colourParts.IsChecked == true && _splitColours.Count > 1)
+            {
+                // S16: one filament per colour part, each from the loaded spool nearest that colour.
+                fils.Clear();
+                heads.Clear();
+                var free = Enumerable.Range(0, p.Tools.Count > 0 ? p.Tools.Count : 4).ToList();
+                for (var c = 0; c < _splitColours.Count; c++)
+                {
+                    var want = _splitColours[c];
+                    var pick = free.Select(h => (h, l: FilamentCheck.LoadedFor(p, h)))
+                                   .Where(x => !x.l.Empty && x.l.Color is SolidColorBrush)
+                                   .Select(x => (x.h, x.l, d: PictureColors.Difference(want, new PictureColors.Rgb(((SolidColorBrush)x.l.Color!).Color.R,
+                                                                                                             ((SolidColorBrush)x.l.Color!).Color.G,
+                                                                                                             ((SolidColorBrush)x.l.Color!).Color.B))))
+                                   .OrderBy(x => x.d).FirstOrDefault();
+                    if (pick.l == null || pick.d > 45)
+                        throw new InvalidOperationException($"The photo needs {_splitColours.Count} colours: no free toolhead has a spool close to colour {c + 1} ({want.Hex}). Load one, or use fewer colours.");
+                    fils.Add(FilamentPicks.PresetFor(pick.l) ?? preset);
+                    heads.Add(pick.h);
+                    free.Remove(pick.h);
+                }
+            }
+            else if (TwoColors)
             {
                 fils.Add(PresetOf(_preset2) ?? throw new InvalidOperationException("Pick the preset for the second color."));
                 heads.Add(HeadOf(_head2)!.Value);
@@ -699,6 +735,7 @@ public partial class GeneratorWindow : Window
     /// </summary>
     async Task<List<GeneratedPart>> PhotoParts()
     {
+        _splitColours = new();
         // The spinner is Make_Click's: its finally turns it off, whatever this throws.
         if (_photo is not { Length: > 0 } photo || !File.Exists(photo))
             throw new InvalidOperationException("Choose a photo first.");
@@ -739,6 +776,28 @@ public partial class GeneratorWindow : Window
             }
             var mesh = await Task.Run(() => Mesh.ReadStl(stl));
         if (mesh.Faces.Count == 0) throw new InvalidOperationException("The model came out empty; try another picture.");
+        if (_colourParts.IsChecked == true)
+        {
+            // S16: the picture's colours become parts; each part prints in its own filament and pegs into the next.
+            Show(Note, "Cutting the model into colour parts… (a minute or two)", (Brush)FindResource("TextFillColorSecondaryBrush"));
+            var most = (_colours.SelectedItem as ComboBoxItem)?.Tag is int n ? n : 4;
+            var settings = new ColourSplit.Settings(most, N("smallest"));
+            var cut = await Task.Run(() => PictureColors.Load(picture));
+            var palette = await Task.Run(() => PictureColors.MainColors(cut, most));
+            if (palette.Count >= 2)
+            {
+                _splitColours = palette.Select(x => x.Color).ToList();
+                var shape = await Task.Run(() => Sculpt.ReadStl(stl));
+                var slot = await Task.Run(() => PictureColors.Paint(shape, cut, _splitColours));
+                var made = await Task.Run(() => ColourSplit.Make(name + " parts", shape, slot, _splitColours, settings, dir));
+                _generatorNote = $" Cut into {made.Parts.Count} colour parts; each prints in its own filament."
+                    + (made.Warnings.Count > 0 ? " " + made.Warnings[0] : "")
+                    + (made.PegHeightMm is { } peg && made.Warnings.Count > 0
+                        ? $" At {peg:0} mm tall every join gets a peg." : "");
+                return made.Parts.Select(x => new GeneratedPart(x.Name, MeshFromFile(x.Stl), x.Colour, x.Name)).ToList();
+            }
+            Show(Note, "The picture has one main colour: it prints as it is.", Colors2.Amber);
+        }
         if (_stand.IsChecked != true) return new List<GeneratedPart> { new("model", mesh, 1) };
 
         // The same code as the sculpt tool's "stand": a plate under the figure, with a peg at the biggest circle in

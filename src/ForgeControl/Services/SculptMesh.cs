@@ -155,12 +155,19 @@ public static partial class Sculpt
         /// <summary>A point of the model's own frame in world space.</summary>
         V ToWorld(V local) => _at + (_turn?.ToWorld((local - _origin) * _scale) ?? (local - _origin) * _scale);
 
-        public override double Distance(V p)
+        public override double Distance(V p) => Signed(p, out _);
+
+        /// <summary>
+        /// The same distance, and the nearest triangle's index in the mesh it was made from, so a model cut into
+        /// colour parts can ask which colour is nearest to a point.
+        /// </summary>
+        public double Signed(V p, out int triangle)
         {
             // Back into the model's own frame, then out again: the scale makes the distance world mm.
             var q = _origin + (_turn?.ToLocal(p - _at) ?? p - _at) * (1 / _scale);
             var cap = Far / _scale;
             var d2 = Closest(q, cap, out var tri, out var bu, out var bv, out var bw);
+            triangle = tri;
             // Further than Far: only the sign matters out there, and the winding number's far field is cheap.
             if (d2 >= cap * cap)
                 return (Math.Abs(Winding(q)) > 0.5 ? -1 : 1) * Far;
