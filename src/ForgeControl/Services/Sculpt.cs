@@ -67,13 +67,51 @@ public static partial class Sculpt
         /// <summary>How far the field can change faster than the distance (1 = exact): a warp raises it, so the mesher
         /// never skips a patch and the mesh gets no holes.</summary>
         public double Steep = 1;
+        /// <summary>
+        /// A colour insert (S14): its own solid is its front half, and the part it sits in gets a pocket 0.15 mm bigger.
+        /// </summary>
+        public bool Inset;
+        /// <summary>The part an inset sits in (its own part is <see cref="Part"/>).</summary>
+        public string? InsetParent;
+        /// <summary>The way an inset faces, out of its part: its flat back is across this at <see cref="BoundCenter"/>.</summary>
+        public V InsetAxis = new(0, 0, 1);
         public abstract double Distance(V p);
     }
 
-    /// <summary>A tip or horn: radius ra at a narrowing (or widening) to rb at b, flat ends (rb may be 0, a point).</summary>
+    /// <summary>
+    /// A tip or horn: radius ra at a narrowing (or widening) to rb at b, flat ends (rb may be 0, a point). Both ends
+    /// stay where they are asked for. A cone that blends into a body (a blend above 0) gets its base rim rounded, at
+    /// most half its base radius, so it leaves no crease ring where it grows out; a cone that is carved out of
+    /// something keeps its sharp ends, so a hole keeps the shape and the size asked for.
+    /// </summary>
     sealed class Cone(V a, V b, double ra, double rb) : Shape
     {
         public override double Distance(V p)
+        {
+            var fillet = Subtract ? 0 : Math.Min(Math.Max(Blend, 0), ra / 2);
+            return fillet > 1e-6 ? Rounded(p, fillet) : Flat(p);
+        }
+
+        /// <summary>The cone with its base rim rounded by <paramref name="fillet"/>: the flat base and the side melt
+        /// into each other there, and the top stays exactly as asked.</summary>
+        double Rounded(V p, double fillet)
+        {
+            var ba = b - a;
+            var len = ba.Length;
+            var ax = ba * (1 / len);
+            var rel = p - a;
+            var h = rel.Dot(ax);
+            var rho = (rel - ax * h).Length;
+            var dr = rb - ra;
+            var s = Math.Sqrt(dr * dr + len * len);
+            var side = ((rho - ra) * len - h * dr) / s;   // to the cone's side, exact
+            // A smooth join of the base plane and the side cuts their sharp edge round; twice the fillet is its size,
+            // because a smooth join pulls the surface in by about a quarter of its width.
+            return Math.Max(h - len, SmoothMax(side, -h, 2 * fillet));
+        }
+
+        /// <summary>The cone as asked: both ends flat, so its base edge is a sharp rim.</summary>
+        double Flat(V p)
         {
             var ba = b - a;
             var rba = rb - ra;
@@ -95,10 +133,14 @@ public static partial class Sculpt
 
     /// <summary>
     /// A wedge: a triangle (base width along local X at the bottom, its point at the top, local Z) pushed through local Y.
-    /// Noses, beaks, ears, spikes, the brim of a hood.
+    /// Noses, beaks, ears, spikes, the brim of a hood. <paramref name="cup"/> cuts a dish that deep into the front
+    /// (-Y) face: a real, cupped ear.
     /// </summary>
-    sealed class Wedge(V c, V half, double round, Turn? turn) : Shape
+    sealed class Wedge(V c, V half, double round, Turn? turn, double cup = 0) : Shape
     {
+        /// <summary>The dish's radius: about the ear's own size, so the dish covers most of its face.</summary>
+        readonly double _dish = Math.Max(half.X, half.Z);
+
         public override double Distance(V p)
         {
             var q = turn?.ToLocal(p - c) ?? p - c;
@@ -107,7 +149,11 @@ public static partial class Sculpt
             var d2 = Triangle(q.X, q.Z, -w, -h, w, -h, 0, h);
             var dy = Math.Abs(q.Y) - Math.Max(half.Y - round, 1e-6);
             double ox = Math.Max(d2, 0), oy = Math.Max(dy, 0);
-            return Math.Min(Math.Max(d2, dy), 0) + Math.Sqrt(ox * ox + oy * oy) - round;
+            var d = Math.Min(Math.Max(d2, dy), 0) + Math.Sqrt(ox * ox + oy * oy) - round;
+            if (cup <= 0) return d;
+            // The dish: a ball sunk into the front face, so its cap is cut out of the plate.
+            var ball = new V(q.X, q.Y + half.Y + _dish - cup, q.Z).Length - _dish;
+            return SmoothMax(d, -ball, 0.4);
         }
 
         static double Triangle(double px, double py, double x0, double y0, double x1, double y1, double x2, double y2)
@@ -517,26 +563,32 @@ public static partial class Sculpt
     /// <summary>A limb: rounded at both ends, radius ra at a tapering to rb at b.</summary>
     sealed class Capsule(V a, V b, double ra, double rb) : Shape
     {
-        public override double Distance(V p)
-        {
-            var ba = b - a;
-            var l2 = ba.Dot(ba);
-            if (l2 < 1e-12) return (p - a).Length - Math.Max(ra, rb);
-            var rr = ra - rb;
-            var a2 = l2 - rr * rr;
-            var il2 = 1 / l2;
-            var pa = p - a;
-            var y = pa.Dot(ba);
-            var z = y - l2;
-            var xv = pa * l2 - ba * y;
-            var x2 = xv.Dot(xv);
-            var y2 = y * y * l2;
-            var z2 = z * z * l2;
-            var k = Math.Sign(rr) * rr * rr * x2;
-            if (Math.Sign(z) * a2 * z2 > k) return Math.Sqrt(x2 + z2) * il2 - rb;
-            if (Math.Sign(y) * a2 * y2 < k) return Math.Sqrt(x2 + y2) * il2 - ra;
-            return (Math.Sqrt(x2 * a2 * il2) + y * rr) * il2 - ra;
-        }
+        public override double Distance(V p) => RoundCone(a, b, ra, rb, p);
+    }
+
+    /// <summary>
+    /// Distance to a cone with round ends: radius ra at a and rb at b, both ends spherical (a point when the radius is
+    /// 0). Shared by the capsule, the tube's bits, and a blended cone.
+    /// </summary>
+    static double RoundCone(V a, V b, double ra, double rb, V p)
+    {
+        var ba = b - a;
+        var l2 = ba.Dot(ba);
+        if (l2 < 1e-12) return (p - a).Length - Math.Max(ra, rb);
+        var rr = ra - rb;
+        var a2 = l2 - rr * rr;
+        var il2 = 1 / l2;
+        var pa = p - a;
+        var y = pa.Dot(ba);
+        var z = y - l2;
+        var xv = pa * l2 - ba * y;
+        var x2 = xv.Dot(xv);
+        var y2 = y * y * l2;
+        var z2 = z * z * l2;
+        var k = Math.Sign(rr) * rr * rr * x2;
+        if (Math.Sign(z) * a2 * z2 > k) return Math.Sqrt(x2 + z2) * il2 - rb;
+        if (Math.Sign(y) * a2 * y2 < k) return Math.Sqrt(x2 + y2) * il2 - ra;
+        return (Math.Sqrt(x2 * a2 * il2) + y * rr) * il2 - ra;
     }
 
     /// <summary>A cylinder with flat ends from a to b (pins, holes, axles).</summary>
@@ -582,8 +634,10 @@ public static partial class Sculpt
     /// Where two parts meet: a point on the seam, the direction from <c>b</c> into <c>a</c>, and the peg's diameter.
     /// The part <c>a</c> gets a socket and the part <c>b</c> a peg, both cut flat on one side so they can't turn.
     /// </summary>
-    public sealed class Join(string a, string b, V at, V axis, double size)
+    public sealed class Join(string a, string b, V at, V axis, double size, bool connector = false)
     {
+        /// <summary>True: a loose connector part goes into sockets in both parts, instead of a peg grown on one.</summary>
+        public bool Connector { get; } = connector;
         /// <summary>The gap all round the peg, so the parts still fit after printing.</summary>
         public const double Gap = 0.15;
 
@@ -597,7 +651,7 @@ public static partial class Sculpt
         /// <summary>The way the peg's flat faces: any unit vector across the axis, the same for the peg and its socket.</summary>
         public V Flat { get; } = Across(axis.Normal);
 
-        static V Across(V axis)
+        internal static V Across(V axis)
         {
             var other = Math.Abs(axis.X) < 0.9 ? new V(1, 0, 0) : new V(0, 1, 0);
             var c = axis.Cross(other);
@@ -628,6 +682,59 @@ public static partial class Sculpt
         }
     }
 
+    /// <summary>
+    /// A loose connector (S14): a keyed section through both parts, printed on its own end. Both parts get a socket
+    /// 0.15 mm bigger a side, at least 10 mm deep, so a snapped connector is reprinted, not the part.
+    /// </summary>
+    public sealed class Connector(string part, string a, string b, V at, V axis, double width, double height, double length)
+    {
+        public string Part { get; } = part;
+        public string A { get; } = a;
+        public string B { get; } = b;
+        public V At { get; } = at;
+        /// <summary>From <c>b</c> into <c>a</c>, a unit vector.</summary>
+        public V Axis { get; } = axis.Normal;
+        /// <summary>The section, across the axis: a rounded rectangle <c>width</c> wide and <c>height</c> tall.</summary>
+        public double Width { get; } = width;
+        public double Height { get; } = height;
+        /// <summary>How far it goes into each part: half its length, at least 10 mm.</summary>
+        public double Into { get; } = length / 2;
+        public double Length => 2 * Into;
+        public V Flat { get; } = Join.Across(axis.Normal);
+        public V Across => Axis.Cross(Flat);
+
+        /// <summary>The standard sizes: the section with the depth it needs in each part.</summary>
+        public static (double Width, double Height, double Length) Standard(double size) =>
+            size <= 6 ? (6, 10, 20) : size <= 9 ? (8, 13, 26) : (12, 18, 40);
+
+        /// <summary>How far along the axis a point is from the seam (positive on the <c>a</c> side).</summary>
+        public double H(V p) => (p - At).Dot(Axis);
+
+        /// <summary>The connector itself.</summary>
+        public double Solid(V p) => Box(p, 0, -Into, Into);
+
+        /// <summary>The socket in one part: the connector's section, 0.15 mm bigger a side, open at the seam.</summary>
+        public double Socket(V p, bool sideA) =>
+            sideA ? Box(p, Join.Gap, -1, Into + 0.2) : Box(p, Join.Gap, -Into - 0.2, 1);
+
+        /// <summary>The section from <paramref name="from"/> to <paramref name="to"/> along the axis, rounded, grown by <paramref name="grow"/>.</summary>
+        double Box(V p, double grow, double from, double to)
+        {
+            var rel = p - At;
+            var h = rel.Dot(Axis);
+            var u = rel.Dot(Flat);
+            var w = rel.Dot(Across);
+            var r = Math.Min(Width, Height) * 0.22;
+            var qx = Math.Abs(u) - (Width / 2 + grow - r);
+            var qy = Math.Abs(w) - (Height / 2 + grow - r);
+            var qz = Math.Abs(h - (from + to) / 2) - Math.Max((to - from) / 2 - r, 0.01);
+            var ox = Math.Max(qx, 0);
+            var oy = Math.Max(qy, 0);
+            var oz = Math.Max(qz, 0);
+            return Math.Min(Math.Max(qx, Math.Max(qy, qz)), 0) + Math.Sqrt(ox * ox + oy * oy + oz * oz) - r;
+        }
+    }
+
     // ---- the sculpt ------------------------------------------------------------------------------------------------
 
     public sealed class Model
@@ -635,6 +742,10 @@ public static partial class Sculpt
         public readonly List<Shape> Shapes = [];
         /// <summary>Two parts meet here: a socket in <see cref="Join.A"/>, a peg on <see cref="Join.B"/>.</summary>
         public readonly List<Join> Joins = [];
+        /// <summary>The loose connectors (S14): each prints as its own part, and both joined parts get a socket.</summary>
+        public readonly List<Connector> Connectors = [];
+        /// <summary>How many colour inserts were unnamed, so each unnamed one gets its own part name.</summary>
+        public int InsetCount;
         /// <summary>The parts to print, in order of first appearance ("main" for shapes with no part).</summary>
         public readonly List<string> PartNames = [];
         /// <summary>Where model files came from: their names, triangle counts and how long they took to read.</summary>
@@ -645,6 +756,15 @@ public static partial class Sculpt
         public bool HasParts;
         /// <summary>Cut flat at Z = 0, so it stands on the bed.</summary>
         public bool FlatBottom = true;
+        /// <summary>The stand a mesh shape asked for (S13), and the part it prints as.</summary>
+        public StandSpec? Stand;
+        public string? StandPart;
+        public bool StandOnePiece;
+        /// <summary>The picture the figure was made from: its part is painted from it after the sculpt.</summary>
+        public string? Picture;
+        public string? PicturePart;
+        /// <summary>The box the stand's raised words fill, so their thin strokes aren't reported as a thin wall.</summary>
+        public (V Min, V Max)? WordsBox;
         /// <summary>The grid step in mm (smaller = finer and slower); 0 = chosen from the size.</summary>
         public double Detail;
 
@@ -723,6 +843,8 @@ public static partial class Sculpt
         /// </summary>
         public double PartField(V p, string part)
         {
+            // A loose connector is a part of its own, made of nothing but its own shape.
+            foreach (var c in Connectors) if (SameName(c.Part, part)) return c.Solid(p);
             var d = 1e9;
             foreach (var s in Shapes)
             {
@@ -732,12 +854,27 @@ public static partial class Sculpt
                     if (s.Part != null && !SameName(s.Part, part)) continue;
                     d = SmoothMax(d, -s.Distance(p), s.Blend);
                 }
+                else if (s.Inset)
+                {
+                    // A colour insert: its own part, and only the half in front of its flat back.
+                    if (SameName(s.Part ?? "main", part)) d = Math.Min(d, Insert(s, p));
+                }
                 else
                 {
                     if (!SameName(s.Part ?? "main", part)) continue;
                     if ((p - s.BoundCenter).Length - s.BoundRadius > d + s.Blend) continue;
                     d = SmoothMin(d, s.Distance(p), s.Blend);
                 }
+            }
+            // The part an insert sits in gets a pocket: the insert's front half, 0.15 mm bigger all round.
+            foreach (var s in Shapes)
+                if (s.Inset && SameName(s.InsetParent ?? "main", part))
+                    d = Math.Max(d, -Math.Max(s.Distance(p) - Join.Gap, -(p - s.BoundCenter).Dot(s.InsetAxis)));
+            // A connector's socket is cut in both of its parts, and no peg is grown.
+            foreach (var c in Connectors)
+            {
+                if (SameName(c.A, part)) d = Math.Max(d, -c.Socket(p, true));
+                if (SameName(c.B, part)) d = Math.Max(d, -c.Socket(p, false));
             }
             foreach (var j in Joins)
             {
@@ -747,6 +884,7 @@ public static partial class Sculpt
             }
             foreach (var j in Joins)
             {
+                if (j.Connector) continue;   // a connector's sockets are above; no peg is grown
                 if (SameName(j.B, part)) d = Math.Min(d, j.Peg(p));      // sharp union
                 if (SameName(j.A, part)) d = Math.Max(d, -j.Socket(p));   // sharp subtract
             }
@@ -780,8 +918,12 @@ public static partial class Sculpt
         /// <summary>One part in one filament slot only.</summary>
         public double PieceField(V p, string part, int color) => Math.Max(PartField(p, part), PartPaint(p, part, color));
 
-        /// <summary>The filament slot of a part's first shape.</summary>
-        public int PartColor(string part) => Shapes.First(s => !s.Subtract && SameName(s.Part ?? "main", part)).Color;
+        /// <summary>A colour insert's own solid: the shape in front of its flat back, so it can print on that face.</summary>
+        static double Insert(Shape s, V p) => Math.Max(s.Distance(p), -(p - s.BoundCenter).Dot(s.InsetAxis));
+
+        /// <summary>The filament slot of a part's first shape (1 for a loose connector, which has none).</summary>
+        public int PartColor(string part) =>
+            Shapes.Where(s => !s.Subtract && SameName(s.Part ?? "main", part)).Select(s => s.Color).DefaultIfEmpty(1).First();
 
         /// <summary>The filament slots used by a part's shapes, in order.</summary>
         public List<int> ColorsOfPart(string part) =>
@@ -886,7 +1028,7 @@ public static partial class Sculpt
     public static Model Parse(JsonArray shapes, double smooth, bool flatBottom, double detail)
     {
         var m = new Model { FlatBottom = flatBottom, Detail = detail };
-        var joins = new List<(string A, string B, V At, V Axis, double Size)>();
+        var joins = new List<(string A, string B, V At, V Axis, double Size, bool Connector)>();
         var i = 0;
         foreach (var node in shapes)
         {
@@ -894,6 +1036,8 @@ public static partial class Sculpt
             if (node is not JsonObject o) throw new InvalidOperationException($"Shape {i} isn't an object.");
             var type = o["type"]?.ToString().Trim().ToLowerInvariant() ?? "";
             string W(string key) => $"Shape {i} ({type}) {key}";
+            // Set for a mesh shape, so its stand and its picture can be found after its own keys are read.
+            string? meshPath = null;
             if (type == "join")
             {
                 // Where two parts meet. Kept apart from the shapes: a join adds no material of its own.
@@ -906,7 +1050,10 @@ public static partial class Sculpt
                 if (axis.Length < 1e-9) throw new InvalidOperationException($"Join {i} axis can't be [0, 0, 0].");
                 var size = o["size"] is null ? 5 : Num(o["size"], $"Join {i} size");
                 if (size <= 0) throw new InvalidOperationException($"Join {i} size must be more than 0.");
-                joins.Add((Name("a"), Name("b"), Vec(o["at"], $"Join {i} at"), axis, Math.Clamp(size, 2, 12)));
+                // "join": "connector" makes a loose connector part and sockets in both parts; the default grows a peg.
+                var kind = (o["join"] ?? o["kind"])?.ToString().Trim().ToLowerInvariant() ?? "peg";
+                if (kind is not ("peg" or "connector")) throw new InvalidOperationException($"Join {i}: join is \"peg\" or \"connector\".");
+                joins.Add((Name("a"), Name("b"), Vec(o["at"], $"Join {i} at"), axis, Math.Clamp(size, 2, 12), kind == "connector"));
                 continue;
             }
             Turn? turn = o["rotate"] is JsonArray ? new Turn(Vec(o["rotate"], W("rotate"))) : null;
@@ -981,7 +1128,9 @@ public static partial class Sculpt
                     if (size.X <= 0 || size.Y <= 0 || size.Z <= 0) throw new InvalidOperationException($"{W("size")} must all be more than 0.");
                     var half = size * 0.5;
                     var round = o["round"] is null ? 0 : Math.Clamp(Num(o["round"], W("round")), 0, Math.Min(half.X, Math.Min(half.Y, half.Z)) * 0.9);
-                    s = new Wedge(c, half, round, turn) { BoundCenter = c, BoundRadius = half.Length };
+                    // A cup: how deep a dish is cut into the front face (a cupped ear). It never cuts right through.
+                    var cup = o["cup"] is null ? 0 : Math.Clamp(Num(o["cup"], W("cup")), 0, half.Y * 1.2);
+                    s = new Wedge(c, half, round, turn, cup) { BoundCenter = c, BoundRadius = half.Length };
                     break;
                 }
                 case "tube":
@@ -1086,6 +1235,7 @@ public static partial class Sculpt
                         if (scale <= 0) throw new InvalidOperationException($"{W("scale")} must be more than 0.");
                     }
                     var path = MeshFile.Locate(file);
+                    meshPath = path;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     var from = MeshFile.Read(path);
                     var ms = new MeshShape(from, Path.GetFileName(path), at, height, scale, turn);
@@ -1131,6 +1281,14 @@ public static partial class Sculpt
                 if (o["part"]!.ToString().Trim() is not { Length: > 0 } pn) throw new InvalidOperationException($"{W("part")} needs a name, like \"head\".");
                 s.Part = pn;
             }
+            if (o["inset"] is JsonValue iv && iv.TryGetValue<bool>(out var inset) && inset)
+            {
+                // A colour insert: it becomes its own part, and the part it sits in gets a pocket for it.
+                if (s.Subtract) throw new InvalidOperationException($"{W("inset")} can't be on a subtract shape.");
+                s.Inset = true;
+                s.InsetParent = s.Part ?? "main";
+                s.Part = o["name"]?.ToString().Trim() is { Length: > 0 } named ? named : $"{s.InsetParent} inset {++m.InsetCount}";
+            }
             s.Blend = o["blend"] is null ? smooth : Math.Max(0, Num(o["blend"], W("blend")));
             if (o["color"] is not null)
             {
@@ -1139,26 +1297,49 @@ public static partial class Sculpt
                 s.Color = (int)c;
             }
             m.Shapes.Add(s);
+            // A mesh shape's stand, and the picture it was made from: read after its own keys, so its part is known.
+            if (s is MeshShape meshShape && meshPath != null)
+            {
+                if (o["stand"] is JsonObject stand)
+                    AddStand(m, meshShape, StandSpec.Read(stand, W("stand")), Math.Max(0, smooth), joins);
+                PictureOf(m, meshPath, meshShape.Part ?? "main");
+            }
         }
-        if (!m.Shapes.Any(s => !s.Subtract)) throw new InvalidOperationException("A sculpt needs at least one shape that adds material.");
-        foreach (var s in m.Shapes.Where(s => !s.Subtract))
-        {
-            var name = s.Part ?? "main";
-            if (!m.PartNames.Any(n => SameName(n, name))) m.PartNames.Add(name);
-            if (s.Part != null) m.HasParts = true;
-        }
-        if (joins.Count > 0 && !m.HasParts)
-            throw new InvalidOperationException("A join needs parts: give the shapes a \"part\" name first, like \"head\" and \"body\".");
-        foreach (var (a, b, at, axis, size) in joins)
-        {
-            if (SameName(a, b)) throw new InvalidOperationException($"A join can't join \"{a}\" to itself.");
-            if (!m.PartNames.Any(n => SameName(n, a)))
-                throw new InvalidOperationException($"A join names the part \"{a}\", but no shape has that part.");
-            if (!m.PartNames.Any(n => SameName(n, b)))
-                throw new InvalidOperationException($"A join names the part \"{b}\", but no shape has that part.");
-            m.Joins.Add(new Join(m.PartNames.First(n => SameName(n, a)), m.PartNames.First(n => SameName(n, b)), at, axis, size));
-        }
+        foreach (var s in m.Shapes.Where(x => x.Inset)) s.InsetAxis = Facing(m, s);
+        Finish(m, joins);
         return m;
+    }
+
+    /// <summary>
+    /// The way a colour insert faces out of its part: of the three axes, the one along which the part around it
+    /// changes most, on the side where the part's surface is outside. That is the insert's front, and its flat back is
+    /// the plane across it through its middle.
+    /// </summary>
+    static V Facing(Model m, Shape inset)
+    {
+        double Around(V p)
+        {
+            var d = 1e9;
+            foreach (var s in m.Shapes)
+            {
+                if (s == inset || s.Subtract) continue;
+                if ((p - s.BoundCenter).Length - s.BoundRadius > d) continue;
+                d = Math.Min(d, s.Distance(p));
+            }
+            return d;
+        }
+
+        var reach = Math.Max(inset.BoundRadius * 0.8, 0.5);
+        var best = new V(0, 0, 1);
+        var bestDiff = -1.0;
+        foreach (var axis in new[] { new V(1, 0, 0), new V(0, 1, 0), new V(0, 0, 1) })
+        {
+            var diff = Around(inset.BoundCenter + axis * reach) - Around(inset.BoundCenter - axis * reach);
+            if (Math.Abs(diff) <= bestDiff) continue;
+            bestDiff = Math.Abs(diff);
+            best = diff >= 0 ? axis : axis * -1;
+        }
+        return best;
     }
 
     // ---- meshing (surface nets: one vertex per grid cell the surface crosses, pulled onto the surface) -------------
@@ -1233,9 +1414,14 @@ public static partial class Sculpt
             Grow(s.BoundCenter, s.BoundRadius + s.Blend);
         foreach (var j in m.Joins.Where(j => SameName(j.B, part)))
             Grow(j.At + j.Axis * (j.Size / 2), j.Size);
+        foreach (var c in m.Connectors.Where(c => SameName(c.Part, part)))
+            Grow(c.At, c.Length);
         if (m.FlatBottom) z0 = Math.Max(z0, 0);
         if (z1 <= z0) throw new InvalidOperationException($"Part \"{part}\" has nothing above the bed (Z = 0).");
-        return (new V(x0, y0, z0), new V(x1, y1, z1), Frame(m).H);
+        var h = Frame(m).H;
+        // The letters cut into a stand's front edge are small: build that part finer, so their edges come out clean.
+        if (m.Stand?.Words != null && SameName(part, m.StandPart ?? "main")) h = Math.Min(h, 0.15);
+        return (new V(x0, y0, z0), new V(x1, y1, z1), h);
     }
 
     public static Mesh Build(Model m, CancellationToken ct = default)
@@ -1325,6 +1511,135 @@ public static partial class Sculpt
             }
         }
         return best;
+    }
+
+    /// <summary>
+    /// How a part should lie (S14): of a few dozen ways down, one with a flat face on the bed and the least overhang
+    /// past 45 degrees. Returns that way, its overhang in % of the surface, and the flat contact area.
+    /// </summary>
+    public static (V Down, double Overhang, double Contact) Lie(Mesh mesh, IReadOnlyList<V>? seams = null)
+    {
+        var ways = new List<V> { new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1) };
+        if (seams != null) ways.AddRange(seams.Where(s => s.Length > 1e-9).Select(s => s.Normal));
+        ways.AddRange(BigFaces(mesh, 18));
+        var flat = Math.Cos(10 * Math.PI / 180);
+        var steep = Math.Cos(45 * Math.PI / 180);
+        var best = new V(0, 0, -1);
+        double bestOver = 0, bestContact = 0, bestTall = 0;
+        var found = false;
+        var area = new double[mesh.Triangles.Count];
+        var normal = new V[mesh.Triangles.Count];
+        for (var t = 0; t < mesh.Triangles.Count; t++)
+        {
+            var (ia, ib, ic) = mesh.Triangles[t];
+            V a = mesh.Vertices[ia], b = mesh.Vertices[ib], c = mesh.Vertices[ic];
+            var cross = (b - a).Cross(c - a);
+            var len = cross.Length;
+            area[t] = len / 2;
+            normal[t] = len > 1e-12 ? cross * (1 / len) : new V(0, 0, 0);
+        }
+        var all = area.Sum();
+        foreach (var n in ways)
+        {
+            double top = double.MinValue, bottom = double.MaxValue;
+            foreach (var v in mesh.Vertices) { var d = v.Dot(n); top = Math.Max(top, d); bottom = Math.Min(bottom, d); }
+            double contact = 0, over = 0;
+            for (var t = 0; t < mesh.Triangles.Count; t++)
+            {
+                var (ia, ib, ic) = mesh.Triangles[t];
+                var low = Math.Min(mesh.Vertices[ia].Dot(n), Math.Min(mesh.Vertices[ib].Dot(n), mesh.Vertices[ic].Dot(n)));
+                var onBed = low >= top - 0.5;   // within half a grid step of the bed: it can't need a support
+                var facing = normal[t].Dot(n);
+                if (onBed && facing >= flat) contact += area[t];
+                // Past 45 degrees and hanging in the air: it may need a support.
+                else if (!onBed && facing > steep) over += area[t];
+            }
+            var share = all <= 0 ? 0 : 100 * over / all;
+            var tall = top - bottom;
+            // A flat face on the bed comes first, then the least overhang, then the biggest contact, then the lowest.
+            if (contact <= 0.2) continue;
+            if (found && !(share < bestOver - 1e-9
+                || (Math.Abs(share - bestOver) <= 1e-9 && (contact > bestContact * 1.02 || (contact >= bestContact * 0.98 && tall < bestTall))))) continue;
+            best = n;
+            bestOver = share;
+            bestContact = contact;
+            bestTall = tall;
+            found = true;
+        }
+        if (!found)
+        {
+            // Nothing flat to stand on: the least overhang of any way, so a round part sits as well as it can.
+            bestOver = double.MaxValue;
+            foreach (var n in ways)
+            {
+                var share = Overhang(mesh, n);
+                if (share >= bestOver) continue;
+                best = n;
+                bestOver = share;
+            }
+            bestContact = 0;
+        }
+        return (best, bestOver, bestContact);
+    }
+
+    /// <summary>The flat area (mm²) a mesh would stand on with <paramref name="down"/> on the bed.</summary>
+    public static double Contact(Mesh mesh, V down)
+    {
+        var n = down.Normal;
+        var flat = Math.Cos(10 * Math.PI / 180);
+        var top = double.MinValue;
+        foreach (var v in mesh.Vertices) top = Math.Max(top, v.Dot(n));
+        double contact = 0;
+        foreach (var (ia, ib, ic) in mesh.Triangles)
+        {
+            V a = mesh.Vertices[ia], b = mesh.Vertices[ib], c = mesh.Vertices[ic];
+            var cross = (b - a).Cross(c - a);
+            var len = cross.Length;
+            if (len < 1e-12) continue;
+            var low = Math.Min(a.Dot(n), Math.Min(b.Dot(n), c.Dot(n)));
+            if (low >= top - 0.5 && cross.Dot(n) / len >= flat) contact += len / 2;
+        }
+        return contact;
+    }
+
+    /// <summary>The share (%) of a mesh's surface that hangs over more than 45 degrees with <paramref name="down"/> on the bed.</summary>
+    public static double Overhang(Mesh mesh, V down)
+    {
+        var n = down.Normal;
+        var steep = Math.Cos(45 * Math.PI / 180);
+        var top = double.MinValue;
+        foreach (var v in mesh.Vertices) top = Math.Max(top, v.Dot(n));
+        double all = 0, over = 0;
+        foreach (var (ia, ib, ic) in mesh.Triangles)
+        {
+            V a = mesh.Vertices[ia], b = mesh.Vertices[ib], c = mesh.Vertices[ic];
+            var cross = (b - a).Cross(c - a);
+            var len = cross.Length;
+            if (len < 1e-12) continue;
+            var piece = len / 2;
+            all += piece;
+            var low = Math.Min(a.Dot(n), Math.Min(b.Dot(n), c.Dot(n)));
+            if (low < top - 0.5 && cross.Dot(n) / len > steep) over += piece;
+        }
+        return all <= 0 ? 0 : 100 * over / all;
+    }
+
+    /// <summary>The ways of the biggest flat faces of a mesh: a part often has a good side that isn't an axis.</summary>
+    static List<V> BigFaces(Mesh mesh, int most)
+    {
+        var faces = new Dictionary<(int, int, int), (V N, double A)>();
+        foreach (var (ia, ib, ic) in mesh.Triangles)
+        {
+            V a = mesh.Vertices[ia], b = mesh.Vertices[ib], c = mesh.Vertices[ic];
+            var cross = (b - a).Cross(c - a);
+            var len = cross.Length;
+            if (len < 1e-9) continue;
+            var n = cross * (1 / len);
+            var key = ((int)Math.Round(n.X * 20), (int)Math.Round(n.Y * 20), (int)Math.Round(n.Z * 20));
+            var old = faces.GetValueOrDefault(key);
+            faces[key] = (old.N.Length > 0 ? old.N : n, old.A + len / 2);
+        }
+        return faces.Values.OrderByDescending(f => f.A).Take(most).Select(f => f.N).ToList();
     }
 
     /// <summary>The turn that puts <paramref name="down"/> to -Z, worked out for one point.</summary>
@@ -1620,15 +1935,21 @@ public static partial class Sculpt
                 }
             }
 
-            var light = (look * -1 + u * -0.45 + v * 0.65).Normal;
+            // A close-up is looked at to check carved detail, so its light comes more from the upper left: a dish or a
+            // socket then shows with a dark side and a bright one, instead of as a flat patch lit straight on.
+            var light = close ? (look * -0.55 + u * -0.62 + v * 0.56).Normal
+                              : (look * -1 + u * -0.45 + v * 0.65).Normal;
             foreach (var (mesh, col) in parts)
-            foreach (var (a, b, c) in mesh.Triangles)
             {
+                // Each corner's own normal, so a curved surface shades smoothly instead of in rings of flat triangles.
+                var corners = CornerNormals(mesh);
+                for (var t = 0; t < mesh.Triangles.Count; t++)
+            {
+                var (a, b, c) = mesh.Triangles[t];
                 V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
                 var n = (pb - pa).Cross(pc - pa).Normal;
                 if (n.Dot(look) >= 0) continue;   // facing away
-                var lum = 0.22 + 0.78 * Math.Max(0, n.Dot(light));
-                byte R = (byte)(col.R * lum), G = (byte)(col.G * lum), B = (byte)(col.B * lum);
+                V na = corners[t * 3], nb = corners[t * 3 + 1], nc = corners[t * 3 + 2];
                 var A = Project(pa); var Bq = Project(pb); var C = Project(pc);
                 int xs = Math.Max(ox, (int)Math.Floor(Math.Min(A.X, Math.Min(Bq.X, C.X)))), xe = Math.Min(ox + panel - 1, (int)Math.Ceiling(Math.Max(A.X, Math.Max(Bq.X, C.X))));
                 int ys = Math.Max(oy, (int)Math.Floor(Math.Min(A.Y, Math.Min(Bq.Y, C.Y)))), ye = Math.Min(oy + panel - 1, (int)Math.Ceiling(Math.Max(A.Y, Math.Max(Bq.Y, C.Y))));
@@ -1646,13 +1967,62 @@ public static partial class Sculpt
                     var at = y * width + x;
                     if (d >= depth[at]) continue;
                     depth[at] = d;
-                    px[at * 4] = B; px[at * 4 + 1] = G; px[at * 4 + 2] = R;
+                    var nn = na * w0 + nb * w1 + nc * w2;
+                    var lum = 0.22 + 0.78 * Math.Max(0, nn.Dot(light) / Math.Max(nn.Length, 1e-12));
+                    px[at * 4] = (byte)(col.B * lum); px[at * 4 + 1] = (byte)(col.G * lum); px[at * 4 + 2] = (byte)(col.R * lum);
                 }
+            }
             }
         }
         // Lines between the panels.
         for (var t = 0; t < width; t++) { Shade(px, width, panel, t, 0x80); Shade(px, width, t, panel, 0x80); }
         return px;
+    }
+
+    /// <summary>
+    /// The normal at each triangle corner: the faces that meet at that corner and face the same way (within 40°),
+    /// averaged. A smooth surface then shades smoothly, with no bands of flat triangles, and a real edge (a box's)
+    /// stays sharp.
+    /// </summary>
+    static V[] CornerNormals(Mesh mesh)
+    {
+        var count = mesh.Triangles.Count;
+        var faces = new V[count];
+        for (var t = 0; t < count; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            faces[t] = (mesh.Vertices[b] - mesh.Vertices[a]).Cross(mesh.Vertices[c] - mesh.Vertices[a]).Normal;
+        }
+        // The faces at each vertex, as one table: where each vertex's list starts, then the faces themselves.
+        var start = new int[mesh.Vertices.Count + 1];
+        foreach (var (a, b, c) in mesh.Triangles) { start[a + 1]++; start[b + 1]++; start[c + 1]++; }
+        for (var i = 1; i < start.Length; i++) start[i] += start[i - 1];
+        var fill = start.ToArray();
+        var list = new int[start[^1]];
+        for (var t = 0; t < count; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            list[fill[a]++] = t; list[fill[b]++] = t; list[fill[c]++] = t;
+        }
+        var made = new V[count * 3];
+        const double same = 0.766;   // cos 40°: a sharper turn is a real edge, not a smooth curve
+        for (var t = 0; t < count; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            var f = faces[t];
+            V At(int v)
+            {
+                var sum = default(V);
+                for (var i = start[v]; i < start[v + 1]; i++)
+                {
+                    var g = faces[list[i]];
+                    if (g.Dot(f) >= same) sum += g;
+                }
+                return sum.Length > 1e-12 ? sum.Normal : f;
+            }
+            made[t * 3] = At(a); made[t * 3 + 1] = At(b); made[t * 3 + 2] = At(c);
+        }
+        return made;
     }
 
     static void Shade(byte[] px, int width, int x, int y, byte grey)
@@ -1679,7 +2049,15 @@ public static partial class Sculpt
 
     /// <summary>One part of a sculpt: its laid-flat STL, the STLs of its colours, and the size it prints at.</summary>
     public sealed record PartResult(string Part, string Stl, List<(int Color, string Stl)> ColorStls, V Size, int Color,
-                                    string? PegFor = null, string? SocketFor = null);
+                                    string? PegFor = null, string? SocketFor = null)
+    {
+        /// <summary>The grid step this part was built at (a stand's letters need a finer one than the figure).</summary>
+        public double Step { get; init; }
+        /// <summary>The share of its surface past 45 degrees when it lies flat, in % (the aim is under 4).</summary>
+        public double Overhang { get; init; }
+        /// <summary>How it fits the others, when a peg or socket line above doesn't say it (a loose connector).</summary>
+        public string? Fits { get; init; }
+    }
 
     public sealed record Result(string Stl, string Preview, V Size, double Volume, int Triangles, List<double> Pieces)
     {
@@ -1695,6 +2073,14 @@ public static partial class Sculpt
         /// <summary>The model files in this sculpt: their names, triangle counts and how long they took to read.</summary>
         public List<string> Sources { get; init; } = [];
         public double Step { get; init; }
+        /// <summary>A model painted from the picture (S13), so the figure keeps the colours it had before the sculpt.</summary>
+        public string? Painted3mf { get; init; }
+        /// <summary>The colour of each filament slot in <see cref="Painted3mf"/>, as hex.</summary>
+        public List<string>? PaintedColors { get; init; }
+        /// <summary>A picture of the figure in its picture's colours, painted after the sculpt.</summary>
+        public string? PaintedPng { get; init; }
+        /// <summary>What the stand came out as.</summary>
+        public string? Figure { get; init; }
         /// <summary>The project with the colours as one object's parts, or one object per part (made by the slicer).</summary>
         public string? Project { get; set; }
         public string? ProjectNote { get; set; }
@@ -1778,22 +2164,73 @@ public static partial class Sculpt
         var warnings = new List<string>(m.Warnings);
         string? partsPng = null;
         const int panel = 480;
+        // The figure painted from its picture, part by part, for the coloured project.
+        var painted = new List<PictureColors.PaintedPart>();
+        var palette = new List<PictureColors.Rgb>();
+        var fromPicture = false;
+        string? paintedFile = null;
+        string? paintedPng = null;
+        List<string>? paintedColors = null;
+        // A standing figure is drawn from its own parts, not the one coarse field: the stand's cut letters are built at
+        // a finer step, and the picture's colours sit on the figure. Only when each part prints in one colour.
+        var standPreview = m.Stand != null && m.PartNames.All(part => m.ColorsOfPart(part).Count <= 1);
+        var shownParts = new List<(Mesh Mesh, (byte R, byte G, byte B) Color)>();
         if (m.HasParts)
         {
             // Each part on its own, laid on its flattest side, so it prints in one colour with no supports.
             var laid = new List<(Mesh Mesh, (byte R, byte G, byte B) Color)>();
+            var flatForSpare = new List<(string Part, Mesh Flat)>();
             double nextX = 0;
             foreach (var part in m.PartNames)
             {
                 ct.ThrowIfCancellationRequested();
                 var made = BuildPart(m, part, ct);
+                // Painted where it stands, so the front of the picture faces the front of the figure.
+                var slots = m.Picture != null && m.PicturePart != null && SameName(part, m.PicturePart)
+                    ? PaintFigure(m, made, out palette) : [];
+                if (slots.Length > 0)
+                {
+                    fromPicture = true;
+                    // The coloured preview, of the figure where it stands: what the person sees it print as.
+                    paintedPng = Path.Combine(folder, safe + "-painted.png");
+                    SavePng(Render(PictureColors.Parts(made, slots, palette), panel), panel * 2, panel * 2, paintedPng);
+                }
+                if (standPreview)
+                {
+                    if (slots.Length > 0) shownParts.AddRange(PictureColors.Parts(made, slots, palette));
+                    else shownParts.Add((made, tints?.Invoke(m.PartColor(part)) ?? SlotColors[m.PartColor(part) - 1]));
+                }
                 var seams = new List<V>();
                 foreach (var j in m.Joins.Where(j => SameName(j.B, part))) seams.Add(j.Axis);
                 foreach (var j in m.Joins.Where(j => SameName(j.A, part))) seams.Add(j.Axis * -1);
-                var down = Down(made, seams);
+                // The turn with a flat face on the bed and the least overhang past 45 degrees.
+                var connector = m.Connectors.FirstOrDefault(c => SameName(c.Part, part));
+                var lie = Lie(made, seams);
+                // A loose connector stands on its end, so its keyed section prints as drawn.
+                var down = connector != null ? connector.Axis * -1 : lie.Down;
+                var overhang = connector != null ? Overhang(made, down) : lie.Overhang;
+                // A part with a flat face at its join prints on that face, as long as it costs no more than a couple of
+                // percent of overhang: the seam's step then lies on the bed out of sight, and the part prints the way it
+                // fits. A part the join only touches (a ball head) has no face there and keeps the best way down.
+                if (connector == null && m.Joins.FirstOrDefault(j => SameName(j.A, part) || SameName(j.B, part)) is { } joinFace)
+                {
+                    var way = SameName(joinFace.A, part) ? joinFace.Axis * -1 : joinFace.Axis;
+                    var onJoin = Overhang(made, way);
+                    if (Contact(made, way) > 0.5 && onJoin <= overhang + 2)
+                    {
+                        down = way;
+                        overhang = onJoin;
+                    }
+                }
+                if (overhang >= 4)
+                    warnings.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0} has {1:0.#}% of its surface past 45° when it lies flat: it may need supports (the aim is under 4%).", part, overhang));
                 // One turn and move for the part and for all of its colour pieces, so they still line up.
                 var move = MoveFor(made, down);
                 var flat = Place(made, down, move);
+                if (m.Picture != null)
+                    painted.Add(new PictureColors.PaintedPart(flat,
+                        slots.Length > 0 ? slots : Enumerable.Repeat(m.PartColor(part), flat.Triangles.Count).ToArray(), part));
                 var file = Path.Combine(folder, $"{safe}-{Safe(part)}.stl");
                 WriteStl(flat, file, $"{safe} {part}");
                 var mine = new List<(int Color, string Stl)>();
@@ -1812,11 +2249,22 @@ public static partial class Sculpt
                         shown.Add((c, piece));
                     }
                 var pieces = made.Pieces();
-                if (pieces.Count > 1)
+                // A mirrored colour insert is meant to be two pieces (a pair of eyes); the rest should touch.
+                var pair = m.Shapes.Any(s => s.Inset && s is Mirrored && SameName(s.Part ?? "main", part));
+                if (pieces.Count > 1 && !pair)
                     warnings.Add($"The {part} prints as {pieces.Count} pieces that don't touch: check that its shapes overlap.");
+                var fits = connector != null
+                    ? string.Format(CultureInfo.InvariantCulture, "a loose connector for the {0} and the {1}, {2:0} mm long", connector.A, connector.B, connector.Length)
+                    : m.Connectors.Any(c => SameName(c.A, part) || SameName(c.B, part)) ? "a socket for a loose connector" : null;
                 partResults.Add(new PartResult(part, file, mine, flat.Max - flat.Min, m.PartColor(part),
-                    m.Joins.FirstOrDefault(j => SameName(j.B, part))?.A,
-                    m.Joins.FirstOrDefault(j => SameName(j.A, part))?.B));
+                    m.Joins.FirstOrDefault(j => !j.Connector && SameName(j.B, part))?.A,
+                    m.Joins.FirstOrDefault(j => !j.Connector && SameName(j.A, part))?.B)
+                {
+                    Step = Frame(m, part).H,
+                    Overhang = overhang,
+                    Fits = fits,
+                });
+                flatForSpare.Add((part, flat));
                 // The parts picture shows each colour in its own tint, where it sits on the part.
                 var offset = new V(nextX - flat.Min.X, 0, 0);
                 if (shown.Count == 0)
@@ -1826,7 +2274,31 @@ public static partial class Sculpt
                         laid.Add((Shift(Place(pm, down, move), offset), tints?.Invoke(c) ?? SlotColors[c - 1]));
                 nextX += flat.Max.X - flat.Min.X + 10;
             }
+            // A spare of each connector size: a snapped connector is reprinted, not the part.
+            foreach (var size in m.Connectors.Select(c => (c.Width, c.Height)).Distinct())
+            {
+                var first = m.Connectors.First(c => c.Width == size.Width && c.Height == size.Height);
+                var one = partResults.FirstOrDefault(p => string.Equals(p.Part, first.Part, StringComparison.OrdinalIgnoreCase));
+                if (one == null) continue;
+                var spareStl = Path.Combine(folder, $"{safe}-{Safe(one.Part)} spare.stl");
+                File.Copy(one.Stl, spareStl, true);
+                partResults.Add(one with { Part = one.Part + " spare", Stl = spareStl, ColorStls = [] });
+                var spare = flatForSpare.FirstOrDefault(f => string.Equals(f.Part, first.Part, StringComparison.OrdinalIgnoreCase));
+                if (spare.Flat == null) continue;
+                var flatOne = spare.Flat;
+                var offsetOne = new V(nextX - flatOne.Min.X, 0, 0);
+                laid.Add((Shift(flatOne, offsetOne), tints?.Invoke(one.Color) ?? SlotColors[one.Color - 1]));
+                nextX += flatOne.Max.X - flatOne.Min.X + 10;
+            }
             warnings.AddRange(JoinWarnings(m));
+            warnings.AddRange(FigureWarnings(m, mesh));
+            if (fromPicture && painted.Count > 0)
+            {
+                // One 3MF with every part, painted: the figure in its picture's colours, the stand in its own.
+                paintedFile = Path.Combine(folder, safe + "-painted.3mf");
+                PictureColors.Write3mf(painted, paintedFile, safe);
+                paintedColors = Enumerable.Range(0, 4).Select(i => i < palette.Count ? palette[i].Hex : "#D9D9D9").ToList();
+            }
             partsPng = Path.Combine(folder, safe + "-parts.png");
             SavePng(Render(laid, panel), panel * 2, panel * 2, partsPng);
         }
@@ -1843,7 +2315,20 @@ public static partial class Sculpt
                 colorStls.Add((c, file));
             }
         }
-        var parts = Painted(m, mesh, colors).Select(p => (p.Mesh, tints?.Invoke(p.Color) ?? SlotColors[p.Color - 1])).ToList();
+        // The same warning can come from more than one place: the answer lists each once.
+        warnings = warnings.Distinct().ToList();
+        // What the stand came out as, and why (a footprint too small for a peg prints one piece).
+        string? figure = null;
+        if (m.Stand != null)
+        {
+            var pegs = m.Joins.Count(j => SameName(j.B, "stand"));
+            figure = m.StandOnePiece
+                ? $"On a stand: one piece{(m.Stand.OnePiece ? " (asked for)" : ", because the footprint has no circle 5.8 mm across for a peg")}, so the figure and its stand print together."
+                : $"On a stand: the figure plugs onto the stand with {pegs} peg{(pegs == 1 ? " at the biggest circle inside a foot" : "s, each at the biggest circle inside a foot")}; the stand is its own part.";
+        }
+        var parts = shownParts.Count > 0
+            ? shownParts
+            : Painted(m, mesh, colors).Select(p => (p.Mesh, tints?.Invoke(p.Color) ?? SlotColors[p.Color - 1])).ToList();
 
         SavePng(Render(parts, panel), panel * 2, panel * 2, png);
         var shots = new List<(CloseUp, string)>();
@@ -1869,6 +2354,10 @@ public static partial class Sculpt
             Warnings = warnings,
             Sources = m.Sources,
             Step = whole.H,
+            Figure = figure,
+            Painted3mf = paintedFile,
+            PaintedColors = paintedColors,
+            PaintedPng = paintedPng,
         };
     }
 
@@ -1876,8 +2365,38 @@ public static partial class Sculpt
     public static List<string> JoinWarnings(Model m)
     {
         var warnings = new List<string>();
+        void Add(string text) { if (!warnings.Contains(text)) warnings.Add(text); }
+        // A connector's socket needs a wall round its whole section, in both parts.
+        foreach (var c in m.Connectors)
+        {
+            // 1.2 mm of wall past the socket all round: find the socket's surface along each way, then look 1.2 mm out.
+            bool Thin(string part, double h, bool sideA)
+            {
+                for (var k = 0; k < 16; k++)
+                {
+                    var a = k * Math.PI / 8;
+                    var dir = c.Flat * Math.Cos(a) + c.Across * Math.Sin(a);
+                    double lo = 0, hi = Math.Max(c.Width, c.Height);
+                    for (var i = 0; i < 12; i++)
+                    {
+                        var mid = (lo + hi) / 2;
+                        if (c.Socket(c.At + c.Axis * h + dir * mid, sideA) < 0) lo = mid; else hi = mid;
+                    }
+                    var p = c.At + c.Axis * h + dir * ((lo + hi) / 2 + 1.2);
+                    if (m.PartField(p, part) > 0) return true;
+                }
+                return false;
+            }
+            var where = c.Into * 0.6;
+            if (Thin(c.A, where, true))
+                Add($"The {c.A} is thin around its connector socket at the join with the {c.B}: use a smaller connector or move the join.");
+            if (Thin(c.B, -where, false))
+                Add($"The {c.B} is thin around its connector socket at the join with the {c.A}: use a smaller connector or move the join.");
+            if (c.Into < 10) Add($"A connector is only sunk {c.Into:0.#} mm into a part: sockets are at least 10 mm deep.");
+        }
         foreach (var j in m.Joins)
         {
+            if (j.Connector) continue;
             var r = j.Size / 2;
             var across = j.Axis.Cross(j.Flat);
             bool Ring(string part, double h, double radius)
@@ -1891,9 +2410,9 @@ public static partial class Sculpt
                 return false;
             }
             if (Ring(j.A, j.Size / 2, r + Join.Gap + 1.2))
-                warnings.Add($"The {j.A} is thin around its peg hole at the join with the {j.B}: use a smaller size or move the join.");
+                Add($"The {j.A} is thin around its peg hole at the join with the {j.B}: use a smaller size or move the join.");
             if (Ring(j.B, -1, r + 1.2))
-                warnings.Add($"The {j.B} is thin under the peg at the join with the {j.A}: the peg needs solid there.");
+                Add($"The {j.B} is thin under the peg at the join with the {j.A}: the peg needs solid there.");
         }
         return warnings;
     }
@@ -1921,17 +2440,23 @@ public static partial class Sculpt
         foreach (var src in r.Sources) lines.Add("From " + src + ".");
         if (r.Parts.Count > 0)
         {
-            lines.Add("Parts, one STL each, each laid flat to print in one colour with no supports:");
+            lines.Add("Parts, one STL each, each laid flat on its best face to print in one colour with no supports (aim: under 4% of its surface past 45°):");
             foreach (var p in r.Parts)
             {
                 var fits = new List<string>();
                 if (p.SocketFor != null) fits.Add($"a socket for the {p.SocketFor}");
                 if (p.PegFor != null) fits.Add($"a peg into the {p.PegFor}");
-                lines.Add(string.Format(inv, "- {0}: {1}, {2:0.0} × {3:0.0} × {4:0.0} mm, {5}{6}",
+                if (p.Fits != null) fits.Add(p.Fits);
+                lines.Add(string.Format(inv, "- {0}: {1}, {2:0.0} × {3:0.0} × {4:0.0} mm, {5}{6}, {7:0.#}% overhang",
                     p.Part, p.Stl, p.Size.X, p.Size.Y, p.Size.Z,
                     p.ColorStls.Count > 0 ? "colours " + string.Join(", ", p.ColorStls.Select(c => c.Color)) : $"colour {p.Color}",
-                    fits.Count > 0 ? ", " + string.Join(" and ", fits) : ""));
+                    fits.Count > 0 ? ", " + string.Join(" and ", fits) : "",
+                    p.Overhang));
             }
+            var worst = r.Parts.Where(p => p.Overhang >= 4).OrderByDescending(p => p.Overhang).ToList();
+            if (worst.Count > 0)
+                lines.Add("Past the 4% aim: " + string.Join(", ", worst.Select(p => $"{p.Part} {p.Overhang:0.#}%")) +
+                          ". Lay it flat by hand in the slicer, or let it print with supports.");
             if (r.PartsPng != null)
                 lines.Add($"Parts laid flat, side by side: {r.PartsPng}. Look at it: each part should sit on a flat face, with its peg or hole in place.");
         }
@@ -1947,6 +2472,10 @@ public static partial class Sculpt
                     : $"Project with the colours as parts of one object (filament slot n prints from filament n): {r.Project}. open_in_slicer this, not the STLs.")
                 : "No project with the colours was made" + (r.ProjectNote != null ? $" ({r.ProjectNote})" : "") + ".");
         }
+        if (r.Figure != null) lines.Add(r.Figure);
+        if (r.PaintedPng != null) lines.Add($"Coloured preview: {r.PaintedPng} (the figure in its picture's colours, painted again after the sculpt).");
+        if (r.Painted3mf != null)
+            lines.Add($"Painted again from the picture: {r.Painted3mf} (the figure keeps its picture's colours; filament slot n prints from filament n).");
         foreach (var w in r.Warnings) lines.Add("Warning: " + w);
         return string.Join("\n", lines);
     }

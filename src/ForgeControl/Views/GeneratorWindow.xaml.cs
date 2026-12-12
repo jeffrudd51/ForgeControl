@@ -36,12 +36,19 @@ public partial class GeneratorWindow : Window
     readonly CheckBox _frame = new() { Content = "A 4 mm frame around it", IsChecked = true };
     readonly CheckBox _lying = new() { Content = "Lay flat (can't fall over; the picture shows its steps)" };
     readonly TextBlock _photoName = new(), _modelName = new();
+    readonly TextBlock _backName = new(), _leftName = new(), _rightName = new();
+    readonly CheckBox _stand = new() { Content = "On a stand (a plate with a peg in each foot)", IsChecked = true };
+    readonly ComboBox _standShape = new();
+    readonly TextBox _standName = new();
     TextBlock? _presetStatus, _presetLink, _sizeNote;
     string? _sizedPhoto;
     int _photoW, _photoH;
     readonly Slider _strength = new() { Minimum = 20, Maximum = 80, Value = 45, TickFrequency = 5, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
     readonly List<Version> _versions = new();
     string? _photo, _modelPath, _loadedFrom;
+    string? _backPhoto, _leftPhoto, _rightPhoto;
+    /// <summary>What the generator said about a fallback, for the "Ready" line.</summary>
+    string _generatorNote = "";
     Mesh? _loaded;
     double _loadedHeight;
     (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) _loadedBounds;
@@ -65,9 +72,9 @@ public partial class GeneratorWindow : Window
                 "A box sized by the inside, with a lid that drops in or swings on a hinge, and an optional label on its front. " +
                 "For the hinge, push a piece of 1.75 mm filament through the knuckles as the pin, and trim it."),
             GeneratorKind.Photo => ("Photo to model", "Photo to model",
-                "Take one picture of a toy, a broken part or a drawing and turn it into a model to print. The PC's local 3D " +
-                "generator does this (Settings → Claude → 3D generator); a plain background and one object in the picture work best. " +
-                "A change makes a new version and keeps the old one."),
+                "Take one picture of a toy, a broken part or a drawing and turn it into a model to print. This PC's graphics card, " +
+                "or the server picked in Settings → Claude → 3D generator, does this; a plain background and one object in the picture " +
+                "work best. With the server, back, left and right pictures make a better model. A change makes a new version and keeps the old one."),
             GeneratorKind.Lithophane => ("Lithophane", "Lithophane",
                 "A photo as a thin panel: thick where the photo is dark, thin where it is light, so the picture shows when light " +
                 "shines through it. It stands on the bed, with feet at the bottom, and prints in one color."),
@@ -127,6 +134,14 @@ public partial class GeneratorWindow : Window
                 var row = FileRow(_photoName, "No photo yet", PickPhoto);
                 Row("Photo", row);
                 Num("Model height", "height", 60, 20, 250);
+                Row("Back picture (optional)", FileRow(_backName, "None", () => PickView("back")));
+                Row("Left picture (optional)", FileRow(_leftName, "None", () => PickView("left")));
+                Row("Right picture (optional)", FileRow(_rightName, "None", () => PickView("right")));
+                Row("", new TextBlock
+                {
+                    Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap,
+                    Text = "The back, left and right pictures need the server. With the front picture, they make a better model.",
+                });
                 _detail.Items.Add(new ComboBoxItem { Content = "More detail (slower)", Tag = true });
                 _detail.Items.Add(new ComboBoxItem { Content = "Normal (faster)", Tag = false });
                 _detail.SelectedIndex = 0;
@@ -143,6 +158,14 @@ public partial class GeneratorWindow : Window
                 srow.Children.Add(pct);
                 srow.Children.Add(_strength);
                 Row("How much may change", srow);
+                Row("", _stand);
+                _standShape.Items.Add(new ComboBoxItem { Content = "Oval", Tag = "oval" });
+                _standShape.Items.Add(new ComboBoxItem { Content = "Round", Tag = "round" });
+                _standShape.Items.Add(new ComboBoxItem { Content = "Rounded rectangle", Tag = "rounded" });
+                _standShape.SelectedIndex = 0;
+                Row("Stand shape", _standShape);
+                _standName.ToolTip = "A name for the front of the stand, for example Fox";
+                Row("Name on the stand (optional)", _standName);
                 break;
             }
             case GeneratorKind.Lithophane:
@@ -207,9 +230,9 @@ public partial class GeneratorWindow : Window
         _printer.SelectionChanged += (_, _) => FillHeads();
         _head.SelectionChanged += (_, _) => { FillPreset(_head, _preset); Changed(); };
         _head2.SelectionChanged += (_, _) => { FillPreset(_head2, _preset2); Changed(); };
-        foreach (var c in new[] { _preset, _preset2, _process, _font, _detail, _place, _shape }) c.SelectionChanged += (_, _) => Changed();
-        foreach (var t in new[] { _line1, _line2, _label, _change }) t.TextChanged += (_, _) => Changed();
-        foreach (var c in new[] { _border, _hinged, _frame, _lying }) c.Click += (_, _) => Changed();
+        foreach (var c in new[] { _preset, _preset2, _process, _font, _detail, _place, _shape, _standShape }) c.SelectionChanged += (_, _) => Changed();
+        foreach (var t in new[] { _line1, _line2, _label, _change, _standName }) t.TextChanged += (_, _) => Changed();
+        foreach (var c in new[] { _border, _hinged, _frame, _lying, _stand }) c.Click += (_, _) => Changed();
         _preset.SelectionChanged += (_, _) => ShowPresetStatus();
         _version.SelectionChanged += (_, _) => { if (!_busy) Changed(); };
         if (kind == GeneratorKind.Photo)
@@ -262,11 +285,35 @@ public partial class GeneratorWindow : Window
         _photo = dlg.FileName;
         _photoName.Text = Path.GetFileName(dlg.FileName);
         _photoName.Foreground = (Brush)FindResource("TextFillColorPrimaryBrush");
+        // The other views belong to the old photo, not this one.
+        _backPhoto = _leftPhoto = _rightPhoto = null;
+        foreach (var name in new[] { _backName, _leftName, _rightName })
+        {
+            name.Text = "None";
+            name.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        }
         // Another photo is another thing: the old versions do not belong to it.
         _versions.Clear();
         _version.Items.Clear();
         _version.Items.Add(new ComboBoxItem { Content = "New model", Tag = null });
         _version.SelectedIndex = 0;
+        Changed();
+    }
+
+    /// <summary>An optional view of the same thing, for the server's model that takes several pictures.</summary>
+    void PickView(string view)
+    {
+        var dlg = new OpenFileDialog { Title = $"The {view} picture", Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" };
+        if (dlg.ShowDialog(this) != true) return;
+        var name = view switch { "back" => _backName, "left" => _leftName, _ => _rightName };
+        switch (view)
+        {
+            case "back": _backPhoto = dlg.FileName; break;
+            case "left": _leftPhoto = dlg.FileName; break;
+            default: _rightPhoto = dlg.FileName; break;
+        }
+        name.Text = Path.GetFileName(dlg.FileName);
+        name.Foreground = (Brush)FindResource("TextFillColorPrimaryBrush");
         Changed();
     }
 
@@ -559,9 +606,11 @@ public partial class GeneratorWindow : Window
             img.UriSource = new Uri(photo);
             img.EndInit();
             PreviewImage.Source = img;
-            PreviewNote.Text = _kind == GeneratorKind.Photo
-                ? "Your photo. Make the model, then look at it in the slicer before you print."
-                : "Your photo. The panel is as tall as the photo's shape allows.";
+            var views = new[] { _backPhoto, _leftPhoto, _rightPhoto }.Count(p => p != null);
+            PreviewNote.Text = _kind != GeneratorKind.Photo ? "Your photo. The panel is as tall as the photo's shape allows."
+                : views == 0 ? "Your photo. Make the model, then look at it in the slicer before you print."
+                : GeneratorServer.Chosen(App.Settings) ? "Your photo and its other views. The server makes the model from all of them."
+                : "Your photo. This PC uses only the front picture: the other views need the server.";
             Note.Text = "";
         }
         catch (Exception ex) { Show(Note, "This picture can't be shown: " + ex.Message, Colors2.Amber); }
@@ -578,6 +627,7 @@ public partial class GeneratorWindow : Window
         }
         _busy = true;
         MakeButton.IsEnabled = false;
+        _generatorNote = "";
         try
         {
             var parts = _kind == GeneratorKind.Photo ? await PhotoParts() : Parts();
@@ -607,7 +657,8 @@ public partial class GeneratorWindow : Window
             _made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
                                                 p.Tools.Count, tweak, status, CancellationToken.None, PartColors());
             var supports = _kind == GeneratorKind.Photo && parts.Count > 0 ? " " + Overhang.Line(parts[0].Mesh) : "";
-            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}", Colors2.Green);
+            var generatorNote = _generatorNote.Length > 0 ? " " + _generatorNote : "";
+            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}{generatorNote}", Colors2.Green);
             MakeButton.Visibility = Visibility.Collapsed;
             PrintButton.Content = $"Print on {p.Name}";
             PrintButton.Visibility = SlicerButton.Visibility = Visibility.Visible;
@@ -688,7 +739,33 @@ public partial class GeneratorWindow : Window
             }
             var mesh = await Task.Run(() => Mesh.ReadStl(stl));
         if (mesh.Faces.Count == 0) throw new InvalidOperationException("The model came out empty; try another picture.");
-        return new List<GeneratedPart> { new("model", mesh, 1) };
+        if (_stand.IsChecked != true) return new List<GeneratedPart> { new("model", mesh, 1) };
+
+        // The same code as the sculpt tool's "stand": a plate under the figure, with a peg at the biggest circle in
+        // each foot, as its own part. Too small a footprint prints the two as one piece.
+        var spec = new Sculpt.StandSpec((_standShape.SelectedItem as ComboBoxItem)?.Tag as string ?? "oval", 4, 5,
+            _standName.Text.Trim() is { Length: > 0 } words ? words : null, false, 1);
+        var model = Sculpt.Figure(stl, N("height"), spec);
+        Show(Note, "Making the stand…", (Brush)FindResource("TextFillColorSecondaryBrush"));
+        var on = await Task.Run(() => Sculpt.Make(name + " on a stand", model, dir));
+        var parts = new List<GeneratedPart>();
+        if (on.Parts.Count > 0)
+            foreach (var part in on.Parts) parts.Add(new GeneratedPart(part.Part, MeshFromFile(part.Stl), 1, part.Part));
+        else parts.Add(new GeneratedPart("model on a stand", MeshFromFile(on.Stl), 1, "model"));
+        return parts;
+    }
+
+    /// <summary>A model file as the app's own mesh, for the slicer's layout.</summary>
+    static Mesh MeshFromFile(string stl)
+    {
+        var src = Sculpt.ReadStl(stl);
+        var made = new Mesh();
+        foreach (var (a, b, c) in src.Triangles)
+        {
+            Sculpt.V pa = src.Vertices[a], pb = src.Vertices[b], pc = src.Vertices[c];
+            made.Triangle((pa.X, pa.Y, pa.Z), (pb.X, pb.Y, pb.Z), (pc.X, pc.Y, pc.Z));
+        }
+        return made;
     }
 
     async Task<string> ModelFrom(string picture, string name)
@@ -697,7 +774,12 @@ public partial class GeneratorWindow : Window
         var stl = Path.Combine(dir, $"{name} {DateTime.Now:MMdd-HHmmss}.stl");
         Busy(true);
         Show(Note, "Making the model… (a minute or two; the graphics card is working)", (Brush)FindResource("TextFillColorSecondaryBrush"));
-        var made = await Generator3D.ModelAsync(picture, stl, N("height"), 1 + _versions.Count, HighDetail);
+        string? back = null, left = null, right = null;
+        if (GeneratorServer.Chosen(App.Settings)) { back = _backPhoto; left = _leftPhoto; right = _rightPhoto; }
+        else if (_backPhoto != null || _leftPhoto != null || _rightPhoto != null)
+            Show(Note, "This PC uses only the front picture; the back, left and right pictures need the server.", Colors2.Amber);
+        var made = await Generator3D.ModelAsync(picture, stl, N("height"), 1 + _versions.Count, HighDetail, back, left, right);
+        _generatorNote = made.Note;
         return made.Stl;
     }
 

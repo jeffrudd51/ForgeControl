@@ -60,8 +60,23 @@ public static class TextMesh
     /// </summary>
     public static (double Width, double Height) AddTextFront(this Mesh m, string text, double x, double z, double capHeightMm, string font = "Segoe UI", bool bold = true, double proud = 0.8, double into = 0.3)
     {
+        var boxes = FrontBoxes(text, x, z, capHeightMm, font, bold, proud, into, out var w, out var h);
+        foreach (var b in boxes) m.Box(b.X0, b.Y0, b.Z0, b.X1, b.Y1, b.Z1);
+        return (w, h);
+    }
+
+    /// <summary>
+    /// The same text as boxes, without adding them to a mesh: for a part built from shapes, such as the words on a
+    /// stand, where the boxes are shapes in that part.
+    /// </summary>
+    public static List<(double X0, double Y0, double Z0, double X1, double Y1, double Z1)> FrontBoxes(
+        string text, double x, double z, double capHeightMm, string font, bool bold, double proud, double into,
+        out double width, out double height)
+    {
+        var boxes = new List<(double X0, double Y0, double Z0, double X1, double Y1, double Z1)>();
         var (cells, w, h) = OnSta(() => Rasterize(text, capHeightMm, font, bold));
-        if (w == 0) return (0, 0);
+        width = height = 0;
+        if (w == 0) return boxes;
         const double hair = 0.005;
         var open = new Dictionary<(int, int), int>();
         for (var row = 0; row <= h; row++)
@@ -69,13 +84,15 @@ public static class TextMesh
             var now = row < h ? cells[row] : new List<(int, int)>();
             foreach (var (run, start) in open.Where(kv => !now.Contains(kv.Key)).ToList())
             {
-                m.Box(x + run.Item1 / CellsPerMm - hair, -proud, z + (h - row) / CellsPerMm - hair,
-                      x + run.Item2 / CellsPerMm + hair, into, z + (h - start) / CellsPerMm + hair);
+                boxes.Add((x + run.Item1 / CellsPerMm - hair, -proud, z + (h - row) / CellsPerMm - hair,
+                           x + run.Item2 / CellsPerMm + hair, into, z + (h - start) / CellsPerMm + hair));
                 open.Remove(run);
             }
             foreach (var run in now) open.TryAdd(run, row);
         }
-        return (w / CellsPerMm, h / CellsPerMm);
+        width = w / CellsPerMm;
+        height = h / CellsPerMm;
+        return boxes;
     }
 
     static Geometry Geometry(string text, double capHeightMm, string font, bool bold)

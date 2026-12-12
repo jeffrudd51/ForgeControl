@@ -3,6 +3,29 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.38: Figures From the Server
+
+### Highlights
+
+- **Photo to model can run on a server.** In ⚙ Settings → Claude → 3D generator, choose **Server**, give its address
+  and token, and press **Test**. A server with a bigger graphics card uses the full model, which makes far more detailed
+  figures. If the server can't do it, this PC makes the model and says so.
+- **More than one photo.** Photo to model has optional Back, Left and Right pictures. With a server, they all shape the
+  model.
+- **Supports come off a figure more easily.** They sit a little further from the model, so thin legs and tails don't
+  snap when you take them off.
+- **Claude can build kits.** Claude's modeller joins big parts with loose connectors (with a spare), sets colored
+  pieces like eyes and buttons into pockets, and lays every part down the way it prints best.
+
+### Changes and fixes
+
+- **A figure made from a photo can stand on a base** with its name cut into the front, held by a peg in a foot.
+- **Colors from a photo stay where the photo saw them.** The sides and back of a model no longer get stray patches.
+- **A part with a flat joining face prints on it**, so the seam is hidden on the plate.
+
+### Clean-up
+
+- Code clean-up: the release script shows git's messages instead of stopping on them.
 ## 0.1.0-alpha.37: Prints That Stand Up
 
 ### Highlights

@@ -55,8 +55,14 @@ $branch = (& $Git -C $root rev-parse --abbrev-ref HEAD).Trim()
 $ahead = [int](& $Git -C $root rev-list --count "origin/$branch..$branch")
 if ($ahead -gt 0) {
     Write-Host "Pushing $branch to GitHub ($ahead commit(s))..."
-    & $Git -C $root push origin $branch
-    if ($LASTEXITCODE) { throw "Couldn't push $branch; the release's source code would be out of date." }
+    # git writes "To https://..." to stderr, which PowerShell 5.1 turns into an error while ErrorActionPreference is
+    # Stop (and the run stops before anything is built), so its output is caught and shown instead, as for the tag push.
+    $branchPush = $null
+    $pushOld = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $branchPush = & $Git -C $root push origin $branch 2>&1 | ForEach-Object { "$_" }; $branchCode = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $pushOld }
+    if ($branchCode) { throw "Couldn't push ${branch}:`n$($branchPush -join "`n")`nThe release's source code would be out of date." }
 }
 
 # Always a clean Release build: a stale incremental build once produced the previous version.

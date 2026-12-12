@@ -38,7 +38,11 @@ public static partial class Sculpt
         readonly V _origin;
         readonly double _scale;
         readonly Turn? _turn;
-        readonly V _at;
+        V _at;
+
+        /// <summary>The box the model fills, after scaling and turning: its lowest point is where a stand goes.</summary>
+        public V BoxMin { get; private set; }
+        public V BoxMax { get; private set; }
 
         /// <summary>The file's name, for the log and the description.</summary>
         public string Source { get; }
@@ -112,9 +116,40 @@ public static partial class Sculpt
                 y0 = Math.Min(y0, world.Y); y1 = Math.Max(y1, world.Y);
                 z0 = Math.Min(z0, world.Z); z1 = Math.Max(z1, world.Z);
             }
+            BoxMin = new V(x0, y0, z0);
+            BoxMax = new V(x1, y1, z1);
             BoundCenter = new V((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
             BoundRadius = (new V(x1, y1, z1) - BoundCenter).Length;
             Steep = 1;
+        }
+
+        /// <summary>
+        /// The box of the part of the model between two heights, as it would look from above: the figure's own ground
+        /// shadow, which a stand is sized from (the feet, the haunches, a tail lying on the ground).
+        /// </summary>
+        internal (V Min, V Max) BoxIn(double z0, double z1)
+        {
+            double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            for (var i = 0; i < Triangles; i++)
+            {
+                V pa = _a[i], pb = _b[i], pc = _c[i];
+                if (Math.Max(pa.Z, Math.Max(pb.Z, pc.Z)) < z0 || Math.Min(pa.Z, Math.Min(pb.Z, pc.Z)) > z1) continue;
+                foreach (var v in new[] { pa, pb, pc })
+                {
+                    x0 = Math.Min(x0, v.X); x1 = Math.Max(x1, v.X);
+                    y0 = Math.Min(y0, v.Y); y1 = Math.Max(y1, v.Y);
+                }
+            }
+            return x1 < x0 ? (new V(0, 0, 0), new V(0, 0, 0)) : (new V(x0, y0, 0), new V(x1, y1, 0));
+        }
+
+        /// <summary>Moves the model up, for a stand under it.</summary>
+        internal void Lift(double dz)
+        {
+            _at = _at + new V(0, 0, dz);
+            BoxMin = BoxMin + new V(0, 0, dz);
+            BoxMax = BoxMax + new V(0, 0, dz);
+            BoundCenter = BoundCenter + new V(0, 0, dz);
         }
 
         /// <summary>A point of the model's own frame in world space.</summary>

@@ -27,13 +27,33 @@ public class OverhangTests
     [Fact]
     public void A_model_is_sliced_with_tree_supports()
     {
-        var process = new JsonObject();
+        var process = new JsonObject { ["layer_height"] = "0.12" };
         Generators.ModelProcess(process);
         Assert.Equal("1", process["enable_support"]?.ToString());
         Assert.Equal("tree(auto)", process["support_type"]?.ToString());
-        Assert.Equal("45", process["support_threshold_angle"]?.ToString());
         Assert.Equal("0", process["support_on_build_plate_only"]?.ToString());
         Assert.Equal("outer_only", process["brim_type"]?.ToString());
         Assert.Equal("5", process["brim_width"]?.ToString());
+    }
+
+    /// <summary>Supports that let go: a gap of whole layers (2 x 0.12 = 0.24), 0.8 mm at the side, and 35 degrees.</summary>
+    [Fact]
+    public void The_supports_are_loose_enough_to_come_off()
+    {
+        var fine = new JsonObject { ["layer_height"] = "0.12" };
+        Generators.ModelProcess(fine);
+        Assert.Equal("35", fine["support_threshold_angle"]?.ToString());
+        Assert.Equal("0.24", fine["support_top_z_distance"]?.ToString());
+        Assert.Equal("0.24", fine["support_bottom_z_distance"]?.ToString());
+        Assert.Equal("0.8", fine["support_object_xy_distance"]?.ToString());
+
+        // 0.2 mm layers need one layer for the same 0.2 mm gap; without a layer height, 0.2 is the least.
+        foreach (var layer in new JsonNode[] { JsonValue.Create("0.2"), JsonValue.Create("") })
+        {
+            var thick = new JsonObject { ["layer_height"] = layer };
+            Generators.ModelProcess(thick);
+            Assert.Equal("0.2", thick["support_top_z_distance"]?.ToString());
+            Assert.Equal("0.2", thick["support_bottom_z_distance"]?.ToString());
+        }
     }
 }

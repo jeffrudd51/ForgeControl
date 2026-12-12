@@ -292,12 +292,15 @@ public static class PictureColors
         var bottom = min.Z - (max.Z - min.Z) * flatBase / (1 - flatBase);   // where the uncut feet were
         var cent = new V[n];
         var norm = new V[n];
+        var area = new double[n];
         for (var t = 0; t < n; t++)
         {
             var (a, b, c) = mesh.Triangles[t];
             V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
             cent[t] = (pa + pb + pc) * (1.0 / 3);
-            norm[t] = (pb - pa).Cross(pc - pa).Normal;
+            var cross = (pb - pa).Cross(pc - pa);
+            norm[t] = cross.Normal;
+            area[t] = cross.Length / 2;
         }
         var tolerance = (max - min).Length * 0.006;
         var seen = new bool[n];
@@ -366,8 +369,11 @@ public static class PictureColors
             });
         }
 
-        // The rest take the colour of the nearest seen triangle across the surface (so the back of the chest gets the
-        // body's colour, not the chest's from straight through).
+        // The rest take the colour of the nearest seen triangle across the surface, but only a little way (so the back
+        // of the chest gets the body's colour, not the chest's from straight through). A face the picture never saw and
+        // has no painted face nearby takes the main colour, instead of a front colour creeping round the side and making
+        // patches (S14 follow-up a).
+        var reach = (max - min).Length * 0.05;
         var next = Neighbours(mesh);
         var dist = new double[n];
         Array.Fill(dist, double.MaxValue);
@@ -382,15 +388,19 @@ public static class PictureColors
                 var o = next[t * 3 + i];
                 if (o < 0) continue;
                 var nd = d + (cent[o] - cent[t]).Length;
-                if (nd >= dist[o]) continue;
+                if (nd >= dist[o] || nd > reach) continue;
                 dist[o] = nd; slot[o] = slot[t]; queue.Enqueue(o, nd);
             }
         }
-        for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = 1;   // a piece the picture never saw
+        // A piece the picture never saw, or a face too far from what it did see: the main colour.
+        for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = 1;
 
-        // 4 mm²: the picture's own texture leaves millimetre-sized specks on a 60 mm figure, and a print shows each
-        // speck as a colour change. Bigger than one or two layers, so eyes and markings stay.
-        Tidy(mesh, slot, 4);
+        // The picture's own texture leaves millimetre-sized specks, and a print shows each as a colour change. The
+        // limit grows with the figure: 1% of what the picture painted, at least 4 mm², and no more than 12 mm², so
+        // eyes, teeth and markings on a small model stay.
+        var painted = 0.0;
+        for (var t = 0; t < n; t++) if (seen[t]) painted += area[t];
+        Tidy(mesh, slot, Math.Clamp(painted * 0.01, 4, 12));
         return slot;
     }
 
@@ -590,6 +600,53 @@ public static class PictureColors
             m.Write(code.Length == 0 ? $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"/>" : $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\" paint_color=\"{code}\"/>");
         }
         m.Write("""</triangles></mesh></object></resources><build><item objectid="1"/></build></model>""");
+    }
+
+    /// <summary>One object of a painted model: its mesh, the filament slot of each of its triangles, and its part's name.</summary>
+    public sealed record PaintedPart(SMesh Mesh, int[] Slot, string Name);
+
+    /// <summary>
+    /// The same painted 3MF, but with several objects: a figure in its picture's colours and the stand it plugs into.
+    /// Each object keeps its own mesh, so a colour never spreads from one part to another.
+    /// </summary>
+    public static void Write3mf(IReadOnlyList<PaintedPart> parts, string path, string title)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (File.Exists(path)) File.Delete(path);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Text(string entry, string text)
+        {
+            using var w = new StreamWriter(zip.CreateEntry(entry, CompressionLevel.Fastest).Open(), new UTF8Encoding(false));
+            w.Write(text);
+        }
+        Text("[Content_Types].xml",
+            """<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>""");
+        Text("_rels/.rels",
+            """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>""");
+        using var m = new StreamWriter(zip.CreateEntry("3D/3dmodel.model", CompressionLevel.Fastest).Open(), new UTF8Encoding(false));
+        var inv = CultureInfo.InvariantCulture;
+        m.Write("""<?xml version="1.0" encoding="UTF-8"?>""");
+        m.Write("""<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">""");
+        m.Write($"""<metadata name="Title">{System.Security.SecurityElement.Escape(title)}</metadata>""");
+        m.Write("<resources>");
+        for (var o = 0; o < parts.Count; o++)
+        {
+            var part = parts[o];
+            m.Write($"""<object id="{o + 1}" type="model"><mesh><vertices>""");
+            foreach (var v in part.Mesh.Vertices)
+                m.Write($"<vertex x=\"{v.X.ToString("0.####", inv)}\" y=\"{v.Y.ToString("0.####", inv)}\" z=\"{v.Z.ToString("0.####", inv)}\"/>");
+            m.Write("</vertices><triangles>");
+            for (var t = 0; t < part.Mesh.Triangles.Count; t++)
+            {
+                var (a, b, c) = part.Mesh.Triangles[t];
+                var code = PaintCode(t < part.Slot.Length ? part.Slot[t] : 1);
+                m.Write(code.Length == 0 ? $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"/>" : $"<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\" paint_color=\"{code}\"/>");
+            }
+            m.Write("</triangles></mesh></object>");
+        }
+        m.Write("</resources><build>");
+        for (var o = 0; o < parts.Count; o++) m.Write($"<item objectid=\"{o + 1}\"/>");
+        m.Write("</build></model>");
     }
 
     /// <summary>

@@ -347,15 +347,24 @@ public static class Generators
 
     /// <summary>
     /// Process changes for a model made from a picture, or a sculpt: tree supports, so the parts that face down print
-    /// on something, and a brim for a figure standing on small feet. The preset's own 25° would support nearly
-    /// everything, so the angle is 45°.
+    /// on something, and a brim for a figure standing on small feet. Two changes make the supports come off a figure
+    /// without damage (Jeff broke the AI fox's tail taking them off): the gap to the model is a whole number of layers,
+    /// at least 0.2 mm, and 0.8 mm at the side, so a branch never hugs a thin leg or tail. The angle is 35°, so slopes
+    /// up to 35° print bare: the preset's own 25° would support nearly everything.
     /// </summary>
     public static void ModelProcess(JsonObject p)
     {
         Set(p, "enable_support", "1");
         Set(p, "support_type", "tree(auto)");
-        Set(p, "support_threshold_angle", "45");
+        Set(p, "support_threshold_angle", "35");
         Set(p, "support_on_build_plate_only", "0");
+        // Whole layers, so the support starts on the layer above the model's: 0.12 mm layers give 0.24, 0.2 gives 0.2.
+        var layer = 0.2;
+        if (double.TryParse(p["layer_height"]?.ToString(), NumberStyles.Float, Inv, out var read) && read > 0) layer = read;
+        var gap = (Math.Ceiling(0.2 / layer - 1e-6) * layer).ToString("0.###", Inv);
+        Set(p, "support_top_z_distance", gap);
+        Set(p, "support_bottom_z_distance", gap);
+        Set(p, "support_object_xy_distance", "0.8");
         Set(p, "brim_type", "outer_only");
         Set(p, "brim_width", "5");
     }

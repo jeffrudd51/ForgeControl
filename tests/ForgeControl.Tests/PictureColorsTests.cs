@@ -37,7 +37,7 @@ public class PictureColorsTests
     }
 
     [Fact]
-    public void A_ball_is_painted_from_the_front_and_the_back_follows()
+    public void A_ball_is_painted_from_the_front_and_its_back_is_one_colour()
     {
         // A ball; the picture is red on the left half, blue on the right.
         var made = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.5));
@@ -45,13 +45,22 @@ public class PictureColorsTests
             (x - 50) * (x - 50) + (y - 50) * (y - 50) > 49 * 49 ? ((byte)0, (byte)0, (byte)0, (byte)0)
             : x < 50 ? ((byte)220, (byte)30, (byte)30, (byte)255) : ((byte)30, (byte)30, (byte)220, (byte)255));
         var slot = PictureColors.Paint(made, img, [new Rgb(220, 30, 30), new Rgb(30, 30, 220)], flatBase: 0);
+        var back = new List<int>();
+        var front = new HashSet<int>();
         for (var t = 0; t < slot.Length; t++)
         {
             var (a, b, c) = made.Triangles[t];
-            var x = (made.Vertices[a].X + made.Vertices[b].X + made.Vertices[c].X) / 3;
-            if (Math.Abs(x) < 1.5) continue;   // the seam
-            Assert.Equal(x < 0 ? 1 : 2, slot[t]);   // front and back alike
+            Sculpt.V pa = made.Vertices[a], pb = made.Vertices[b], pc = made.Vertices[c];
+            var n = (pb - pa).Cross(pc - pa).Normal;
+            var x = (pa.X + pb.X + pc.X) / 3;
+            // The front follows the picture; the back, which it never saw, is one colour, not patches of both.
+            if (n.Y < -0.35 && Math.Abs(x) > 1.5) Assert.Equal(x < 0 ? 1 : 2, slot[t]);
+            if (n.Y > 0.35) back.Add(slot[t]);
+            else if (n.Y < -0.35) front.Add(slot[t]);
         }
+        Assert.Equal(2, front.Count);
+        Assert.NotEmpty(back);
+        Assert.Single(back.Distinct());
     }
 
     [Fact]

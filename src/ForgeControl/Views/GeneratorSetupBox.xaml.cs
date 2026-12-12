@@ -10,6 +10,8 @@ public partial class GeneratorSetupBox : UserControl
 {
     Generator3D.Card? _card;
     bool _checked;
+    /// <summary>True while the server fields are filled, so their change events save nothing.</summary>
+    bool _filling = true;
 
     public GeneratorSetupBox()
     {
@@ -23,12 +25,93 @@ public partial class GeneratorSetupBox : UserControl
                 _card = await Task.Run(Generator3D.FindCard);
                 _checked = true;
             }
+            FillServer();
             Refresh();
         };
         Unloaded += (_, _) => Generator3D.SetupProgress -= OnProgress;
     }
 
     void OnProgress(string text) => Dispatcher.BeginInvoke(Refresh);
+
+    // ---- where models are made -------------------------------------------------------------------
+
+    void FillServer()
+    {
+        _filling = true;
+        try
+        {
+            var s = App.Settings;
+            ServerChoice.IsChecked = GeneratorServer.Chosen(s);
+            PcChoice.IsChecked = !ServerChoice.IsChecked;
+            AddressBox.Text = GeneratorServer.Normalize(s.GeneratorServer) is { Length: > 0 } a ? a : GeneratorServer.DefaultAddress;
+            ShowTokenState();
+            ServerTestText.Text = "";
+        }
+        finally { _filling = false; }
+    }
+
+    void Where_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        App.Settings.GeneratorOn = ServerChoice.IsChecked == true ? GeneratorServer.OnServer : GeneratorServer.ThisPc;
+        App.Settings.Save();
+    }
+
+    void Address_LostFocus(object sender, RoutedEventArgs e) => SaveAddress();
+
+    void SaveAddress()
+    {
+        var a = GeneratorServer.Normalize(AddressBox.Text);
+        App.Settings.GeneratorServer = a.Length > 0 ? a : GeneratorServer.DefaultAddress;
+        AddressBox.Text = App.Settings.GeneratorServer;
+        App.Settings.Save();
+    }
+
+    /// <summary>Shows the token box only while there's no saved token, and never shows the token itself.</summary>
+    void ShowTokenState()
+    {
+        var has = GeneratorServer.HasToken(App.Settings);
+        TokenBox.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
+        SaveTokenButton.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
+        TokenState.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+        ReplaceButton.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void SaveToken_Click(object sender, RoutedEventArgs e)
+    {
+        var token = TokenBox.Password.Trim();
+        if (token.Length == 0) { ServerTestText.Text = "Type the token first."; return; }
+        GeneratorServer.SaveToken(App.Settings, token);
+        App.Settings.Save();
+        TokenBox.Clear();
+        ShowTokenState();
+        ServerTestText.Text = "Token saved. Use Test to check the server.";
+    }
+
+    void Replace_Click(object sender, RoutedEventArgs e)
+    {
+        // The old token stays until a new one is saved, so a change of mind loses nothing.
+        TokenBox.Visibility = Visibility.Visible;
+        SaveTokenButton.Visibility = Visibility.Visible;
+        TokenState.Visibility = Visibility.Collapsed;
+        ReplaceButton.Visibility = Visibility.Collapsed;
+        TokenBox.Focus();
+    }
+
+    async void Test_Click(object sender, RoutedEventArgs e)
+    {
+        SaveAddress();
+        TestServerButton.IsEnabled = false;
+        ServerTestText.Text = "Asking the server…";
+        try
+        {
+            var health = await GeneratorServer.HealthAsync(App.Settings.GeneratorServer);
+            ServerTestText.Text = GeneratorServer.HealthText(health);
+            Log.Info($"3D generator server test: {ServerTestText.Text}");
+        }
+        catch (Exception ex) { ServerTestText.Text = ex.Message; }
+        finally { TestServerButton.IsEnabled = true; }
+    }
 
     void Refresh()
     {

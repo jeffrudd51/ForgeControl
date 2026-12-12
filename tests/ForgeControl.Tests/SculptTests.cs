@@ -83,6 +83,108 @@ public class SculptTests
     }
 
     [Fact]
+    public void A_tapering_tube_gets_thinner_smoothly()
+    {
+        var m = Model("""[{"type":"tube","points":[[0,0,10],[0,0,50]],"radius":4.5,"radius_to":1.4}]""", detail: 0.3);
+        // The surface's radius at each height, found by walking in from outside: it must follow the straight line the
+        // radius asks for, with no step where one bit of the curve meets the next.
+        double last = 0;
+        for (var z = 12.0; z <= 48.0; z += 0.25)
+        {
+            double lo = 0, hi = 6;   // inside at 0, outside at 6
+            for (var k = 0; k < 40; k++)
+            {
+                var mid = (lo + hi) / 2;
+                if (m.Field(new Sculpt.V(mid, 0, z)) < 0) lo = mid; else hi = mid;
+            }
+            var want = 4.5 - 3.1 * (z - 10) / 40;
+            Assert.InRange(lo, want - 0.06, want + 0.06);
+            if (z > 12) Assert.InRange(Math.Abs(lo - last), 0, 0.06);
+            last = lo;
+        }
+    }
+
+    [Fact]
+    public void A_blended_cone_grows_out_of_the_body_with_no_crease()
+    {
+        // The cone's base is wider than the sphere where it meets it, so a flat base shows a sharp rim ring (the blend
+        // is small, as it is for a detail).
+        var mesh = Sculpt.Build(Model("""
+            [{"type":"sphere","center":[0,0,14],"radius":10},
+             {"type":"cone","from":[0,0,21],"to":[0,0,37],"radius":8,"blend":0.8}]
+            """, smooth: 0.8, detail: 0.3));
+        Assert.Single(mesh.Pieces());
+        // How sharply the surface turns at the join: the angle between the two triangles that share an edge. A flat
+        // base folds about 100° at its rim; a round one turns a few degrees at a time.
+        var faces = mesh.Triangles.Select(t => (mesh.Vertices[t.B] - mesh.Vertices[t.A]).Cross(mesh.Vertices[t.C] - mesh.Vertices[t.A]).Normal).ToList();
+        var first = new Dictionary<(int, int), int>();
+        var worst = 0.0;
+        for (var t = 0; t < mesh.Triangles.Count; t++)
+        {
+            var (a, b, c) = mesh.Triangles[t];
+            foreach (var (i, j) in new[] { (a, b), (b, c), (c, a) })
+            {
+                var key = i < j ? (i, j) : (j, i);
+                if (!first.TryGetValue(key, out var other)) { first[key] = t; continue; }
+                var mid = (mesh.Vertices[i] + mesh.Vertices[j]) * 0.5;
+                var across = Math.Sqrt(mid.X * mid.X + mid.Y * mid.Y);
+                if (mid.Z < 18 || mid.Z > 25 || across < 6) continue;
+                var dot = Math.Clamp(faces[other].Dot(faces[t]), -1, 1);
+                worst = Math.Max(worst, Math.Acos(dot) * 180 / Math.PI);
+            }
+        }
+        // 5° or so with round ends; about 74° with the flat base this test was written for.
+        Assert.InRange(worst, 0, 45);
+    }
+
+    [Fact]
+    public void A_blended_cone_keeps_its_base_where_it_is_asked()
+    {
+        // A hat crown on a brim: the cone's base must not swell below `from` (a round base would reach 10 mm below it).
+        var m = Model("""
+            [{"type":"cylinder","from":[0,0,10],"to":[0,0,14],"radius":4},
+             {"type":"cone","from":[0,0,14],"to":[0,0,30],"radius":10,"blend":2}]
+            """, smooth: 2, detail: 0.4);
+        var mesh = Sculpt.Build(m);
+        Assert.InRange(mesh.Min.Z, 9.9, 10.05);   // the brim holds it up
+        // Below the cone's base, only the brim and the blend are there: a ball under the base reached 10 mm out and
+        // 10 mm down at z = 13.
+        var wide = mesh.Vertices.Where(v => v.Z < 13.9).Max(v => Math.Sqrt(v.X * v.X + v.Y * v.Y));
+        Assert.InRange(wide, 3.5, 6.5);
+        Assert.True(m.Field(new Sculpt.V(8, 0, 13)) > 0);
+    }
+
+    [Fact]
+    public void A_subtracted_cone_keeps_its_flat_bottom()
+    {
+        // A funnel or countersink carved out of a block: the hole's bottom is the cone's flat base, so it stays flat.
+        var m = Model("""
+            [{"type":"box","center":[0,0,15],"size":[30,30,30]},
+             {"type":"cone","from":[0,0,20],"to":[0,0,32],"radius":5,"subtract":true}]
+            """, smooth: 2, detail: 0.4);
+        Assert.True(m.Field(new Sculpt.V(0, 0, 18)) < 0);   // 2 mm below the hole's base: solid
+        Assert.True(m.Field(new Sculpt.V(0, 0, 21)) > 0);   // 1 mm above it: carved out
+        Assert.Single(Sculpt.Build(m).Pieces());
+    }
+
+    [Fact]
+    public void A_cupped_wedge_ear_has_a_dish_in_its_front_face()
+    {
+        var m = Model("""[{"type":"wedge","center":[0,0,20],"size":[10,3,14],"cup":1.2}]""", detail: 0.25);
+        var cupped = Sculpt.Build(m);
+        var flat = Sculpt.Build(Model("""[{"type":"wedge","center":[0,0,20],"size":[10,3,14]}]""", detail: 0.25));
+        Assert.Single(cupped.Pieces());
+        // The front face's middle is now 1.2 mm back, so that point is outside and the dish's floor is on the surface.
+        Assert.True(m.Field(new Sculpt.V(0, -1.5, 20)) > 0);
+        Assert.InRange(m.Field(new Sculpt.V(0, -0.3, 20)), -0.2, 0.2);
+        // The back face and the ear's outline are as they were.
+        Assert.InRange(m.Field(new Sculpt.V(0, 1.5, 20)), -0.05, 0.05);
+        Assert.InRange((cupped.Max - cupped.Min).X, 9.5, 10.5);
+        // It loses the dish's volume, not the whole ear.
+        Assert.InRange(flat.Volume - cupped.Volume, 5, 40);
+    }
+
+    [Fact]
     public void A_revolve_of_a_rectangle_is_a_cylinder()
     {
         var cylinder = Sculpt.Build(Model("""[{"type":"revolve","center":[0,0,0],"profile":[[0,0],[10,0],[10,20],[0,20]]}]"""));
@@ -915,5 +1017,377 @@ public class SculptTests
         Assert.Equal(270, ClaudeTools.BedFit(bed, 100, 100, 300).Largest, 3);
         // Turned a quarter, a model may use the bed the other way round.
         Assert.True(ClaudeTools.BedFit((W: 270, D: 300, H: 270), 300, 250, 100).Fits);
+    }
+
+    // ---- S13: better AI figures: a stand, the picture's colours, and the checks ------------------------------------
+
+    /// <summary>A model file of two upright feet (cylinders) side by side, written where a mesh shape can read it.</summary>
+    static string Feet(Models models, string name, double radius, double apart, double tall)
+    {
+        var shape = Model($$"""
+            [{"type":"cylinder","from":[{{Inv(-apart)}},0,0],"to":[{{Inv(-apart)}},0,{{Inv(tall)}}],"radius":{{Inv(radius)}}},
+             {"type":"cylinder","from":[{{Inv(apart)}},0,0],"to":[{{Inv(apart)}},0,{{Inv(tall)}}],"radius":{{Inv(radius)}}}]
+            """, detail: 0.4);
+        var stl = models.File(name);
+        Sculpt.WriteStl(Sculpt.Build(shape), stl, name);
+        return stl.Replace("\\", "/");
+    }
+
+    [Fact]
+    public void A_figure_on_two_feet_gets_a_peg_in_each_foot()
+    {
+        using var models = new Models();
+        var file = Feet(models, "feet.stl", radius: 6, apart: 12, tall: 20);
+        // Twice the height: the feet become 24 mm apart with a radius of 12.
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + file + "\",\"height\":40,\"stand\":{\"shape\":\"oval\",\"margin\":4}}]", detail: 1.0);
+        Assert.Equal(2, m.Joins.Count);
+        Assert.Contains(m.PartNames, p => string.Equals(p, "stand", StringComparison.OrdinalIgnoreCase));
+        foreach (var j in m.Joins)
+        {
+            Assert.InRange(j.At.Z, 4.9, 5.1);                                  // on top of the 5 mm plate
+            var foot = j.At.X < 0 ? -24.0 : 24.0;
+            Assert.InRange(Math.Abs(j.At.X - foot), 0, 3);                      // inside its own foot
+            Assert.InRange(j.Size, 3, 12);                                      // at least 3 mm, so 1.4 mm of wall is left
+        }
+        Assert.NotEqual(m.Joins[0].At.X, m.Joins[1].At.X);
+    }
+
+    [Fact]
+    public void Four_feet_get_at_most_two_pegs()
+    {
+        using var models = new Models();
+        var four = Model("""
+            [{"type":"cylinder","from":[-12,-8,0],"to":[-12,-8,20],"radius":6},
+             {"type":"cylinder","from":[12,-8,0],"to":[12,-8,20],"radius":6},
+             {"type":"cylinder","from":[-12,8,0],"to":[-12,8,20],"radius":6},
+             {"type":"cylinder","from":[12,8,0],"to":[12,8,20],"radius":6}]
+            """, detail: 0.5);
+        Sculpt.WriteStl(Sculpt.Build(four), models.File("four.stl"), "four");
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + models.File("four.stl").Replace("\\", "/") + "\",\"height\":40,\"stand\":{\"shape\":\"oval\",\"margin\":5}}]", detail: 1.0);
+        // Twice the size: the feet are 24 mm apart across and 16 front to back.
+        Assert.Equal(2, m.Joins.Count);
+        Assert.True((m.Joins[0].At - m.Joins[1].At).Length >= 10, "the pegs are far enough apart to line up");
+    }
+
+    [Fact]
+    public void A_foot_too_small_for_a_3_mm_peg_gets_none()
+    {
+        using var models = new Models();
+        // 1.4 mm at half size is 2.8 mm radius, 5.6 mm across when the height doubles: under the 5.8 mm a 3 mm peg needs.
+        var file = Feet(models, "slim.stl", radius: 1.4, apart: 0, tall: 20);
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + file + "\",\"height\":40,\"stand\":{\"shape\":\"round\",\"margin\":3}}]", detail: 1.0);
+        Assert.Empty(m.Joins);
+        Assert.True(m.StandOnePiece);
+    }
+
+    [Fact]
+    public void The_stand_is_sized_from_the_figures_ground_shadow()
+    {
+        using var models = new Models();
+        // One foot, and a tail lying along the ground to the right: the plate must reach past the tail.
+        var figure = Model("""
+            [{"type":"cylinder","from":[0,0,0],"to":[0,0,20],"radius":5},
+             {"type":"capsule","from":[0,0,3],"to":[20,0,3],"radius":2}]
+            """, detail: 0.4);
+        Sculpt.WriteStl(Sculpt.Build(figure), models.File("tail.stl"), "tail");
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + models.File("tail.stl").Replace("\\", "/") + "\",\"height\":20,\"stand\":{\"shape\":\"oval\",\"margin\":3}}]", detail: 1.0);
+        var stand = Sculpt.BuildPart(m, "stand");
+        Assert.InRange(stand.Max.X, 22, 27);   // the tail ends at 22, and the plate has 3 mm of margin
+        Assert.True(stand.Min.X <= -5, "the foot side is covered too");
+    }
+
+    [Fact]
+    public void The_stand_letters_are_cut_in_on_a_fine_grid()
+    {
+        using var models = new Models();
+        var file = Feet(models, "letters.stl", radius: 10, apart: 0, tall: 20);
+        Sculpt.Model With(bool words) => Model(
+            "[{\"type\":\"mesh\",\"file\":\"" + file + "\",\"height\":20,\"stand\":{\"shape\":\"oval\",\"margin\":6" +
+            (words ? ",\"words\":\"Fox\"" : "") + "}}]", detail: 0.8);
+        var plain = Sculpt.BuildPart(With(false), "stand");
+        var m = With(true);
+        var worded = Sculpt.BuildPart(m, "stand");
+        var front = plain.Min.Y;
+        var box = m.WordsBox!.Value;
+        // Cut in: the letters' own surface is behind the front face, and nothing stands proud of it.
+        var cut = worded.Vertices.Count(v => v.Y > front + 0.1 && v.Y <= box.Max.Y + 0.1
+                                             && v.X > box.Min.X && v.X < box.Max.X && v.Z > box.Min.Z && v.Z < box.Max.Z);
+        Assert.True(cut > 0, "nothing is cut into the front face");
+        Assert.DoesNotContain(worded.Vertices, v => v.Y < front - 0.3);
+
+        // The letters are small, so the stand is built at a finer step than the whole model.
+        var dir = Path.Combine(Path.GetTempPath(), "sculpt-words-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var made = Sculpt.Make("Worded", m, dir);
+            var stand = made.Parts.Single(p => string.Equals(p.Part, "stand", StringComparison.OrdinalIgnoreCase));
+            Assert.InRange(stand.Step, 0.1, 0.16);
+            Assert.True(made.Step > stand.Step, $"the whole model is at {made.Step:0.00} mm");
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Two_joins_of_the_same_kind_warn_once()
+    {
+        // Two pegs at one narrow neck: the same warning would come twice, and the answer lists it once.
+        var m = Model("""
+            [{"type":"cylinder","from":[0,0,0],"to":[0,0,30],"radius":15,"part":"body"},
+             {"type":"cylinder","from":[0,0,30],"to":[0,0,34],"radius":2,"part":"head"},
+             {"type":"join","a":"head","b":"body","at":[0,0,30],"axis":[0,0,1],"size":5},
+             {"type":"join","a":"head","b":"body","at":[0,0,30],"axis":[0,0,1],"size":5}]
+            """);
+        Assert.Single(Sculpt.JoinWarnings(m));
+    }
+
+    [Fact]
+    public void A_footprint_too_small_for_a_peg_prints_as_one_piece()
+    {
+        using var models = new Models();
+        var file = Feet(models, "post.stl", radius: 0.5, apart: 0, tall: 20);
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + file + "\",\"height\":40,\"stand\":{\"shape\":\"round\",\"margin\":3}}]", detail: 1.0);
+        Assert.Empty(m.Joins);
+        Assert.True(m.StandOnePiece);
+        Assert.False(m.HasParts);
+        Assert.Single(Sculpt.Build(m).Pieces());
+
+        // The same figure with one_piece asked for: also one piece, and it says so.
+        var asked = Model("[{\"type\":\"mesh\",\"file\":\"" + file + "\",\"height\":40,\"stand\":{\"shape\":\"round\",\"join\":\"one_piece\"}}]", detail: 1.0);
+        Assert.Empty(asked.Joins);
+        var dir = Path.Combine(Path.GetTempPath(), "sculpt-stand-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var text = Sculpt.Describe(Sculpt.Make("Stand", asked, dir));
+            Assert.Contains("one piece", text);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void The_stand_is_the_margin_wider_than_the_footprint()
+    {
+        using var models = new Models();
+        var file = Feet(models, "round.stl", radius: 10, apart: 0, tall: 20);
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + file + "\",\"height\":20,\"stand\":{\"shape\":\"round\",\"margin\":6,\"height\":5}}]", detail: 1.0);
+        var stand = Sculpt.BuildPart(m, "stand");
+        Assert.InRange(stand.Max.X - stand.Min.X, 2 * 16 - 2, 2 * 16 + 2);   // a 10 mm foot, 6 mm of margin
+        // The figure stands on the plate, not in it.
+        var figure = Sculpt.BuildPart(m, m.PartNames.First(p => string.Equals(p, "figure", StringComparison.OrdinalIgnoreCase)));
+        Assert.InRange(figure.Min.Z, 4.5, 5.5);
+        var dir = Path.Combine(Path.GetTempPath(), "sculpt-stand-" + Guid.NewGuid().ToString("N"));
+        try { Assert.Contains("stand", Sculpt.Describe(Sculpt.Make("Fox", m, dir)), StringComparison.OrdinalIgnoreCase); }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void A_sculpted_figure_keeps_its_pictures_colours()
+    {
+        using var models = new Models();
+        Sculpt.WriteStl(Sculpt.Build(Model("""[{"type":"sphere","center":[0,0,0],"radius":10}]""", detail: 0.4)), models.File("ball.stl"), "ball");
+        var picture = models.File("paint.bmp");
+        TwoColourBmp(picture);
+        // The note model_from_picture writes beside a model: the cut-out picture it was made from.
+        File.WriteAllText(models.File("ball.json"), new JsonObject { ["cutout"] = picture }.ToJsonString());
+
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + models.File("ball.stl").Replace("\\", "/") + "\",\"height\":20,\"stand\":{\"shape\":\"round\",\"margin\":5}}]", detail: 1.0);
+        Assert.EndsWith("paint.bmp", m.Picture);
+        var figure = Sculpt.BuildPart(m, m.PicturePart!);
+        var slots = Sculpt.PaintFigure(m, figure, out var palette);
+        Assert.Equal(2, palette.Count);
+        // The front of the ball, left and right of the middle: the picture's own two colours, one each side.
+        var left = 0;
+        var right = 0;
+        for (var t = 0; t < figure.Triangles.Count; t++)
+        {
+            var tri = figure.Triangles[t];
+            var c = (figure.Vertices[tri.A] + figure.Vertices[tri.B] + figure.Vertices[tri.C]) * (1.0 / 3);
+            if (c.Y > -6) continue;
+            if (c.X < -4) left = slots[t];
+            else if (c.X > 4) right = slots[t];
+        }
+        Assert.NotEqual(0, left);
+        Assert.NotEqual(0, right);
+        Assert.NotEqual(left, right);
+
+        // The painted project keeps the figure in those colours and the stand in one.
+        var dir = Path.Combine(Path.GetTempPath(), "sculpt-picture-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var r = Sculpt.Make("Painted fox", m, dir);
+            Assert.NotNull(r.Painted3mf);
+            Assert.Equal(4, r.PaintedColors!.Count);
+            Assert.Equal(2, r.Parts.Count);
+            Assert.Contains("Painted again", Sculpt.Describe(r));
+            using var zip = System.IO.Compression.ZipFile.OpenRead(r.Painted3mf!);
+            using var reader = new StreamReader(zip.GetEntry("3D/3dmodel.model")!.Open());
+            var xml = reader.ReadToEnd();
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(xml, "<object id=").Count);
+            // Filament 1 needs no paint code in the slicer's 3MF, so one colour is painted and the other is plain.
+            var painted = System.Text.RegularExpressions.Regex.Matches(xml, "paint_color=\"[0-9A-F]+\"").Count;
+            var plain = System.Text.RegularExpressions.Regex.Matches(xml, "<triangle v1").Count - painted;
+            Assert.True(painted > 0 && plain > 0, $"the figure is painted in more than one colour ({painted} painted, {plain} plain)");
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void A_leaning_figure_is_reported_as_tipping_over()
+    {
+        using var models = new Models();
+        var lean = Sculpt.Build(Model("""[{"type":"cone","from":[0,0,0],"to":[30,0,40],"radius":6}]""", detail: 0.5));
+        Sculpt.WriteStl(lean, models.File("lean.stl"), "lean");
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + models.File("lean.stl").Replace("\\", "/") + "\",\"height\":40}]", detail: 1.0);
+        Assert.Contains(Sculpt.FigureWarnings(m, Sculpt.Build(m)), w => w.Contains("tip"));
+    }
+
+    [Fact]
+    public void A_thin_fin_is_reported_as_thin()
+    {
+        using var models = new Models();
+        var fin = Sculpt.Build(Model("""[{"type":"box","center":[0,0,20],"size":[20,0.6,40]}]""", detail: 0.2));
+        Sculpt.WriteStl(fin, models.File("fin.stl"), "fin");
+        var m = Model("[{\"type\":\"mesh\",\"file\":\"" + models.File("fin.stl").Replace("\\", "/") + "\",\"height\":40}]", detail: 0.2);
+        var text = string.Join("\n", Sculpt.FigureWarnings(m, Sculpt.Build(m)));
+        Assert.Contains("0.6 mm", text);
+        Assert.Contains("0.8 mm", text);
+    }
+
+    /// <summary>A picture split down the middle: red on the left, blue on the right (a 24-bit BMP).</summary>
+    static void TwoColourBmp(string path, int size = 100)
+    {
+        var line = size * 3 + (4 - size * 3 % 4) % 4;
+        var bytes = new byte[54 + line * size];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        BitConverter.GetBytes(bytes.Length).CopyTo(bytes, 2);
+        BitConverter.GetBytes(54).CopyTo(bytes, 10);
+        BitConverter.GetBytes(40).CopyTo(bytes, 14);
+        BitConverter.GetBytes(size).CopyTo(bytes, 18);
+        BitConverter.GetBytes(size).CopyTo(bytes, 22);
+        BitConverter.GetBytes((short)1).CopyTo(bytes, 26);
+        BitConverter.GetBytes((short)24).CopyTo(bytes, 28);
+        BitConverter.GetBytes(line * size).CopyTo(bytes, 34);
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var at = 54 + y * line + x * 3;
+            var red = x < size / 2;
+            bytes[at] = red ? (byte)0 : (byte)255;        // blue
+            bytes[at + 1] = 0;                            // green
+            bytes[at + 2] = red ? (byte)255 : (byte)0;    // red
+        }
+        File.WriteAllBytes(path, bytes);
+    }
+
+    // ---- S14: loose connectors, colour inserts, and laying a part flat ----------------------------------------------
+
+    const string Kit = """
+        [{"type":"cylinder","from":[0,0,0],"to":[0,0,20],"radius":12,"part":"body"},
+         {"type":"sphere","center":[0,0,26],"radius":10,"part":"head"},
+         {"type":"join","a":"head","b":"body","at":[0,0,20],"axis":[0,0,1],"size":8,"join":"connector"}]
+        """;
+
+    [Fact]
+    public void A_connector_join_makes_a_loose_part_and_sockets_in_both_parts()
+    {
+        var m = Model(Kit);
+        var c = Assert.Single(m.Connectors);
+        Assert.Equal(8, c.Width, 0);
+        Assert.InRange(c.Height, 10, 18);
+        Assert.InRange(c.Into, 10, 20);                                  // sockets at least 10 mm deep
+        Assert.DoesNotContain(m.Joins, j => !j.Connector);               // no peg grown on a part
+        Assert.Contains(m.PartNames, p => p == c.Part);                  // the connector is a part of its own
+        // 0.15 mm a side: just inside the section is empty, 0.2 mm further out is solid, in both parts.
+        var body = c.At + c.Axis * -5;
+        var head = c.At + c.Axis * 5;
+        Assert.True(m.PartField(body + c.Flat * (c.Width / 2 + 0.05), "body") > 0, "the body has no socket");
+        Assert.True(m.PartField(head + c.Flat * (c.Width / 2 + 0.05), "head") > 0, "the head has no socket");
+        Assert.True(m.PartField(body + c.Flat * (c.Width / 2 + 0.35), "body") < 0, "the body's socket is too big");
+        Assert.True(m.PartField(head + c.Flat * (c.Width / 2 + 0.35), "head") < 0, "the head's socket is too big");
+        // The loose connector fills the socket, 0.15 mm smaller all round.
+        Assert.True(m.PartField(body, c.Part) < 0, "the connector is missing");
+        Assert.True(m.PartField(body + c.Flat * (c.Width / 2 + 0.2), c.Part) > 0, "the connector is too big");
+    }
+
+    [Fact]
+    public void A_kit_lists_a_spare_connector_standing_on_its_end()
+    {
+        var m = Model(Kit);
+        var c = Assert.Single(m.Connectors);
+        var dir = Path.Combine(Path.GetTempPath(), "sculpt-kit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var r = Sculpt.Make("Kit", m, dir);
+            var parts = r.Parts.Select(p => p.Part).ToList();
+            Assert.Equal(["body", "head", c.Part, c.Part + " spare"], parts);
+            Assert.All(r.Parts, p => Assert.True(File.Exists(p.Stl), $"{p.Part} has no STL"));
+            var connector = r.Parts.First(p => p.Part == c.Part);
+            // Standing on its end: the length is the height, the keyed section is the footprint.
+            Assert.InRange(connector.Size.Z, c.Length - 1, c.Length + 1);
+            Assert.InRange(Math.Max(connector.Size.X, connector.Size.Y), c.Height - 1, c.Height + 1);
+            Assert.Contains(r.Parts, p => p.Fits == "a socket for a loose connector");
+            var text = Sculpt.Describe(r);
+            Assert.Contains("a loose connector for the head and the body", text);
+            Assert.Contains(" spare", text);
+            Assert.Contains("% overhang", text);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void An_inset_becomes_its_own_part_with_a_flat_back_and_a_pocket()
+    {
+        // A box's front face is at y = -10; the eye's middle sits on it, so half the eye shows.
+        var m = Model("""
+            [{"type":"box","center":[0,0,10],"size":[20,20,20],"part":"body"},
+             {"type":"sphere","center":[0,-10,14],"radius":3,"color":2,"inset":true,"name":"eye","part":"body"}]
+            """, flat: true);
+        Assert.Contains(m.PartNames, p => p == "eye");
+        var eye = m.Shapes.Single(s => s.Inset);
+        Assert.Equal("body", eye.InsetParent);
+        Assert.True(eye.InsetAxis.Y < -0.9, $"the eye faces {eye.InsetAxis.X}, {eye.InsetAxis.Y}, {eye.InsetAxis.Z}");
+        // Its own part is the half in front of its middle: flat back at y = -10, so it prints on that face.
+        Assert.True(m.PartField(new Sculpt.V(0, -11, 14), "eye") < 0);
+        Assert.True(m.PartField(new Sculpt.V(0, -9.5, 14), "eye") > 0, "the eye keeps its back half");
+        // The body gets a pocket 0.15 mm bigger a side, and stays solid behind it.
+        Assert.True(m.PartField(new Sculpt.V(0, -12, 14), "body") > 0, "the body has no pocket");
+        Assert.True(m.PartField(new Sculpt.V(0, -9.5, 14), "body") < 0, "the pocket goes too deep");
+        Assert.Equal(2, m.PartColor("eye"));
+    }
+
+    [Fact]
+    public void A_head_prints_on_its_flat_join_face()
+    {
+        // A ball head that the seam cuts through: its bottom is flat, so that is where it prints.
+        var m = Model("""
+            [{"type":"cylinder","from":[0,0,0],"to":[0,0,30],"radius":18,"part":"body"},
+             {"type":"sphere","center":[0,0,40],"radius":25,"part":"head"},
+             {"type":"join","a":"head","b":"body","at":[0,0,30],"axis":[0,0,1],"size":8,"join":"connector"}]
+            """, detail: 1.0);
+        var dir = Path.Combine(Path.GetTempPath(), "sculpt-head-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var r = Sculpt.Make("Head", m, dir);
+            var head = r.Parts.Single(p => p.Part == "head");
+            Assert.InRange(head.Overhang, 0, 5);
+            Assert.InRange(head.Size.Z, 34, 36);   // standing on its join face: 40 + 25 - 30 = 35 mm tall
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void A_part_lays_flat_with_the_least_overhang()
+    {
+        var cube = Cube();
+        var lie = Sculpt.Lie(cube);
+        Assert.True(lie.Contact > 90, $"the cube lies on {lie.Contact:0} mm²");
+        Assert.InRange(lie.Overhang, 0, 0.01);
+
+        var ball = Sculpt.Build(Model("""[{"type":"sphere","center":[0,0,10],"radius":10}]"""));
+        // A round part has no face to lie on, so it sits on a facet and the rest hangs over.
+        Assert.InRange(Sculpt.Overhang(ball, new Sculpt.V(0, 0, -1)), 10, 20);
+        var laid = Sculpt.Lie(ball);
+        Assert.True(Sculpt.Overhang(ball, laid.Down) <= Sculpt.Overhang(ball, new Sculpt.V(0, 0, -1)) + 0.5,
+            "it found no better way down than the sphere's own");
     }
 }

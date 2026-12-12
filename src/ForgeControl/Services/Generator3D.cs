@@ -9,9 +9,10 @@ namespace ForgeControl.Services;
 
 /// <summary>
 /// The 3D generator: open AI models that turn a description into a picture (Stable Diffusion XL) and a picture into a
-/// detailed mesh (Hunyuan3D-2 mini, shape only), for realistic figures that sculpting can't make. It runs only on the PC
-/// it's set up on, with that PC's own NVIDIA graphics card, and is never offered to other PCs over the network: every
-/// PC that wants it sets it up for itself (Settings → Claude). Everything lives in %LOCALAPPDATA%\ForgeControl\generator.
+/// detailed mesh (Hunyuan3D-2 mini, shape only), for realistic figures that sculpting can't make. Pictures are always
+/// drawn on this PC with its own NVIDIA graphics card. Models are made here too, or on a generator server (the NAS or
+/// another PC with a bigger card, see <see cref="GeneratorServer"/>), which Settings chooses. Everything this PC needs
+/// lives in %LOCALAPPDATA%\ForgeControl\generator.
 /// </summary>
 public static class Generator3D
 {
@@ -292,10 +293,27 @@ public static class Generator3D
         finally { Gpu.Release(); }
     }
 
-    public sealed record Made(string Stl, string Cutout, int Triangles, bool Watertight, double Seconds);
+    /// <summary>A made model. <paramref name="By"/> says which generator made it; the note tells of a fallback.</summary>
+    public sealed record Made(string Stl, string Cutout, int Triangles, bool Watertight, double Seconds, string By = "this PC (mini model)", string Note = "");
 
-    /// <summary>The picture as a printable mesh, <paramref name="heightMm"/> tall, standing on a flat base.</summary>
-    public static async Task<Made> ModelAsync(string picture, string outStl, double heightMm, int seed, bool high, CancellationToken ct = default)
+    /// <summary>
+    /// The picture as a printable mesh, <paramref name="heightMm"/> tall, standing on a flat base. When Settings chooses
+    /// the generator server, it makes the model, with <paramref name="back"/>, <paramref name="left"/> and
+    /// <paramref name="right"/> too when they're given (its model with several views); if it can't, this PC does it and
+    /// the answer says so. On this PC only the front picture is used.
+    /// </summary>
+    public static async Task<Made> ModelAsync(string picture, string outStl, double heightMm, int seed, bool high,
+                                              string? back = null, string? left = null, string? right = null, CancellationToken ct = default)
+    {
+        if (!GeneratorServer.Chosen(App.Settings))
+            return await HereAsync(picture, outStl, heightMm, seed, high, ct);
+        return await GeneratorServer.MakeAsync(GeneratorServer.For(App.Settings), Ready,
+            () => HereAsync(picture, outStl, heightMm, seed, high, ct),
+            picture, outStl, heightMm, seed, high, back, left, right, ct);
+    }
+
+    /// <summary>The model on this PC's own graphics card.</summary>
+    static async Task<Made> HereAsync(string picture, string outStl, double heightMm, int seed, bool high, CancellationToken ct)
     {
         MustBeReady();
         await Gpu.WaitAsync(ct);

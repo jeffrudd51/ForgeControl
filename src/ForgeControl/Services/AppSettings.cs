@@ -131,6 +131,16 @@ public sealed class AppSettings
     /// <summary>The Claude panel's Trust is on until turned off (across new chats and restarts), not for 3 hours.</summary>
     public bool ClaudeTrustAlways { get; set; }
 
+    /// <summary>Where 3D models are made from pictures: "pc" (this PC's graphics card) or "server" (the NAS or a PC
+    /// on the network, which runs the full model too).</summary>
+    public string GeneratorOn { get; set; } = ForgeControl.Services.GeneratorServer.ThisPc;
+
+    /// <summary>The generator server's address, for example http://my-nas:8090.</summary>
+    public string GeneratorServer { get; set; } = ForgeControl.Services.GeneratorServer.DefaultAddress;
+
+    /// <summary>The server's token, encrypted with Windows DPAPI for this user. Never plain text, never shown again.</summary>
+    public string? GeneratorToken { get; set; }
+
     /// <summary>Offer new 3D models and zips in the Downloads folder for the Library (a bar at the top of the Library).</summary>
     public bool WatchDownloads { get; set; } = true;
     public bool ClaudeOpen { get; set; }
