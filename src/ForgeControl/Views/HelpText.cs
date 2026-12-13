@@ -121,7 +121,7 @@ public static class HelpText
             "Where it is: the Slicer tab appears when Forge Slicer is set up on this PC. The slicer runs inside the tab, next to your printers, so you can save and print without another window.",
             "It starts by itself when ForgeControl starts, hidden. The tab shows it after a few seconds, and the status line counts the seconds. If the slicer closes, open the tab again to start it.",
             "Save: a bar above the slicer says where the file went. Add to Library makes it a Library project with the name you choose, and later saves of it go to the Library too. Without it, the file stays where the slicer saved it.",
-            "Print in the slicer keeps the plate in your Library first and opens the print window, where you pick the printer, the toolheads and their spools. If no Library folder is chosen yet, it asks you to choose one first.",
+            "Print in the slicer keeps the plate in your Library first. When the printer picked in the slicer is free and every filament it needs is loaded (with enough on the spool), it prints there straight away: clear the bed before you click, as the bar above the slicer says. Otherwise the print window opens, where you pick the printer, the toolheads and their spools. If no Library folder is chosen yet, it asks you to choose one first.",
             "Calibration: the calibration wizard opens over this tab. Its temperature, flow and pressure advance tests are set up here, and the wizard prints them on the toolhead you are testing.",
         }),
         new("Calibration wizard (Tools → Calibration wizard…)", new[]

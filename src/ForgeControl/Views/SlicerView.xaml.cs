@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using ForgeControl.Services;
+using ForgeControl.ViewModels;
 
 namespace ForgeControl.Views;
 
@@ -31,6 +32,7 @@ public partial class SlicerView : UserControl
     public SlicerView()
     {
         InitializeComponent();
+        ShowPrintBar(PrintHint);
         // The moving bar shows only while the slicer is starting, not under "it closed" and the like
         System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
             .AddValueChanged(StatusText, (_, _) =>
@@ -151,9 +153,83 @@ public partial class SlicerView : UserControl
         catch (Exception e) { Log.Warn($"Slicer tab: couldn't note {Path.GetFileName(file)} in {project.FolderName}", e); }
     }
 
+    // ---- Print straight to the slicer's printer --------------------------------------------------
+
+    const string PrintHint = "Print sends the plate straight to the printer picked in the slicer when its filaments are loaded. Clear its bed first.";
+
     /// <summary>
-    /// Print in the slicer: the sliced plate goes into the Library (the project it came from, or a new one), then
-    /// ForgeControl's print window opens on it, where you pick the printer and print or queue it. Nothing prints by itself.
+    /// The printer Print in the slicer can send to without asking anything: the one whose slicer profile the plate was
+    /// sliced with, free, sent as sliced, every filament on its own toolhead with that material loaded and enough on the
+    /// spool. Otherwise null and why (then the print window opens, where those choices are made).
+    /// </summary>
+    public static (PrinterViewModel? Printer, ReslicePlan? Plan, string Why) DirectPrinter(ProjectInfo project, int plate, IEnumerable<PrinterViewModel> printers)
+    {
+        if (plate < 0 || plate >= project.Plates.Count) return (null, null, "no such plate");
+        var gcode = project.PlateGcode(plate);
+        if (!File.Exists(gcode)) return (null, null, "the gcode is missing");
+        var machine = GcodeSettings.Read(gcode).Printer;
+        if (machine.Length == 0) return (null, null, "the plate doesn't say which printer profile it was sliced with");
+        var mine = printers.Where(p => string.Equals(SlicerProfiles.MachineFor(p.Host), machine, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (mine.Count != 1) return (null, null, mine.Count == 0 ? $"no printer uses the {machine} profile" : $"{mine.Count} printers use the {machine} profile");
+        var p = mine[0];
+        if (!p.CanStartPrint) return (null, null, $"{p.Name}: {PrintProjectWindow.PrinterState(p).ToLowerInvariant()}");
+        if (Reslicer.SavedSince(project, plate) != null) return (null, null, "the slicer project was saved after this plate was sliced");
+        var plan = Reslicer.Plan(project, plate, p);
+        if (plan.Problem != null || plan.Action != ReslicePlan.Mode.AsSliced) return (null, null, plan.Problem ?? plan.Summary);
+        var needed = project.Plates[plate].Filaments.OrderBy(f => f.Tool).ToList();
+        if (needed.Count == 0) return (null, null, "no filament details were saved with the plate");
+        var heads = p.Tools.Count > 0 ? p.Tools.Count : 4;
+        if (needed.Any(f => f.Tool >= heads)) return (null, null, $"it uses more filaments than {p.Name} has toolheads");
+        var none = new Dictionary<int, int>();
+        if (PrintProjectWindow.Mismatches(p, needed, none) is var bad and > 0) return (null, null, $"{bad} filament(s) don't match what's loaded on {p.Name}");
+        if (PrintProjectWindow.ShortSpools(p, needed, none).Count > 0) return (null, null, $"a spool on {p.Name} may run out");
+        return (p, plan, "");
+    }
+
+    ProjectInfo? _printProject;
+    int _printPlate;
+
+    void ShowPrintBar(string text, bool error = false, double? progress = null, bool windowButton = false)
+    {
+        PrintText.Text = text;
+        PrintText.Foreground = error ? Colors2.Red : (System.Windows.Media.Brush)FindResource("TextFillColorSecondaryBrush");
+        PrintProgress.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
+        if (progress is { } v) PrintProgress.Value = v;
+        PrintWindowButton.Visibility = windowButton ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void PrintWindow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_printProject is { } project && Window.GetWindow(this) is { } owner)
+            ((App)Application.Current).OpenPlatePrint(owner, project, _printPlate);
+        ShowPrintBar(PrintHint);
+    }
+
+    /// <summary>Sends the plate to <paramref name="p"/> with no window; a failure says why and offers the print window.</summary>
+    async Task PrintDirectAsync(ProjectInfo project, int plate, PrinterViewModel p, ReslicePlan plan)
+    {
+        (_printProject, _printPlate) = (project, plate);
+        ShowPrintBar($"Sending it to {p.Name}…", progress: 0);
+        try
+        {
+            await App.Runs.PrintOneAsync(project, plate, p, new Progress<string>(s => ShowPrintBar(s, progress: PrintProgress.Value)),
+                                         new Progress<double>(v => ShowPrintBar($"Sending it to {p.Name}…", progress: v)), plan);
+            Log.Info($"Slicer tab: printing {project.FolderName} plate {plate + 1} on {p.Name}, sent straight from Print");
+            ShowPrintBar($"Printing on {p.Name} (started {DateTime.Now:h:mm tt}).");
+            if (Application.Current.MainWindow is MainWindow main) { main.ShowPrinters(); main.ScrollTo(p.Name); }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Slicer tab: couldn't print straight on {p.Name}", ex);
+            ShowPrintBar($"It didn't start on {p.Name}: {ex.Message}", error: true, windowButton: true);
+        }
+    }
+
+    /// <summary>
+    /// Print in the slicer: the sliced plate goes into the Library (the project it came from, or a new one). When the
+    /// printer picked in the slicer is free and its filaments match (<see cref="DirectPrinter"/>), it prints there at once:
+    /// the click is the go-ahead, and the bar above the slicer asks for a clear bed before it. Otherwise ForgeControl's
+    /// print window opens on it, where you pick the printer, toolheads and spools, and print or queue it.
     /// </summary>
     async Task PrintAsync(string projectFile, string copy, string sliced, int plate, string name)
     {
@@ -196,6 +272,10 @@ public partial class SlicerView : UserControl
             Log.Info($"Slicer tab: {plates.Count} plate(s) of {name} into {project.FolderName}, opening the print window");
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
             ProjectWindow.Refresh(project.Folder);
+            var (printer, plan, why) = DirectPrinter(project, first, ((App)Application.Current).Printers);
+            if (printer != null && plan != null) { await PrintDirectAsync(project, first, printer, plan); return; }
+            Log.Info($"Slicer tab: opening the print window ({why})");
+            (_printProject, _printPlate) = (project, first);
             if (owner != null) ((App)Application.Current).OpenPlatePrint(owner, project, first);
         }
         catch (Exception ex)

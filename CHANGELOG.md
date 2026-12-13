@@ -3,6 +3,23 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.41: Print Means Print
+
+### Highlights
+
+- **Print in the Slicer tab prints straight away.** When the plate is sliced for one of your printers and its loaded
+  filaments match, Print sends it to that printer without opening the print window.
+
+### Changes and fixes
+
+- **A bar above the slicer** reminds you to clear the bed first and shows the plate being sent.
+- **The print window still opens when it's needed:** a different printer, filaments that don't match, or a plate
+  changed since it was sliced. If a direct print fails, the bar offers the print window.
+
+### Clean-up
+
+- Code clean-up: Help for the Slicer tab describes the new Print.
+
 ## 0.1.0-alpha.40: Colour Parts, Your Spools
 
 ### Highlights

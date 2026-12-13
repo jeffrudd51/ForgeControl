@@ -4,6 +4,16 @@
     <!-- Prototype: the slicer (our slicer build) runs inside this tab. -->
     <DockPanel>
         <!-- Above the slicer, not over it: nothing WPF draws can sit on top of the slicer's window. -->
+        <!-- Print in the slicer sends straight to its printer when everything matches: say so before the click, and show the send. -->
+        <Border x:Name="PrintBar" DockPanel.Dock="Top" Padding="10,4"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <Button x:Name="PrintWindowButton" DockPanel.Dock="Right" Content="Print window…" Padding="12,2" Margin="8,0,0,0"
+                        Visibility="Collapsed" Click="PrintWindow_Click" ToolTip="Pick the printer, toolheads and spools yourself"/>
+                <ProgressBar x:Name="PrintProgress" DockPanel.Dock="Right" Width="120" Height="4" Margin="8,0,0,0" Maximum="1" Visibility="Collapsed"/>
+                <TextBlock x:Name="PrintText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+            </DockPanel>
+        </Border>
         <Border x:Name="SavedBar" DockPanel.Dock="Top" Visibility="Collapsed" Padding="10,6"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
