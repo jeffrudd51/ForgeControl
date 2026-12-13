@@ -41,5 +41,28 @@ public class DryingAndUpdateTests
         Assert.Equal(("1.97", "1.98", true), Trim(MultiAceApi.ParseUpdate(j)));
     }
 
+    [Fact]
+    public void Persistent_updates_are_read_from_multiaces_debug_mode()
+    {
+        // As the printers answer GET /multiace/api/debug-mode (seen 2026-12-13).
+        Assert.False(MultiAceApi.ParseEnabled(JsonNode.Parse("""{"enabled":false}""")));
+        Assert.True(MultiAceApi.ParseEnabled(JsonNode.Parse("""{"enabled":true}""")));
+        Assert.Null(MultiAceApi.ParseEnabled(JsonNode.Parse("""{"detail":"Not Found"}""")));
+        Assert.Null(MultiAceApi.ParseEnabled(null));
+    }
+
+    [Fact]
+    public void An_update_turns_persistent_updates_on_first_when_they_are_off()
+    {
+        // Off: an installed update would be wiped at the next restart, so the button turns them on first.
+        Assert.Equal(ForgeControl.ViewModels.PrinterViewModel.AceUpdateStep.TurnOnPersistence,
+                     ForgeControl.ViewModels.PrinterViewModel.NextAceStep(false));
+        Assert.Equal(ForgeControl.ViewModels.PrinterViewModel.AceUpdateStep.Install,
+                     ForgeControl.ViewModels.PrinterViewModel.NextAceStep(true));
+        // An older MultiACE that doesn't say: install, as before.
+        Assert.Equal(ForgeControl.ViewModels.PrinterViewModel.AceUpdateStep.Install,
+                     ForgeControl.ViewModels.PrinterViewModel.NextAceStep(null));
+    }
+
     static (string?, string?, bool) Trim((string? Current, string? Latest, bool Available, string Status) r) => (r.Current, r.Latest, r.Available);
 }

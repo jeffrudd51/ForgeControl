@@ -411,6 +411,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         CanCancel = online && state is "printing" or "paused";
 
         CaptureMesh(state);
+        // Restarted to turn on persistent updates: once it has gone, check again as soon as it's back.
+        if (!online && _aceRestarting) { _aceRestarting = false; _aceChecked = DateTime.MinValue; }
         if (online && DateTime.Now - _aceChecked > TimeSpan.FromHours(12)) CheckAceUpdate();
         DetectEvents(online, state, file, jobName);
         Changed?.Invoke();
@@ -420,13 +422,28 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     DateTime _aceChecked = DateTime.MinValue;
     string? _aceLatest, _aceCurrent, _aceUpdateNote;
-    bool _aceUpdating;
+    bool _aceUpdating, _aceRestarting;
+    /// <summary>The printer keeps system changes across a restart (MultiACE's persistent updates); null = not known.</summary>
+    bool? _acePersistent;
 
     /// <summary>A newer MultiACE is out for this printer (checked about every 12 hours).</summary>
     public bool HasAceUpdate => _aceLatest != null || _aceUpdateNote != null;
     public string AceUpdateText => _aceUpdating ? "Updating MultiACE…" : _aceUpdateNote ?? $"MultiACE {_aceLatest} available";
     public string AceUpdateTip => _aceUpdateNote != null ? _aceUpdateNote
-        : $"MultiACE {_aceCurrent} is installed; {_aceLatest} is out. Click to install it (only while the printer is idle).";
+        : _acePersistent == false
+            ? $"MultiACE {_aceCurrent} is installed; {_aceLatest} is out. It needs persistent updates on first, or a restart wipes it: " +
+              $"click to turn them on and restart {Name} (only while it's idle), then click again to install."
+            : $"MultiACE {_aceCurrent} is installed; {_aceLatest} is out. Click to install it (only while the printer is idle).";
+
+    public enum AceUpdateStep { TurnOnPersistence, Install }
+
+    /// <summary>
+    /// What the update button does: an update only lasts when the printer keeps system changes across a restart, so with
+    /// persistent updates off it turns them on first (as MultiACE's own page insists). Not known (an older MultiACE):
+    /// install, as before.
+    /// </summary>
+    public static AceUpdateStep NextAceStep(bool? persistent) =>
+        persistent == false ? AceUpdateStep.TurnOnPersistence : AceUpdateStep.Install;
 
     RelayCommand? _aceUpdateCommand;
     public RelayCommand AceUpdateCommand => _aceUpdateCommand ??= new RelayCommand(UpdateMultiAce);
@@ -441,7 +458,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
             var (cur, lat, available, _) = await MultiAce.UpdateCheckAsync();
             _aceCurrent = cur;
             _aceLatest = available ? lat : null;
-            if (available) Log.Info($"{Name}: MultiACE {lat} is out ({cur} installed)");
+            if (available)
+            {
+                _aceUpdateNote = null;          // e.g. "restarting…": the button is the update again
+                _acePersistent = await MultiAce.PersistentAsync();
+                Log.Info($"{Name}: MultiACE {lat} is out ({cur} installed)" + (_acePersistent == false ? "; persistent updates are off" : ""));
+            }
         }
         catch (Exception e) { Log.Warn($"{Name}: couldn't check for a MultiACE update", e); }
         NotifyAceUpdate();
@@ -461,6 +483,15 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         if (_aceLatest == null) return;
         if (PrintState is "printing" or "paused" || AceMoving)
         { _aceUpdateNote = null; ErrorText = $"MultiACE can be updated when {Name} is idle."; return; }
+
+        // Read it again now: it may have been turned on in MultiACE's own page since the last check.
+        try { _acePersistent = await MultiAce.PersistentAsync(); } catch (Exception e) { Log.Warn($"{Name}: couldn't read persistent updates", e); }
+        if (NextAceStep(_acePersistent) == AceUpdateStep.TurnOnPersistence)
+        {
+            await TurnOnAcePersistenceAsync();
+            return;
+        }
+
         if (Ask.Show(Application.Current.MainWindow, $"Update MultiACE on {Name} from {_aceCurrent} to {_aceLatest}?\n\n" +
                      "It downloads and installs from MultiACE's GitHub releases (a few minutes). The printer may ask to be restarted afterwards.",
                      "Update MultiACE", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
@@ -480,6 +511,42 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         {
             Log.Warn($"{Name}: MultiACE update failed", e);
             _aceUpdateNote = $"MultiACE update failed: {e.Message}";
+        }
+        finally { _aceUpdating = false; NotifyAceUpdate(); }
+    }
+
+    /// <summary>
+    /// Persistent updates are off, so an installed update would be wiped at the next restart. Asks, then turns them on
+    /// and restarts the printer (they take effect after a restart). The update itself is the next click, once the
+    /// printer is back: the check runs again when it reconnects.
+    /// </summary>
+    async Task TurnOnAcePersistenceAsync()
+    {
+        if (Ask.Show(Application.Current.MainWindow,
+                     $"MultiACE {_aceLatest} is out, but {Name} has persistent updates off, so the printer wipes an update the next time it restarts.\n\n" +
+                     $"Turn persistent updates on and restart {Name} now? It's back in about a minute or two. Then click the update button again to install MultiACE {_aceLatest}.",
+                     "Update MultiACE", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (PrintState is "printing" or "paused" || AceMoving)
+        { ErrorText = $"{Name} can be restarted when it's idle."; return; }
+        _aceUpdating = true;
+        NotifyAceUpdate();
+        try
+        {
+            var on = await MultiAce.EnablePersistentAsync();
+            if (on != true) throw new InvalidOperationException("MultiACE didn't turn persistent updates on.");
+            Log.Info($"{Name}: persistent updates turned on for a MultiACE update; restarting the printer");
+            _acePersistent = true;
+            _aceChecked = DateTime.Now;         // no check until it has gone and come back (see _aceRestarting)
+            _aceRestarting = true;
+            try { await _mr.CallAsync("machine.reboot"); }
+            catch (MoonrakerException) { }     // the connection often drops before the answer: that's the restart
+            _aceUpdateNote = $"{Name} is restarting with persistent updates on: click again once it's back to install MultiACE {_aceLatest}";
+            _aceLatest = null;                  // the button comes back with the check after the restart
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"{Name}: couldn't turn on persistent updates", e);
+            _aceUpdateNote = $"Couldn't turn on persistent updates: {e.Message}";
         }
         finally { _aceUpdating = false; NotifyAceUpdate(); }
     }

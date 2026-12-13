@@ -98,6 +98,25 @@ public sealed class MultiAceApi(string host, int webPort)
         return (j?["ok"]?.GetValue<bool>() == true, lines.Any(l => l.StartsWith("please_reboot")), latest, status);
     }
 
+    /// <summary>
+    /// Whether the printer keeps system changes across a restart (MultiACE calls it persistent updates; the U1's debug
+    /// mode, /oem/.debug). Off, an installed update is wiped at the next restart, so MultiACE's own page won't install
+    /// one. Null when this MultiACE doesn't say (an older one without the call).
+    /// </summary>
+    public async Task<bool?> PersistentAsync()
+    {
+        try { return ParseEnabled(await SendAsync(Request(HttpMethod.Get, "debug-mode"))); }
+        catch (MoonrakerException) { return null; }
+    }
+
+    /// <summary>Turns persistent updates on. It takes effect after the printer restarts. Returns what MultiACE says now.</summary>
+    public async Task<bool?> EnablePersistentAsync() =>
+        ParseEnabled(await SendAsync(Request(HttpMethod.Post, "debug-mode/enable")));
+
+    /// <summary>{"enabled": true|false} → the value; anything else → null.</summary>
+    public static bool? ParseEnabled(JsonNode? j) =>
+        j?["enabled"] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
+
     /// <summary>"current=1.97 latest=v1.98 …", "update_available" / "up_to_date" lines, as MultiACE's own page reads them.</summary>
     public static (string? Current, string? Latest, bool Available, string Status) ParseUpdate(JsonNode? j)
     {

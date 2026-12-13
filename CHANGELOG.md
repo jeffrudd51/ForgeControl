@@ -3,6 +3,23 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.42: MultiACE Updates That Stick
+
+### Highlights
+
+- **MultiACE updates now last.** A printer only keeps an update across a restart when it has persistent updates on.
+  When they're off, the MultiACE update button on the printer card offers to turn them on and restart the printer
+  first; once it's back, click the button again to install.
+
+### Changes and fixes
+
+- **Fixed:** a MultiACE update could install and then disappear at the next restart.
+- **The button's tip says** when a printer has persistent updates off, and Help explains it.
+
+### Clean-up
+
+- Code clean-up: MultiACE update checks.
+
 ## 0.1.0-alpha.41: Print Means Print
 
 ### Highlights
