@@ -39,6 +39,11 @@
         </Style>
     </Window.Resources>
 
+    <DockPanel>
+    <!-- Always in view, under the scrolling card: closes like the title bar X (Esc too). -->
+    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="24,10,24,12">
+        <Button Content="Close" Padding="16,6" HorizontalAlignment="Right" IsCancel="True" Click="Close_Click"/>
+    </Border>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="24,16,24,20">
         <!-- Every slot on this printer: click to edit, tick to load/unload several -->
@@ -176,4 +181,5 @@
         
     </StackPanel>
     </ScrollViewer>
+    </DockPanel>
 </Window>

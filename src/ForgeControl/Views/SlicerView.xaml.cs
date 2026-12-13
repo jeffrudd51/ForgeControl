@@ -73,7 +73,16 @@ public partial class SlicerView : UserControl
             return;
         }
         if (parts[0] == "print" && parts.Length >= 6 && int.TryParse(parts[4], out var plate))
-            _ = PrintAsync(parts[1], parts[2], parts[3], plate, parts[5]);
+        {
+            // A second Print while the first is still being handed over (or within a few seconds of it) is the same click
+            // again: it made a second Library project and opened the print window over the print just sent.
+            if (PrintIsRepeat(_handingOver, _handedOverAt, DateTime.Now))
+            {
+                Log.Info("Slicer tab: a second Print while the first was being sent; ignored");
+                return;
+            }
+            _ = HandOverAsync(parts[1], parts[2], parts[3], plate, parts[5]);
+        }
         else if (parts[0] == "saved" && parts.Length >= 3)
             Saved(parts[1], parts[2]);
         // The slicer's Calibration menu: the calibration wizard, which saves each result into the preset.
@@ -201,14 +210,79 @@ public partial class SlicerView : UserControl
     void PrintWindow_Click(object sender, RoutedEventArgs e)
     {
         if (_printProject is { } project && Window.GetWindow(this) is { } owner)
-            ((App)Application.Current).OpenPlatePrint(owner, project, _printPlate);
+        {
+            if (_printRemote != null) PrintProjectWindow.Open(owner, project, _printPlate, ((App)Application.Current).Printers, _printRemote);
+            else ((App)Application.Current).OpenPlatePrint(owner, project, _printPlate);
+        }
         ShowPrintBar(PrintHint);
+    }
+
+    string? _printRemote;
+
+    /// <summary>
+    /// Client: the sliced plate goes into the server's Library (a new project the first time, then added plates, with the
+    /// slicer project kept up to date so it can be re-sliced there), and the print window opens on the server's copy, so
+    /// Print, Add to queue and the record all happen on the server.
+    /// </summary>
+    async Task PrintOnServerAsync(Window? owner, string projectFile, string copy, string sliced, int plate, string name)
+    {
+        var server = App.Settings.HubName ?? "the server";
+        try
+        {
+            var plates = await Task.Run(() => PlateImporter.Read([sliced]));
+            if (plates.Count == 0) throw new InvalidOperationException("The slicer handed over no sliced plate.");
+            if (plate > 0 && plates.Count == 1 && plates[0].Name == PlateImporter.NameFromFile(sliced)) plates[0].Name = $"Plate {plate}";
+            var status = new Progress<string>(s => ShowPrintBar(s, progress: 0));
+            ShowPrintBar($"Sending the plate to {server}'s Library…", progress: 0);
+
+            string folder;
+            if (_madeRemote.TryGetValue(projectFile, out var known))
+            {
+                try
+                {
+                    await HubClient.ImportAsync([sliced], [], null, known, plates.Select(p => p.Name), status);
+                    await HubClient.SaveSlicerProjectAsync(known, copy);   // so the server re-slices from what you have now
+                    folder = known;
+                }
+                catch (Exception e) when (e.Message.Contains("No such project"))
+                {
+                    _madeRemote.Remove(projectFile);   // deleted on the server since: make it again
+                    folder = await NewOnServerAsync();
+                }
+            }
+            else folder = await NewOnServerAsync();
+
+            async Task<string> NewOnServerAsync()
+            {
+                var asked = NameCleaner.Clean(name);
+                if (ProjectStore.SafeName(asked).Length == 0) asked = "Untitled";
+                var r = await HubClient.ImportAsync([sliced], [copy], asked, null, plates.Select(p => p.Name), status,
+                                                    notes: $"Made in the Slicer tab on {Environment.MachineName} from {name}.");
+                _madeRemote[projectFile] = r.Folder;
+                return r.Folder;
+            }
+
+            var project = (await HubClient.DetailAsync(folder)).Project.Project;
+            project.Folder = HubClient.CacheFolder(folder);
+            // New plates are added at the end: open the first of them.
+            var first = Math.Max(0, project.Plates.Count - plates.Count);
+            Log.Info($"Slicer tab: {plates.Count} plate(s) of {name} into {folder} on {server}, opening the print window");
+            (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
+            (_printProject, _printPlate, _printRemote) = (project, first, folder);
+            ShowPrintBar($"In {server}'s Library as {folder}. {PrintHint}");
+            if (owner != null) PrintProjectWindow.Open(owner, project, first, ((App)Application.Current).Printers, folder);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Slicer tab: sending the plate to the server failed", ex);
+            ShowPrintBar($"Couldn't send the plate to {server}: {ex.Message}", error: true);
+        }
     }
 
     /// <summary>Sends the plate to <paramref name="p"/> with no window; a failure says why and offers the print window.</summary>
     async Task PrintDirectAsync(ProjectInfo project, int plate, PrinterViewModel p, ReslicePlan plan)
     {
-        (_printProject, _printPlate) = (project, plate);
+        (_printProject, _printPlate, _printRemote) = (project, plate, null);
         ShowPrintBar($"Sending it to {p.Name}…", progress: 0);
         try
         {
@@ -231,9 +305,32 @@ public partial class SlicerView : UserControl
     /// the click is the go-ahead, and the bar above the slicer asks for a clear bed before it. Otherwise ForgeControl's
     /// print window opens on it, where you pick the printer, toolheads and spools, and print or queue it.
     /// </summary>
+    /// <summary>Client: slicer files → the server's Library project made from them, so later prints add plates to it.</summary>
+    readonly Dictionary<string, string> _madeRemote = new(StringComparer.OrdinalIgnoreCase);
+
+    bool _handingOver;
+    DateTime _handedOverAt = DateTime.MinValue;
+
+    /// <summary>
+    /// Print arrived again while the last one is still being handed over, or within 10 s of it finishing (a click made
+    /// while the first was sending waits in line and arrives just after): the same print, not a new one.
+    /// </summary>
+    public static bool PrintIsRepeat(bool handingOver, DateTime lastDone, DateTime now) =>
+        handingOver || now - lastDone < TimeSpan.FromSeconds(10);
+
+    async Task HandOverAsync(string projectFile, string copy, string sliced, int plate, string name)
+    {
+        _handingOver = true;
+        try { await PrintAsync(projectFile, copy, sliced, plate, name); }
+        finally { _handingOver = false; _handedOverAt = DateTime.Now; }
+    }
+
     async Task PrintAsync(string projectFile, string copy, string sliced, int plate, string name)
     {
         var owner = Window.GetWindow(this);
+        // A client prints, queues and records on the server, like everything from the Library tab: the plate goes into the
+        // server's Library. (In this PC's own Library, Add to queue went to a queue nothing shows or starts.)
+        if (App.Settings.IsClient) { await PrintOnServerAsync(owner, projectFile, copy, sliced, plate, name); return; }
         var root = App.Settings.ProjectsFolder;
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
@@ -275,7 +372,7 @@ public partial class SlicerView : UserControl
             var (printer, plan, why) = DirectPrinter(project, first, ((App)Application.Current).Printers);
             if (printer != null && plan != null) { await PrintDirectAsync(project, first, printer, plan); return; }
             Log.Info($"Slicer tab: opening the print window ({why})");
-            (_printProject, _printPlate) = (project, first);
+            (_printProject, _printPlate, _printRemote) = (project, first, null);
             if (owner != null) ((App)Application.Current).OpenPlatePrint(owner, project, first);
         }
         catch (Exception ex)

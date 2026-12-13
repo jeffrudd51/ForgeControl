@@ -279,6 +279,15 @@ public partial class App : Application
         // The Queue tab's count: this PC's queue (a client takes the server's from its status).
         Runs.Changed += _ => { if (!Settings.IsClient) SetQueueCount(Runs.TotalWaiting); };
         if (!Settings.IsClient) SetQueueCount(Runs.TotalWaiting);
+        // Before 0.1.0-alpha.43 the Slicer tab queued a client's plates in its own Library, where nothing shows or starts
+        // them. Say so once a start, so they can be added again (they now go to the server).
+        else if (Runs.TotalWaiting is > 0 and var stuck)
+        {
+            Services.Log.Info($"{stuck} plate(s) are queued on this PC only (from the Slicer tab before alpha.43)");
+            Notify("Plates queued on this PC only",
+                   $"{stuck} plate{(stuck == 1 ? " was" : "s were")} added to the queue from the Slicer tab before this update, so they went into this PC's own " +
+                   $"queue instead of {Settings.HubName ?? "the server"}'s. Print them again from the Slicer tab: they now go to the server's queue.");
+        }
 
         // No slicer next to ForgeControl although its setup carried one (the install couldn't put it in place): put it
         // back now, before the window decides whether there's a Slicer tab. Only ever takes time when it's missing.

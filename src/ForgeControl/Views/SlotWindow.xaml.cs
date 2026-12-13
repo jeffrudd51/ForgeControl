@@ -749,4 +749,6 @@ public partial class SlotWindow : Window
         _hasOverride = overrides?[$"{ace}_{slot}"] != null;
         Refresh();
     }
+
+    void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

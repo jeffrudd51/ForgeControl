@@ -78,6 +78,8 @@ public sealed class ReslicePlan
     public bool FromNewerSave;
     /// <summary>Filaments to re-slice with another preset (Print with a head whose spool is another filament).</summary>
     public List<FilamentPicks.Pick> Picks = new();
+    /// <summary>Another print profile (process) to re-slice with, picked in the print window; null = as sliced.</summary>
+    public string? Process;
     /// <summary>Why the picked filaments' settings can't be used (no slicer project to re-slice), or null.</summary>
     public string? PicksProblem;
 }
@@ -340,12 +342,47 @@ public static class Reslicer
         plan.Summary = $"Re-sliced for your picks ({FilamentPicks.Describe(picks)}) with the {SlicerProfiles.Pretty(plan.TargetMachine)} profile. Takes a few seconds.";
     }
 
+    /// <summary>
+    /// Another print profile picked in the print window (Draft now, 0.20 mm later): re-slices the plate's own slicer
+    /// project with it, after <see cref="AddPicks"/>. The Library's plate stays as it was sliced. Null, empty or the
+    /// profile it was sliced with: nothing changes. Throws when it can't be done, so nothing prints with the wrong one.
+    /// </summary>
+    public static void AddProcess(ReslicePlan plan, ProjectInfo project, int plate, PrinterViewModel printer, string? process)
+    {
+        plan.Process = null;
+        if (string.IsNullOrWhiteSpace(process) || process == plan.Sliced.Process || plan.Problem != null) return;
+        if (plan.TargetMachine == null || SlicerProfiles.Exe == null)
+        {
+            plan.Problem = $"Printing with another print profile needs {SlicerProfiles.SlicerName} and a printer profile for {printer.Name}. " +
+                           "Pick the profile it was sliced with to print it as it is.";
+            return;
+        }
+        if (plan.SourceProject == null)
+        {
+            var (file, n) = FindProject(project, plate, plan.Sliced);
+            if (file == null)
+            {
+                plan.Problem = $"This plate has no {SlicerProfiles.SlicerName} project to re-slice, so it can only print with the profile it was " +
+                               $"sliced with. Add one with Add {SlicerProfiles.SlicerName} project….";
+                return;
+            }
+            (plan.SourceProject, plan.SourcePlate) = (file, n);
+        }
+        plan.Action = ReslicePlan.Mode.Reslice;
+        plan.Process = process;
+        var was = plan.Sliced.Process.Length > 0 ? $" (sliced with {plan.Sliced.Process})" : "";
+        var picks = plan.Picks.Count > 0 ? $", for your picks ({FilamentPicks.Describe(plan.Picks)})," : "";
+        plan.Summary = $"Re-sliced with {process}{was}{picks} on the {SlicerProfiles.Pretty(plan.TargetMachine)} profile. Takes a minute or so; " +
+                       "the Library keeps the plate as it was.";
+    }
+
     static async Task<string> ResliceAsync(string original, ReslicePlan plan, string printerName, IProgress<string>? status)
     {
         var machine = plan.TargetMachine!;
         // Same project, printer profile, gcode and picked filaments as last time → reuse that slice.
         var pickKey = string.Join(",", plan.Picks.Select(p => $"{p.Tool}={p.Preset}@{Stamp(SlicerProfiles.FileOf("filament", p.Preset))}"));
-        var key = Hash(string.Join("|", Stamp(plan.SourceProject), plan.SourcePlate.ToString(), Stamp(SlicerProfiles.FileOf("machine", machine)), Stamp(original), pickKey));
+        var processKey = plan.Process == null ? "" : $"{plan.Process}@{Stamp(SlicerProfiles.FileOf("process", plan.Process))}";
+        var key = Hash(string.Join("|", Stamp(plan.SourceProject), plan.SourcePlate.ToString(), Stamp(SlicerProfiles.FileOf("machine", machine)), Stamp(original), pickKey, processKey));
         var dir = Path.Combine(CacheRoot, key);
         var result = Path.Combine(dir, OutName(original, printerName));
         if (File.Exists(result)) { status?.Report("Using the earlier re-slice (nothing changed since)."); return result; }
@@ -361,12 +398,13 @@ public static class Reslicer
             var outDir = Path.Combine(work, "out");
             Directory.CreateDirectory(outDir);
             var source = plan.SourceProject!;
-            if (plan.Picks.Count > 0)
+            if (plan.Picks.Count > 0 || plan.Process != null)
             {
-                // A copy of the project with the picked filaments' presets in their places (the others as they are).
-                status?.Report($"Setting {FilamentPicks.Describe(plan.Picks)}…");
+                // A copy of the project with the picked filaments' presets in their places (the others as they are), and
+                // the picked print profile.
+                status?.Report(plan.Process != null ? $"Setting the {plan.Process} print profile…" : $"Setting {FilamentPicks.Describe(plan.Picks)}…");
                 source = Path.Combine(work, "picked.3mf");
-                await Task.Run(() => WithFilaments(plan.SourceProject!, source, machine, plan.Picks));
+                await Task.Run(() => WithPresets(plan.SourceProject!, source, machine, plan.Picks, plan.Process));
             }
             var args = new List<string> { "--slice", plan.SourcePlate.ToString(), "--load-settings", machineFile, "--outputdir", outDir, source };
 
@@ -426,8 +464,12 @@ public static class Reslicer
               $"filaments in {SlicerProfiles.SlicerName} and save. Nothing was sent.";
     }
 
-    /// <summary>Writes a copy of a slicer project whose filament list has the picked presets in place of the sliced ones.</summary>
-    static void WithFilaments(string project, string outFile, string machine, List<FilamentPicks.Pick> picks)
+    /// <summary>
+    /// Writes a copy of a slicer project whose filament list has the picked presets in place of the sliced ones, and the
+    /// picked print profile (<paramref name="process"/>) in place of its own when one was picked. Only what was picked
+    /// changes: no picks leaves the filaments alone, no process leaves the project's own process settings alone.
+    /// </summary>
+    static void WithPresets(string project, string outFile, string machine, List<FilamentPicks.Pick> picks, string? process)
     {
         JsonObject cfg;
         using (var zip = ZipFile.OpenRead(project))
@@ -439,7 +481,8 @@ public static class Reslicer
             if (p.Tool >= names.Count) throw new InvalidOperationException($"The project has no filament {p.Tool + 1}.");
             names[p.Tool] = p.Preset;
         }
-        ProjectConverter.ApplyPresets(project, outFile, cfg, machine, cfg["print_settings_id"]?.ToString() ?? "", names, doProcess: false);
+        ProjectConverter.ApplyPresets(project, outFile, cfg, machine, process ?? cfg["print_settings_id"]?.ToString() ?? "", names,
+                                      doProcess: process != null, doFilaments: picks.Count > 0);
     }
 
     public static string ExitHint(int code) => code switch

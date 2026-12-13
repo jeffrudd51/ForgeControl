@@ -15,6 +15,8 @@ public sealed class RunPlate
     public string? For { get; set; }
     /// <summary>Sliced toolhead → head for this plate ("Print with" in its window); null = the run's choice for the printer.</summary>
     public Dictionary<int, int>? Moves { get; set; }
+    /// <summary>Print profile picked in its window (re-sliced with it when it starts); null = as sliced.</summary>
+    public string? Process { get; set; }
     public string RemoteFile { get; set; } = "";
     public DateTime? Started { get; set; }
     /// <summary>Place in the queue, across every project: lower goes first. 0 = not set yet (queues from before 0.9.32).</summary>
@@ -253,7 +255,8 @@ public sealed class PlateRuns
     /// and with the toolheads renumbered for the Print with picks.
     /// </summary>
     static async Task<(string Gcode, ProjectInfo Project)> GcodeForAsync(ProjectInfo project, int plate, PrinterViewModel printer, ReslicePlan? plan,
-                                                                          IReadOnlyDictionary<int, int>? moves, IProgress<string>? status)
+                                                                          IReadOnlyDictionary<int, int>? moves, IProgress<string>? status,
+                                                                          string? process = null)
     {
         var updated = false;
         if (await Reslicer.UpdateFromSavedAsync(project, plate, printer, status) is { } fresh)
@@ -264,6 +267,7 @@ public sealed class PlateRuns
         plan ??= Reslicer.Plan(project, plate, printer);
         Reslicer.AddPicks(plan, project, plate, printer, moves);
         if (plan.PicksProblem != null) { Log.Warn($"{printer.Name}: {plan.PicksProblem}"); status?.Report(plan.PicksProblem); }
+        Reslicer.AddProcess(plan, project, plate, printer, process);
         var gcode = await Reslicer.PrepareAsync(project, plate, plan, printer.Name, status);
         // Filaments moved to other toolheads (where the spool you want is): a copy with the heads renumbered.
         if (moves is { Count: > 0 } && GcodeRemap.Permutation(moves) is { } perm)
@@ -290,9 +294,10 @@ public sealed class PlateRuns
     /// <summary>Print one plate on one printer (from the print window). Recorded in the project when it finishes.</summary>
     public async Task<string> PrintOneAsync(ProjectInfo project, int plate, PrinterViewModel printer,
                                             IProgress<string>? status = null, IProgress<double>? upload = null, ReslicePlan? plan = null,
-                                            string origin = JobOrigins.Server, IReadOnlyDictionary<int, int>? moves = null)
+                                            string origin = JobOrigins.Server, IReadOnlyDictionary<int, int>? moves = null,
+                                            string? process = null)
     {
-        (var gcode, project) = await GcodeForAsync(project, plate, printer, plan, moves, status);
+        (var gcode, project) = await GcodeForAsync(project, plate, printer, plan, moves, status, process);
         var remote = await PrintService.StartAsync(printer, gcode, status, upload);
         JobOrigins.Set(printer.Name, origin, remote);
         var run = RunOrNew(project);
@@ -348,7 +353,7 @@ public sealed class PlateRuns
     {
         project ??= ProjectStore.Load(run.Folder) ?? throw new IOException("The project folder can't be read.");
         if (next.Plate >= project.Plates.Count) throw new InvalidOperationException("That plate is no longer in the project.");
-        var (gcode, _) = await GcodeForAsync(project, next.Plate, printer, null, MovesFor(run, next, printer.Name, project), status);
+        var (gcode, _) = await GcodeForAsync(project, next.Plate, printer, null, MovesFor(run, next, printer.Name, project), status, next.Process);
         var remote = await PrintService.StartAsync(printer, gcode, status);
         JobOrigins.Set(printer.Name, origin, remote);
         (next.Status, next.Printer, next.RemoteFile, next.Started) = ("printing", printer.Name, remote, DateTime.Now);
@@ -379,7 +384,7 @@ public sealed class PlateRuns
     /// toolheads. Nothing starts: the printer's card asks you to clear the bed and start it. Returns how many plates
     /// wait for that printer.
     /// </summary>
-    public int Enqueue(ProjectInfo project, int plate, string printer, IReadOnlyDictionary<int, int>? moves)
+    public int Enqueue(ProjectInfo project, int plate, string printer, IReadOnlyDictionary<int, int>? moves, string? process = null)
     {
         var run = RunOrNew(project);
         var rp = run.Plates.FirstOrDefault(x => x.Plate == plate && x.Status == "queued");
@@ -387,6 +392,7 @@ public sealed class PlateRuns
         if (rp.For != printer || rp.Order == 0) rp.Order = NextOrder();
         rp.For = printer;
         rp.Moves = moves is { Count: > 0 } ? new(moves) : null;
+        rp.Process = string.IsNullOrWhiteSpace(process) ? null : process;
         Save(run);
         return WaitingFor(printer);
     }

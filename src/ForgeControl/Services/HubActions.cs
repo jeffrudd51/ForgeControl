@@ -7,9 +7,9 @@ using Microsoft.AspNetCore.Http;
 namespace ForgeControl.Services;
 
 // ---- Printing and saving from a client -----------------------------------------------------------
-public sealed record PlanRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null);
+public sealed record PlanRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null);
 public sealed record PlanReply(string Action, string Summary, string? Problem, bool HasProject, bool HasSlicer);
-public sealed record PrintRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null);
+public sealed record PrintRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null);
 public sealed record PrintReply(string RemoteFile, string Printer);
 public sealed record PendingJob(string Id, string Printer, string Name, DateTime Started, DateTime? Ended, double PrintSeconds,
                                 string Slicer, double LayerHeight, List<FilamentInfo> Filaments, string? ReprintOf, bool HasCover);
@@ -19,7 +19,7 @@ public sealed record PrinterRenameRequest(string Host, string Name);
 public sealed record PrinterRenameReply(bool Ok, string Message);
 
 // ---- Plate runs, rename and import from a client; one status feed -------------------------------
-public sealed record QueueRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null);
+public sealed record QueueRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null);
 public sealed record QueueReply(int Waiting);
 public sealed record PoolRequest(string Folder, List<int> Plates, List<string> Printers, Dictionary<string, Dictionary<int, int>>? Moves = null);
 public sealed record PoolReply(List<string> Log, List<PrintReply> Started);
@@ -118,6 +118,7 @@ public static class HubActions
                 catch (Exception e) { return Results.Json(new PlanReply("AsSliced", "", e.Message, true, SlicerProfiles.Exe != null)); }
                 var plan = Reslicer.Plan(p, r.Plate, printer);
                 Reslicer.AddPicks(plan, p, r.Plate, printer, r.Moves);
+                Reslicer.AddProcess(plan, p, r.Plate, printer, r.Process);
                 return Results.Json(new PlanReply(plan.Action.ToString(), plan.Summary + (plan.PicksProblem is { } pp ? "\n⚠ " + pp : ""),
                     plan.Problem, plan.SourceProject != null, SlicerProfiles.Exe != null));
             });
@@ -136,7 +137,7 @@ public static class HubActions
                     if (!printer.CanStartPrint) return Fail($"{printer.Name} can't start a print right now ({Views.PrintProjectWindow.PrinterState(printer).ToLowerInvariant()}).", 409);
                     var plan = Reslicer.Plan(p, r.Plate, printer);
                     if (plan.Problem != null) return Fail(plan.Problem, 409);
-                    var remote = await App.Runs.PrintOneAsync(p, r.Plate, printer, null, null, plan, from, r.Moves);
+                    var remote = await App.Runs.PrintOneAsync(p, r.Plate, printer, null, null, plan, from, r.Moves, r.Process);
                     return Results.Json(new PrintReply(remote, printer.Name));
                 });
             }
@@ -211,7 +212,7 @@ public static class HubActions
         {
             if (Project(s, r.Folder) is not { } p || r.Plate < 0 || r.Plate >= p.Plates.Count) return Fail("No such project.", 404);
             if (Find(r.Printer) == null) return Fail($"The server has no printer called {r.Printer}.");
-            return await Ui<IResult>(() => Results.Json(new QueueReply(App.Runs.Enqueue(p, r.Plate, r.Printer, r.Moves))));
+            return await Ui<IResult>(() => Results.Json(new QueueReply(App.Runs.Enqueue(p, r.Plate, r.Printer, r.Moves, r.Process))));
         });
 
         // "Bed is clear, start next" / "Stop taking plates" from a client's printer card.

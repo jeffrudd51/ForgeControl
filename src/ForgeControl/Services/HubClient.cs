@@ -122,11 +122,11 @@ public static class HubClient
     static string Seg(string s) => Uri.EscapeDataString(s);
 
     // ---- printing -----------------------------------------------------------------------------
-    public static Task<PlanReply> PlanAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null) =>
-        PostAsync<PlanReply>("/api/plan", new PlanRequest(folder, plate, printer, moves is { Count: > 0 } ? moves : null), slow: true);
+    public static Task<PlanReply> PlanAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null, string? process = null) =>
+        PostAsync<PlanReply>("/api/plan", new PlanRequest(folder, plate, printer, moves is { Count: > 0 } ? moves : null, process), slow: true);
 
-    public static Task<PrintReply> PrintAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null) =>
-        PostAsync<PrintReply>("/api/print", new PrintRequest(folder, plate, printer, moves), slow: true);
+    public static Task<PrintReply> PrintAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null, string? process = null) =>
+        PostAsync<PrintReply>("/api/print", new PrintRequest(folder, plate, printer, moves, process), slow: true);
 
     public static async Task<SaveReply> AddSlicerProjectAsync(string folder, int plate, string file)
     {
@@ -170,8 +170,8 @@ public static class HubClient
 
     public static Task<ProjectDetail> DetailAsync(string folder) => SendAsync<ProjectDetail>(HttpMethod.Get, $"/api/projects/{Seg(folder)}/detail");
 
-    public static Task<QueueReply> QueueAsync(string folder, int plate, string printer, Dictionary<int, int>? moves) =>
-        PostAsync<QueueReply>("/api/queue", new QueueRequest(folder, plate, printer, moves));
+    public static Task<QueueReply> QueueAsync(string folder, int plate, string printer, Dictionary<int, int>? moves, string? process = null) =>
+        PostAsync<QueueReply>("/api/queue", new QueueRequest(folder, plate, printer, moves, process));
 
     public static Task<PoolReply> StartPoolAsync(string folder, IEnumerable<int> plates, IEnumerable<string> printers,
                                                  Dictionary<string, Dictionary<int, int>>? moves = null) =>

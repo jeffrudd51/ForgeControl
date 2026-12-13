@@ -66,6 +66,7 @@ public partial class PrintProjectWindow : Window
         _plateIndex = plate;
         _printers = printers;
         _plate = plate < project.Plates.Count ? project.Plates[plate] : null;
+        FillProcesses();
         var multi = project.Plates.Count > 1;
         ExportButton.Content = multi ? "Export plate…" : "Export…";
         Title = multi ? $"Print plate {plate + 1} · {project.Title}" : $"Print again · {project.Title}";
@@ -445,13 +446,59 @@ public partial class PrintProjectWindow : Window
 
     // ---- how it gets to the printer: as sliced, re-sliced for this printer's profile, or Z shifted ----
 
+    // ---- print profile ------------------------------------------------------------------------
+
+    /// <summary>The print profile picked for this print; null = the one it was sliced with.</summary>
+    string? _process;
+    bool _fillingProcesses;
+
+    /// <summary>
+    /// The Print profile list: the profile the plate was sliced with first, then your own U1 print profiles. Picking
+    /// another re-slices the plate with it for this print (the Library keeps the plate as it was).
+    /// </summary>
+    void FillProcesses()
+    {
+        var sliced = "";
+        try { if (LocalGcode is { } g && File.Exists(g)) sliced = GcodeSettings.Read(g).Process; } catch { }
+        List<string> mine;
+        try { mine = ProjectConverter.Processes(); } catch { mine = new(); }
+        _fillingProcesses = true;
+        ProcessChoice.Items.Clear();
+        ProcessChoice.Items.Add(new ComboBoxItem { Content = sliced.Length > 0 ? $"{sliced} (as sliced)" : "As sliced", Tag = null });
+        foreach (var name in ProcessList(sliced, mine)) ProcessChoice.Items.Add(new ComboBoxItem { Content = name, Tag = name });
+        ProcessChoice.SelectedIndex = 0;
+        ProcessChoice.IsEnabled = ProcessChoice.Items.Count > 1;
+        _fillingProcesses = false;
+        _process = null;
+    }
+
+    /// <summary>Your profiles to offer besides the one it was sliced with (that one is the first choice already), A to Z.</summary>
+    public static List<string> ProcessList(string sliced, IEnumerable<string> mine) =>
+        mine.Where(n => !string.IsNullOrWhiteSpace(n) && n != sliced).Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+
+    void ProcessChoice_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingProcesses) return;
+        _process = (ProcessChoice.SelectedItem as ComboBoxItem)?.Tag as string;
+        _planKey = "";
+        Refresh();
+    }
+
+    /// <summary>A server older than 0.1.0-alpha.43 doesn't know the print profile and would print it as sliced.</summary>
+    void CheckServerTakesProcess()
+    {
+        if (_remote != null && _process != null && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.43"))
+            throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't print with another print profile (it would print as sliced). " +
+                                                $"Update {ServerName} first, or pick the profile it was sliced with.");
+    }
+
     ReslicePlan? _plan;
     string _planKey = "";
     int _projectStamp;
 
     void UpdatePlan(PrinterViewModel p)
     {
-        var key = $"{p.Name}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
+        var key = $"{p.Name}|{_process}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
         if (key == _planKey || _updatingPlate) return;
         _planKey = key;
         if (_remote != null) { _ = FetchPlanAsync(p, key); return; }
@@ -461,6 +508,7 @@ public partial class PrintProjectWindow : Window
         {
             _plan = Reslicer.Plan(_project, _plateIndex, p);
             Reslicer.AddPicks(_plan, _project, _plateIndex, p, _moves);
+            Reslicer.AddProcess(_plan, _project, _plateIndex, p, _process);
         }
         catch (Exception e) { _plan = new ReslicePlan { Problem = "Couldn't read the slicer settings: " + e.Message }; }
         ShowPlan();
@@ -504,7 +552,7 @@ public partial class PrintProjectWindow : Window
         ReslicePlan plan;
         try
         {
-            var r = await HubClient.PlanAsync(_remote!, _plateIndex, p.Name, new Dictionary<int, int>(_moves));
+            var r = await HubClient.PlanAsync(_remote!, _plateIndex, p.Name, new Dictionary<int, int>(_moves), _process);
             plan = new ReslicePlan
             {
                 Action = Enum.TryParse<ReslicePlan.Mode>(r.Action, out var a) ? a : ReslicePlan.Mode.AsSliced,
@@ -604,13 +652,14 @@ public partial class PrintProjectWindow : Window
             var upload = new Progress<double>(v => { UploadProgress.Visibility = Visibility.Visible; UploadProgress.Value = v; });
             if (_remote != null && _moves.Count > 0 && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.10"))
                 throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't move filaments to other toolheads (it would print as sliced). Update {ServerName} to 0.9.10 or newer first.");
+            CheckServerTakesProcess();
             if (_remote != null)
             {
                 Status($"{ServerName} is getting it ready and sending it to {p.Name} (re-slicing first if needed)…");
-                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null);
+                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process);
                 lock (HubClient.SentByMe) HubClient.SentByMe[p.Name] = r.RemoteFile;
             }
-            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null);
+            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process);
             UploadProgress.Visibility = Visibility.Collapsed;
 
             _started = true;
@@ -650,10 +699,11 @@ public partial class PrintProjectWindow : Window
             {
                 if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.12"))
                     throw new InvalidOperationException($"{ServerName} runs an older ForgeControl without Add to queue. Update {ServerName} first.");
-                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves)).Waiting;
+                CheckServerTakesProcess();
+                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process)).Waiting;
                 App.SyncPendingSoon();
             }
-            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves);
+            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process);
             App.Notify("Added to the queue", $"{plate} waits for {p.Name} ({waiting} waiting). "
                 + (p.CanStartPrint ? "Clear the bed, then click Start next on its card." : "When the print there finishes, clear the bed and click Start next on its card."));
             _started = true;

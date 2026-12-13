@@ -3,6 +3,27 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.43: Pick Your Print Profile
+
+### Highlights
+
+- **Pick a print profile when you print.** The print window has a **Print profile** list: print as sliced, or pick
+  another of your profiles (Draft now, 0.20 mm quality later) and the plate is re-sliced with it for that print. The
+  Library keeps the plate as it was, and a plate added to the queue keeps the profile you picked.
+- **Add to queue from the Slicer tab works on every PC.** On a client, Print in the Slicer tab puts the plate in the
+  server's Library and opens the print window there, so Print and Add to queue go to the server's queue.
+
+### Changes and fixes
+
+- **A Close button** at the bottom of the filament card (Esc closes it too).
+- **Fixed:** clicking Print in the slicer twice could add the plate to the Library a second time and open the print
+  window over the print that had just started.
+- **Plates queued on a client before this update** are pointed out when it starts, so you can print them again.
+
+### Clean-up
+
+- Code clean-up: printing and the queue.
+
 ## 0.1.0-alpha.42: MultiACE Updates That Stick
 
 ### Highlights
