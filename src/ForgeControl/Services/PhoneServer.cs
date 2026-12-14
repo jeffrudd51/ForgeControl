@@ -7,23 +7,34 @@ using Microsoft.AspNetCore.Http;
 namespace ForgeControl.Services;
 
 // ---- What the phone page reads -------------------------------------------------------------------
-public sealed record PhoneTool(string Label, string Temp, string Target, bool Active, string Filament, string? Color);
+/// <summary>A toolhead: its temperature and filament, and the ACE slot feeding it (Ace/Slot null without one) so the
+/// phone can set what's in the slot and load or unload it.</summary>
+public sealed record PhoneTool(string Label, string Temp, string Target, bool Active, string Filament, string? Color,
+                               int? Ace = null, int? Slot = null, string SlotLabel = "", bool SlotEmpty = true,
+                               string Type = "", string Brand = "", string Subtype = "", string Grams = "");
+/// <summary>A filament move in the printer's queue: waiting, running, done or failed.</summary>
+public sealed record PhoneMove(string Label, string Status, string Error);
 public sealed record PhonePrinter(string Name, bool Online, string Status, string Job, string JobSub, double Progress, string TimeLeft,
                                   string Eta, string Bed, string Chamber, bool CanPause, bool CanResume, bool CanCancel, bool Busy,
                                   string Error, string? NextUp, bool HasLight, bool LightOn, string Snapshot, string Stream,
-                                  List<PhoneTool> Tools, bool CanStart, string? UsbSnapshot = null, string? UsbStream = null);
-public sealed record PhoneStatus(string Server, string Version, List<PhonePrinter> Printers, int Queued, PhoneAlertSetup? Alerts);
+                                  List<PhoneTool> Tools, bool CanStart, string? UsbSnapshot = null, string? UsbStream = null,
+                                  bool CanMove = false, List<PhoneMove>? Moves = null);
+public sealed record PhoneStatus(string Server, string Version, List<PhonePrinter> Printers, int Queued, PhoneAlertSetup? Alerts,
+                                 List<PendingJob>? Pending = null);
+/// <summary>From the phone's filament sheet: "load", "unload", "unloadall" or "save" (with the slot's new filament).</summary>
+public sealed record PhoneSlotRequest(string Printer, string Action, int Head, string? Material = null, string? Brand = null,
+                                      string? Subtype = null, string? Color = null);
 /// <summary>How this phone subscribes to phone alerts (null while they're off): the ntfy server, topic and Android link.</summary>
 public sealed record PhoneAlertSetup(string Server, string Topic, string Link);
 public sealed record PhoneActionRequest(string Printer, string Action);
-public sealed record PhoneCheckRequest(string Folder, int Plate, string Printer);
+public sealed record PhoneCheckRequest(string Folder, int Plate, string Printer, string? Process = null);
 /// <summary>One filament a plate needs on a printer: the head it prints from, what's loaded there, ✓ or why not.</summary>
 public sealed record PhoneCheckRow(int Tool, int Head, string NeedType, string NeedName, string? NeedColor, string Loaded,
                                    string? LoadedColor, bool Ok, string Verdict);
 /// <summary>A plate on a printer before printing: what happens to the file, the filament check, and the toolhead
 /// moves to print with (5th+ colours onto a free head with the same material), as the PC's Print window does.</summary>
 public sealed record PhoneCheck(string Action, string Summary, string? Problem, List<PhoneCheckRow> Rows, Dictionary<int, int> Moves,
-                                int Mismatches, bool CanStart, string State);
+                                int Mismatches, bool CanStart, string State, string Sliced = "", List<string>? Processes = null);
 
 /// <summary>
 /// The phone page (<c>http://server:7130/phone</c>): a page for a phone on your Tailscale, paired with the same 6-digit
@@ -49,7 +60,10 @@ public static class PhoneServer
 
         app.MapGet("/api/phone/status", () => Ui(() => new PhoneStatus(HubServer.HubName, Installer.Version,
             TheApp.Printers.Select(p => Describe(p, s)).ToList(), App.Runs.TotalWaiting,
-            PhoneAlerts.SubscribeLink(s) is { } link ? new PhoneAlertSetup(PhoneAlerts.ServerName(s), s.Notifications.PhoneTopic!, link) : null)));
+            PhoneAlerts.SubscribeLink(s) is { } link ? new PhoneAlertSetup(PhoneAlerts.ServerName(s), s.Notifications.PhoneTopic!, link) : null,
+            HubActions.PendingList(s))));
+
+        app.MapPost("/api/phone/slot", (PhoneSlotRequest r, HttpContext ctx) => Ui(() => Slot(r, (ctx.Items["client"] as PairedClient)?.Name)).Unwrap());
 
         app.MapPost("/api/phone/check", (PhoneCheckRequest r) => Ui<IResult>(() => Check(r, s)));
 
@@ -75,11 +89,44 @@ public static class PhoneServer
             p.ErrorText, p.HasNextUp ? p.NextUpText : null, p.HasLight, p.LightOn,
             web.Length > 0 ? web + "/webcam/snapshot.jpg" : "", web.Length > 0 ? web + "/webcam/stream.mjpg" : "",
             p.Tools.Select(t => new PhoneTool(t.Label, t.TempText, t.TargetText, t.IsActive, t.HasFilament ? t.FilamentText : "",
-                t.HasFilament && t.FilamentBrush is SolidColorBrush b ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : null)).ToList(),
+                t.HasFilament && t.FilamentBrush is SolidColorBrush b ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : null,
+                t.Slot?.AceIndex, t.Slot?.SlotIndex, t.SlotLabel, t.Slot?.IsEmpty ?? true, t.Slot?.Type ?? "", t.Slot?.Brand ?? "",
+                t.Slot?.Subtype ?? "", t.FilamentGrams)).ToList(),
             p.CanStartPrint,
             // A USB camera plugged into the printer: the phone offers a switch to it.
             web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/snapshot.jpg" : null,
-            web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/stream.mjpg" : null);
+            web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/stream.mjpg" : null,
+            p.CanMoveFilament, p.Moves.Select(m => new PhoneMove(m.Label, m.Status, m.Error)).ToList());
+    }
+
+    /// <summary>The phone's filament sheet: set a slot's filament, load or unload a head, unload all. Moves go into the
+    /// printer's own move queue, the same one the Filament window and the card show.</summary>
+    static async Task<IResult> Slot(PhoneSlotRequest r, string? who)
+    {
+        if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } p)
+            return Results.Json(new HubError($"There's no printer called {r.Printer}."), statusCode: 404);
+        if (!p.IsOnline) return Results.Json(new HubError($"{p.Name} is offline."), statusCode: 409);
+        var slot = r.Head >= 0 && r.Head < p.Tools.Count ? p.Tools[r.Head].Slot : null;
+        if (r.Action != "unloadall" && slot == null)
+            return Results.Json(new HubError($"T{r.Head} isn't fed by an ACE slot."), statusCode: 409);
+        if (r.Action is "load" or "unload" or "unloadall" && !p.CanMoveFilament)
+            return Results.Json(new HubError("Load and unload work when the print is finished."), statusCode: 409);
+        switch (r.Action)
+        {
+            case "load":
+                if (slot!.IsEmpty) return Results.Json(new HubError("There's no spool in that slot."), statusCode: 409);
+                p.EnqueueLoad(slot.AceIndex, slot.SlotIndex, r.Head);
+                break;
+            case "unload": p.EnqueueUnload(r.Head); break;
+            case "unloadall": p.UnloadAll(); break;
+            case "save":
+                try { await p.SaveSlotAsync(slot!.AceIndex, slot.SlotIndex, r.Material ?? "", r.Brand ?? "", r.Subtype ?? "", r.Color ?? ""); }
+                catch (Exception e) { return Results.Json(new HubError("Couldn't save: " + e.Message), statusCode: 409); }
+                break;
+            default: return Results.Json(new HubError("Unknown filament action."), statusCode: 400);
+        }
+        Log.Info($"Phone ({who}): filament {r.Action} T{r.Head} on {p.Name}");
+        return Results.Json(new SaveReply("", "Done."));
     }
 
     static string? Hex(Brush? b) => b is SolidColorBrush s ? $"#{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : null;
@@ -121,8 +168,13 @@ public static class PhoneServer
                 to < heads ? Hex(m.Loaded.Color) : null, ok, verdict);
         }).ToList();
         var plan = Reslicer.Plan(project, r.Plate, p);
+        // Another print profile picked: re-sliced with it, as on the PC's Print window.
+        Reslicer.AddProcess(plan, project, r.Plate, p, r.Process);
+        List<string> mine;
+        try { mine = ProjectConverter.Processes(); } catch { mine = new(); }
         return Results.Json(new PhoneCheck(plan.Action.ToString(), plan.Summary, plan.Problem, rows, moves, rows.Count(x => !x.Ok),
-            p.CanStartPrint, Views.PrintProjectWindow.PrinterState(p)));
+            p.CanStartPrint, Views.PrintProjectWindow.PrinterState(p), plan.Sliced.Process,
+            Views.PrintProjectWindow.ProcessList(plan.Sliced.Process, mine)));
     }
 
     static readonly System.Net.Http.HttpClient Http =new() { Timeout = TimeSpan.FromSeconds(10) };

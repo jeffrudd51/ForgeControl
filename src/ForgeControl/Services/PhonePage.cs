@@ -121,7 +121,39 @@ h2 { font-size: 15px; font-weight: 600; margin: 4px 2px 8px; }
 .pair button { width: 100%; margin-top: 8px; }
 .banner { text-align: center; color: var(--ink2); padding: 40px 10px; }
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 608px; margin: 0 auto;
-  background: var(--ink); color: var(--bg); padding: 12px 14px; border-radius: 10px; font-weight: 600; z-index: 6; }
+  background: var(--ink); color: var(--bg); padding: 12px 14px; border-radius: 10px; font-weight: 600; z-index: 8; }
+.tools .tool[data-h] { cursor: pointer; }
+.tool .g { font-size: 11px; color: var(--ink3); }
+select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
+.qbtns { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.qbtns button { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+.qbtns select { min-height: 36px; padding: 4px 6px; font-size: 13px; max-width: 160px; }
+.pend { display: flex; gap: 10px; align-items: center; }
+.pend input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
+/* The filament sheet: slides up over the page. */
+.shade { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 6; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.sheet label { display: block; font-size: 13px; color: var(--ink2); margin-top: 10px; }
+.sheet input[type=text], .sheet select { width: 100%; font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--soft); color: var(--ink); margin-top: 4px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; align-items: center; }
+.sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); padding: 0; min-height: 0; }
+.sw.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.swatches input[type=color] { width: 44px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 2px; }
+.mv { font-size: 13px; padding: 4px 0; }
+/* iPad and other wide screens: use the width. */
+@media (min-width: 900px) {
+  main { max-width: 1280px; padding-left: 24px; padding-right: 24px; }
+  #printers:not(.seg), #pending { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 0 16px; align-items: start; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+  .split .hero { margin-bottom: 0; }
+  #queue { max-width: 820px; }
+  .toast { max-width: 560px; }
+  .shade { align-items: center; }
+  .sheet { border-radius: 16px; }
+}
 </style>
 </head>
 <body>
@@ -244,6 +276,7 @@ function route() {
   const [tab, a, b] = h.split("/");
   document.querySelectorAll("nav a").forEach(x => x.classList.toggle("on", x.dataset.tab === (tab === "project" || tab === "print" ? "library" : tab)));
   if (tab !== "printers") stopAllRtc();
+  closeSlot();
   if (tab === "library") showLibrary();
   else if (tab === "project") showProject(a);
   else if (tab === "print") showPrint(a, +b);
@@ -272,7 +305,7 @@ const current = name => status?.printers.find(x => x.name === name);
 
 function showPrinters() {
   view = "printers";
-  $("#app").innerHTML = head("ForgeControl") + `<div id="printers">${status ? "" : `<div class="banner">Loading…</div>`}</div>
+  $("#app").innerHTML = head("ForgeControl") + `<div id="pending"></div><div id="printers">${status ? "" : `<div class="banner">Loading…</div>`}</div>
     <div id="alerts"></div>
     <div class="faint" style="text-align:center;margin-top:18px">
       <button onclick="forget()" style="min-height:36px;padding:6px 12px;font-weight:400">Unpair this phone</button></div>`;
@@ -288,6 +321,68 @@ function renderPrinters() {
     fillCard(card, p);
   }
   renderAlerts();
+  renderPending();
+}
+
+// ---- finished prints waiting for Save to Library / Don't save ------------------------------------------
+let pendBusy = {}, pendArmed = {}, pendCovers = {};
+function renderPending() {
+  const box = $("#pending"); if (!box) return;
+  const list = status?.pending || [];
+  // Built when the list changes only, so a name being typed isn't wiped.
+  const key = list.map(j => j.id).join("|");
+  if (box.dataset.k !== key) {
+    box.dataset.k = key;
+    box.innerHTML = list.map(j => `<div class="card" data-id="${esc(j.id)}">
+      <div class="pend"><img class="thumb" alt="" hidden>
+        <div class="grow" style="min-width:0"><div class="title">✓ Finished on ${esc(j.printer)}</div>
+          <div class="muted">${esc(j.name)}${j.printSeconds ? " · " + dur(j.printSeconds) : ""}</div></div></div>
+      ${j.reprintOf ? `<div class="muted" style="margin-top:8px">Printed from ${esc(j.reprintOf)}.</div>`
+                    : `<div class="pend" style="margin-top:10px"><input class="pname" maxlength="80" aria-label="Name in the Library"></div>`}
+      <div class="buttons"><button class="primary grow psave">${j.reprintOf ? "Add to its history" : "Save to Library"}</button>
+        <button class="grow pskip">Don't save</button></div>
+      <div class="err pmsg"></div></div>`).join("");
+    for (const j of list) {
+      const card = box.querySelector(`[data-id="${CSS.escape(j.id)}"]`);
+      const name = $(".pname", card); if (name) name.value = j.name;
+      $(".psave", card).onclick = () => pendingAct(j, "save", card);
+      $(".pskip", card).onclick = () => pendingAct(j, "skip", card);
+      if (j.hasCover) pendingCover(j.id, $("img", card));
+    }
+  }
+  for (const j of list) {
+    const card = box.querySelector(`[data-id="${CSS.escape(j.id)}"]`); if (!card) continue;
+    $(".psave", card).disabled = $(".pskip", card).disabled = !!pendBusy[j.id];
+    $(".pskip", card).classList.toggle("armed", !!pendArmed[j.id]);
+    $(".pskip", card).textContent = pendArmed[j.id] ? "Tap again: not saved" : "Don't save";
+  }
+}
+
+async function pendingCover(id, img) {
+  if (pendCovers[id]) { img.src = pendCovers[id]; img.hidden = false; return; }
+  try {
+    const r = await fetch(`/api/pending/${encodeURIComponent(id)}/cover`, { headers: { "Authorization": "Bearer " + getKey() } });
+    if (r.ok) { pendCovers[id] = URL.createObjectURL(await r.blob()); img.src = pendCovers[id]; img.hidden = false; }
+  } catch {}
+}
+
+async function pendingAct(j, action, card) {
+  if (action === "skip" && !pendArmed[j.id]) {
+    pendArmed[j.id] = setTimeout(() => { pendArmed[j.id] = 0; renderPending(); }, 5000); renderPending(); return;
+  }
+  clearTimeout(pendArmed[j.id]); pendArmed[j.id] = 0;
+  const name = ($(".pname", card)?.value || j.name).trim();
+  if (action === "save" && !j.reprintOf && !name) { $(".pmsg", card).textContent = "Give it a name."; return; }
+  pendBusy[j.id] = true; $(".pmsg", card).textContent = action === "save" ? "Saving (the file comes from the printer first)…" : ""; renderPending();
+  try {
+    if (action === "save") {
+      const r = await api(`/api/pending/${encodeURIComponent(j.id)}/save`,
+        j.reprintOf ? { mode: "reprint", name: j.name, notes: "", project: j.reprintOf } : { mode: "new", name, notes: "", project: null });
+      toast(r.message || "Saved."); projects = null;
+    } else { await api(`/api/pending/${encodeURIComponent(j.id)}/discard`, {}); toast("Not saved."); }
+  } catch (e) { $(".pmsg", card).textContent = e.message; }
+  pendBusy[j.id] = false;
+  await refresh();
 }
 
 // Phone alerts come through the ntfy app. Android subscribes from a link; on iPhone the topic is added by hand.
@@ -360,7 +455,97 @@ function buildCard(card, p) {
     clearTimeout(armed[p.name]); armed[p.name] = 0; act(p.name, "cancel");
   };
   $(".startnext", card).onclick = () => startNext(p.name);
+  $(".tools", card).onclick = e => { const t = e.target.closest("[data-h]"); if (t) openSlot(p.name, +t.dataset.h); };
   setCam(card, p);
+}
+
+// ---- the filament sheet: what's in a toolhead's ACE slot, and loading / unloading it ----------------------
+const MATERIALS = ["PLA", "PETG", "ABS", "ASA", "TPU", "PLA-CF", "PETG-CF", "PA", "PA-CF", "PC", "PVA"];
+const SWATCHES = ["#FFFFFF", "#000000", "#808080", "#C0C0C0", "#E02020", "#FF7A00", "#FFD400", "#22A03C",
+                  "#1E88E5", "#3949AB", "#8E24AA", "#F06292", "#8D6E63", "#D4AF37"];
+let slotCtx = null;   // { printer, head, color, busy, msg, err }
+
+function openSlot(printer, head) {
+  const t = current(printer)?.tools[head]; if (!t) return;
+  slotCtx = { printer, head, color: (t.color || "#FFFFFF").toUpperCase(), busy: false, msg: "", err: false, unloadAll: 0 };
+  const shade = document.createElement("div");
+  shade.className = "shade"; shade.id = "slotShade";
+  shade.onclick = e => { if (e.target === shade) closeSlot(); };
+  const mats = [...new Set([...(t.type ? [t.type.toUpperCase()] : []), ...MATERIALS])];
+  shade.innerHTML = `<div class="sheet" role="dialog" aria-label="Filament">
+    <div class="row"><div class="name" id="slTitle"></div><button onclick="closeSlot()" style="min-height:36px;padding:6px 12px">Close</button></div>
+    <div class="muted" id="slSub"></div>
+    <label>Material<select id="slMat">${mats.map(m => `<option>${esc(m)}</option>`).join("")}</select></label>
+    <label>Brand<input type="text" id="slBrand" placeholder="Generic" autocomplete="off"></label>
+    <label>Type<input type="text" id="slSub2" placeholder="Basic, Matte, Silk…" autocomplete="off"></label>
+    <label>Colour</label>
+    <div class="swatches" id="slSw">${SWATCHES.map(c => `<button class="sw" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join("")}
+      <input type="color" id="slPick" aria-label="Another colour"></div>
+    <div class="buttons"><button class="primary grow" id="slSave">Save to the slot</button></div>
+    <div class="faint" style="margin-top:4px">Tells the printer what's in this slot, as the Filament window on the PC does.</div>
+    <h2 style="margin-top:16px">Load and unload</h2>
+    <div class="buttons" style="margin-top:0"><button class="grow" id="slLoad"></button><button class="grow" id="slUnload"></button></div>
+    <div class="buttons"><button class="grow" id="slAll">Unload all toolheads</button></div>
+    <div id="slMoves" style="margin-top:8px"></div>
+    <div class="err" id="slMsg"></div>
+  </div>`;
+  document.body.appendChild(shade);
+  $("#slMat").value = (t.type || "PLA").toUpperCase();
+  $("#slBrand").value = t.brand || "";
+  $("#slSub2").value = t.subtype || "";
+  $("#slPick").value = slotCtx.color.toLowerCase();
+  $("#slSw").onclick = e => { const b = e.target.closest(".sw"); if (b) { slotCtx.color = b.dataset.c; $("#slPick").value = b.dataset.c.toLowerCase(); fillSlot(); } };
+  $("#slPick").oninput = () => { slotCtx.color = $("#slPick").value.toUpperCase(); fillSlot(); };
+  $("#slSave").onclick = () => slotAct("save");
+  $("#slLoad").onclick = () => slotAct("load");
+  $("#slUnload").onclick = () => slotAct("unload");
+  $("#slAll").onclick = () => {
+    // Every head at once: a second tap.
+    if (!slotCtx.unloadAll) { slotCtx.unloadAll = setTimeout(() => { if (slotCtx) { slotCtx.unloadAll = 0; fillSlot(); } }, 5000); fillSlot(); return; }
+    clearTimeout(slotCtx.unloadAll); slotCtx.unloadAll = 0; slotAct("unloadall");
+  };
+  fillSlot();
+}
+
+function closeSlot() { $("#slotShade")?.remove(); if (slotCtx) clearTimeout(slotCtx.unloadAll); slotCtx = null; }
+
+// Updated in place every few seconds (the form keeps what's typed).
+function fillSlot() {
+  if (!slotCtx || !$("#slotShade")) return;
+  const p = current(slotCtx.printer), t = p?.tools[slotCtx.head];
+  if (!t) { closeSlot(); return; }
+  const tn = "T" + slotCtx.head;
+  $("#slTitle").textContent = `${p.name} · ${tn}`;
+  $("#slSub").textContent = `${t.slotLabel || "ACE slot"} · ${t.slotEmpty ? "no spool detected" : (t.filament || "Unknown filament") + (t.grams ? " · " + t.grams : "")}`;
+  document.querySelectorAll("#slSw .sw").forEach(b => b.classList.toggle("on", b.dataset.c === slotCtx.color));
+  const b = slotCtx.busy || !p.online;
+  $("#slSave").disabled = b;
+  $("#slSave").textContent = slotCtx.busy === "save" ? "Saving…" : "Save to the slot";
+  $("#slLoad").textContent = "Load into " + tn; $("#slUnload").textContent = "Unload " + tn;
+  $("#slLoad").disabled = b || !p.canMove || t.slotEmpty;
+  $("#slUnload").disabled = $("#slAll").disabled = b || !p.canMove;
+  $("#slAll").classList.toggle("armed", !!slotCtx.unloadAll);
+  $("#slAll").textContent = slotCtx.unloadAll ? "Tap again to unload all" : "Unload all toolheads";
+  const moves = p.moves || [];
+  $("#slMoves").innerHTML = !p.canMove && p.online ? `<div class="faint">Load and unload work when the print is finished.</div>`
+    : moves.map(m => `<div class="mv ${m.status === "failed" ? "err" : m.status === "done" ? "ok" : "muted"}">${
+        m.status === "running" ? "▶" : m.status === "waiting" ? "⏱" : m.status === "done" ? "✓" : "⚠"} ${esc(m.label)}${
+        m.status === "waiting" ? " · waiting" : m.status === "running" ? "…" : m.error ? ": " + esc(m.error) : ""}</div>`).join("");
+  $("#slMsg").className = slotCtx.err ? "err" : "muted";
+  $("#slMsg").textContent = slotCtx.msg;
+}
+
+async function slotAct(action) {
+  const c = slotCtx; if (!c || c.busy) return;
+  c.busy = action; c.msg = action === "save" ? "Saving… a filament move that's running finishes first." : ""; c.err = false; fillSlot();
+  try {
+    await api("/api/phone/slot", { printer: c.printer, head: c.head, action,
+      material: $("#slMat").value, brand: $("#slBrand").value, subtype: $("#slSub2").value, color: c.color });
+    c.msg = action === "save" ? "Saved. The printer knows what's in this slot now." : action === "unloadall" ? "Unloading every toolhead." : "Added to the printer's moves.";
+  } catch (e) { c.msg = e.message; c.err = true; }
+  c.busy = false;
+  if (slotCtx === c) fillSlot();
+  refresh();
 }
 
 // The camera: a snapshot every few seconds; tapped, live H.264 video over WebRTC straight from the printer (smooth at
@@ -459,12 +644,18 @@ function fillCard(card, p) {
   if (p.bed) stats.push(`<span>${esc(p.bed)}</span>`);
   if (p.chamber) stats.push(`<span>${esc(p.chamber)}</span>`);
   $(".stats", card).innerHTML = stats.join("");
-  $(".tools", card).innerHTML = p.online ? p.tools.map(t => `
-    <div class="tool${t.active ? " active" : ""}">
+  const tools = p.online ? p.tools.map((t, h) => `
+    <div class="tool${t.active ? " active" : ""}"${t.ace != null ? ` data-h="${h}" role="button" aria-label="${esc(t.label)} filament"` : ""}>
       <div class="t">${esc(t.label)}</div>
       <div class="temp">${esc(t.temp || "–")}</div>
       <div class="fil">${t.color ? `<span class="dot" style="background:${esc(t.color)}"></span>` : ""}${esc(t.filament || "Empty")}</div>
+      ${t.grams ? `<div class="g">${esc(t.grams)}</div>` : ""}
     </div>`).join("") : "";
+  // Redrawn only when something changed: a tile replaced mid-tap loses the tap.
+  if ($(".tools", card).dataset.drawn !== tools) { $(".tools", card).dataset.drawn = tools; $(".tools", card).innerHTML = tools; }
+  const moving = (p.moves || []).filter(m => m.status === "running" || m.status === "waiting");
+  if (moving.length) $(".stats", card).innerHTML += `<span>⇅ ${esc(moving[0].label)}${moving[0].status === "running" ? "…" : " · waiting"}${moving.length > 1 ? ` (+${moving.length - 1})` : ""}</span>`;
+  if (slotCtx && slotCtx.printer === p.name) fillSlot();
   const b = busy[p.name] || p.busy;
   $(".pause", card).hidden = !p.canPause; $(".pause", card).disabled = b;
   $(".resume", card).hidden = !p.canResume; $(".resume", card).disabled = b;
@@ -582,21 +773,25 @@ async function showPrint(folder, plate) {
   if (!pr || !pr.project.plates[plate]) { $("#pr").innerHTML = `<div class="banner">That plate isn't in the Library any more.</div>`; return; }
   const p = pr.project, pl = p.plates[plate], multi = p.plates.length > 1;
   $("h1").textContent = multi ? (pl.name || "Plate " + (plate + 1)) : `#${p.number} ${p.name}`;
-  const keep = printCtx && printCtx.folder === folder && printCtx.plate === plate ? printCtx.printer : null;
-  printCtx = { folder, plate, printer: keep, check: null, bed: false, anyway: 0 };
-  $("#pr").innerHTML = `
+  const same = printCtx && printCtx.folder === folder && printCtx.plate === plate;
+  printCtx = { folder, plate, printer: same ? printCtx.printer : null, process: same ? printCtx.process : null, check: null, bed: false, anyway: 0 };
+  $("#pr").innerHTML = `<div class="split"><div>
     ${picImg("hero", folder, plateThumb(pr, plate))}
     <div class="card">
       ${multi ? `<div class="faint">#${p.number} ${esc(p.name)}</div>` : ""}
       <div class="row" style="margin-top:2px"><div class="grow muted">${dur(pl.estimatedSeconds)} · ${Math.round(pl.weightG)} g</div>${colours(pl.filaments.map(f => f.color))}</div>
-    </div>
+    </div></div><div>
     <h2>Printer</h2><div class="seg" id="printers"></div>
+    <div id="procBox" hidden><h2 style="margin-top:14px">Print profile</h2>
+      <select class="wide" id="proc" aria-label="Print profile"></select>
+      <div class="faint" style="margin:4px 2px 0">Another profile re-slices the plate for this print. The Library keeps it as it was.</div></div>
     <div class="card" id="checkCard" style="margin-top:14px" hidden></div>
     <div id="printActions" hidden>
       <label class="bed"><input type="checkbox" id="bed"> The bed is clear</label>
       <div class="buttons"><button class="primary grow" id="printBtn">Print</button><button class="grow" id="queueBtn">Add to queue</button></div>
       <div class="err" id="printErr"></div>
-    </div>`;
+    </div></div></div>`;
+  $("#proc").onchange = () => { printCtx.process = $("#proc").value || null; choosePrinter(printCtx.printer); };
   $("#bed").onchange = () => { printCtx.bed = $("#bed").checked; renderPrintButtons(); };
   $("#printBtn").onclick = doPrint;
   $("#queueBtn").onclick = doQueue;
@@ -629,10 +824,12 @@ async function choosePrinter(name) {
   renderPrintChoices();
   const card = $("#checkCard"); card.hidden = false; card.innerHTML = `<div class="faint">Checking ${esc(name)}…</div>`;
   $("#printActions").hidden = false; $("#printErr").textContent = "";
+  const process = printCtx.process;
   try {
-    const c = await api("/api/phone/check", { folder: printCtx.folder, plate: printCtx.plate, printer: name });
-    if (!printCtx || printCtx.printer !== name) return;
+    const c = await api("/api/phone/check", { folder: printCtx.folder, plate: printCtx.plate, printer: name, process });
+    if (!printCtx || printCtx.printer !== name || printCtx.process !== process) return;
     printCtx.check = c;
+    fillProcesses(c);
     card.innerHTML = `
       <div class="muted" style="margin-bottom:8px">${esc(c.summary)}</div>
       ${c.problem ? `<div class="err" style="margin:0 0 8px">${esc(c.problem)}</div>` : ""}
@@ -643,6 +840,21 @@ async function choosePrinter(name) {
           <div class="v ${r.ok && !r.verdict.includes("⚠") ? "ok" : "warn"}">${esc(r.verdict)}</div></div>`).join("")}`;
   } catch (e) { card.innerHTML = `<div class="err" style="margin:0">${esc(e.message)}</div>`; }
   renderPrintButtons();
+}
+
+// The print profile list: the one it was sliced with first, then your own print profiles (as the PC's Print window).
+function fillProcesses(c) {
+  const box = $("#procBox"), sel = $("#proc"); if (!box) return;
+  const list = c.processes || [];
+  const key = (c.sliced || "") + "|" + list.join("|");
+  if (sel.dataset.k !== key) {
+    sel.dataset.k = key;
+    sel.innerHTML = `<option value="">${esc(c.sliced ? c.sliced + " (as sliced)" : "As sliced")}</option>` +
+      list.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  }
+  if (printCtx.process && !list.includes(printCtx.process)) printCtx.process = null;
+  sel.value = printCtx.process || "";
+  box.hidden = list.length === 0;
 }
 
 function renderPrintButtons() {
@@ -669,7 +881,7 @@ async function doPrint() {
   $("#printBtn").disabled = $("#queueBtn").disabled = true;
   $("#printErr").textContent = c.action === "Reslice" ? "Re-slicing for " + name + " and starting…" : "Sending to " + name + "…";
   try {
-    await api("/api/print", { folder: printCtx.folder, plate: printCtx.plate, printer: name, moves: c.moves });
+    await api("/api/print", { folder: printCtx.folder, plate: printCtx.plate, printer: name, moves: c.moves, process: printCtx.process });
     toast("Printing on " + name + ".");
     location.hash = "#printers";
   } catch (e) { $("#printErr").textContent = e.message; renderPrintButtons(); }
@@ -679,7 +891,7 @@ async function doQueue() {
   const c = printCtx.check, name = printCtx.printer;
   $("#printBtn").disabled = $("#queueBtn").disabled = true;
   try {
-    const r = await api("/api/queue", { folder: printCtx.folder, plate: printCtx.plate, printer: name, moves: c.moves });
+    const r = await api("/api/queue", { folder: printCtx.folder, plate: printCtx.plate, printer: name, moves: c.moves, process: printCtx.process });
     toast(`Added to ${name}'s queue (${r.waiting} waiting).`);
     refreshQueue();
     history.back();
@@ -693,16 +905,54 @@ function showQueue() {
   renderQueue(); refreshQueue();
 }
 
-function renderQueue() {
+function renderQueue(force) {
   const el = $("#queue"); if (!el) return;
   const waiting = (queue || []).filter(q => q.status !== "done");
-  if (!waiting.length) { el.innerHTML = `<div class="faint">Nothing waiting.</div>`; return; }
+  if (!waiting.length) { el.innerHTML = `<div class="faint">Nothing waiting.</div>` + (qErr ? `<div class="err">${esc(qErr)}</div>` : ""); return; }
+  // Not redrawn by the timer while a button is armed, a change is on its way or a printer list is open (a redraw mid-tap
+  // loses the tap).
+  if (!force && (qBusy || Object.keys(qArmed).length || el.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
+  const names = (status?.printers || []).map(p => p.name);
   el.innerHTML = waiting.map(q => {
+    const k = q.folder + "|" + q.plate;
     const who = q.status === "printing" ? `● Printing on ${esc(q.printer || "")}` : `Waiting for ${esc(q.for || "any free printer")}`;
-    return `<div class="q">${picImg("thumb", q.folder, q.thumb || "cover.png")}
+    // Start now: the printer it waits for, or the first free one of its pool.
+    const target = q.status === "queued" ? (q.for ? current(q.for) : (q.poolPrinters || []).map(current).find(p => p?.canStart)) : null;
+    const opts = [...new Set([...(q.for ? [] : [""]), ...names])];
+    const btns = q.status !== "queued" ? "" : `<div class="qbtns">
+        <button data-q="up" data-k="${esc(k)}" aria-label="Move up">▲</button><button data-q="down" data-k="${esc(k)}" aria-label="Move down">▼</button>
+        <select data-q="assign" data-k="${esc(k)}" aria-label="Printer">${opts.map(n => `<option value="${esc(n)}"${(q.for || "") === n ? " selected" : ""}>${esc(n || "Any free printer")}</option>`).join("")}</select>
+        ${target?.canStart ? `<button data-q="start" data-k="${esc(k)}" data-p="${esc(target.name)}" class="${qArmed[k + "start"] ? "armed" : "primary"}">${qArmed[k + "start"] ? "Bed clear? Tap to start" : "Start on " + esc(target.name)}</button>` : ""}
+        <button data-q="remove" data-k="${esc(k)}" class="${qArmed[k + "remove"] ? "armed" : "danger"}">${qArmed[k + "remove"] ? "Tap again to remove" : "Remove"}</button>
+      </div>`;
+    return `<div class="q" style="align-items:flex-start">${picImg("thumb", q.folder, q.thumb || "cover.png")}
       <div class="main"><div class="title">#${q.number} ${esc(q.project)}${q.multiPlate ? " · " + esc(q.plateLabel) : ""}</div>
-      <div class="muted">${who}${q.seconds ? " · " + dur(q.seconds) : ""}</div></div>${colours(q.colors)}</div>`;
-  }).join("");
+      <div class="muted">${who}${q.seconds ? " · " + dur(q.seconds) : ""}</div>${btns}</div>${colours(q.colors)}</div>`;
+  }).join("") + `<div class="err" id="qErr">${esc(qErr)}</div>`;
+  el.querySelectorAll("button[data-q]").forEach(b => b.onclick = () => queueAct(b.dataset.q, b.dataset.k, b.dataset.p));
+  el.querySelectorAll("select[data-q]").forEach(s => s.onchange = () => queueAct("assign", s.dataset.k, s.value || null));
+}
+
+let qBusy = false, qArmed = {}, qErr = "";
+async function queueAct(action, k, printer) {
+  const [folder, plate] = [k.slice(0, k.lastIndexOf("|")), +k.slice(k.lastIndexOf("|") + 1)];
+  // Remove and start ask for a second tap (start: the bed has to be clear).
+  if (action === "remove" || action === "start") {
+    const a = k + action;
+    if (!qArmed[a]) {
+      Object.values(qArmed).forEach(clearTimeout);
+      qArmed = { [a]: setTimeout(() => { qArmed = {}; renderQueue(true); }, 5000) };
+      renderQueue(true); return;
+    }
+    Object.values(qArmed).forEach(clearTimeout); qArmed = {};
+  }
+  qBusy = true; qErr = "";
+  try {
+    if (action === "start") { await api("/api/queue/start", { folder, plate, printer }); toast("Started on " + printer + "."); }
+    else await api("/api/queue/edit", { action, folder, plate, printer: action === "assign" ? printer : null });
+  } catch (e) { qErr = e.message; }
+  qBusy = false;
+  await refreshQueue(); renderQueue(true); refresh();
 }
 
 function forget() { setKey(null); stopTimers(); stopAllRtc(); status = null; projects = null; showPair("Unpaired. To remove it from the server too: Server and clients → Remove."); }

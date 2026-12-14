@@ -191,6 +191,10 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
     Brush? _brush;
 
     public string Material { get => _material; private set => Set(ref _material, value); }
+    /// <summary>The parts behind <see cref="Material"/> and <see cref="Detail"/> (empty for an empty slot), for editing it.</summary>
+    public string Type { get; private set; } = "";
+    public string Brand { get; private set; } = "";
+    public string Subtype { get; private set; } = "";
     public string Detail { get => _detail; private set => Set(ref _detail, value); }
     public string FeedsText { get => _feeds; private set => Set(ref _feeds, value); }
     public bool IsEmpty { get => _isEmpty; private set => Set(ref _isEmpty, value); }
@@ -258,6 +262,7 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
         OnPropertyChanged(nameof(GramsText));
         Detail = IsEmpty ? "" : Unknown ? "No tag: set it in the slot" : brand;
         ColorBrush = IsEmpty ? null : color;
+        (Type, Brand, Subtype) = (IsEmpty ? "" : material, IsEmpty ? "" : brand, IsEmpty ? "" : sub);
         FeedsText = feeds.Count == 0 ? "" : "→ " + string.Join(", ", feeds.Order().Select(h => $"T{h}"));
     }
 }

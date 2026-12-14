@@ -463,25 +463,7 @@ public partial class SlotWindow : Window
             ? "Saving… it'll finish after the current filament move (the printer does one thing at a time)." : "Saving…");
         try
         {
-            await _p.MultiAce.SaveSlotAsync(_ace, _slot, material, brand, sub, _color);
-            // Keep a spool record bound to this slot in step, as MultiACE's own picker does.
-            var bound = J.Str((_p.Ace?["spool_binding"] as JsonObject)?[$"{_ace}_{_slot}"]);
-            if (bound != null)
-                await _p.GcodeAsync($"ACE_SPOOL_SET ID={bound} MATERIAL=\"{Q(material)}\" COLOR={_color[1..]} VENDOR=\"{Q(brand)}\" SUBTYPE=\"{Q(sub)}\"");
-            await _p.GcodeAsync("MULTIACE_REFRESH_OVERRIDES");
-
-            var landed = false;
-            for (var i = 0; i < 12 && !landed; i++)
-            {
-                var got = (await _p.SlotOverridesAsync())?[$"{_ace}_{_slot}"];
-                landed = got != null && J.Str(got["material"]) == material && J.Str(got["brand"]) == brand
-                         && string.Equals(J.Str(got["color"]), _color, StringComparison.OrdinalIgnoreCase);
-                if (!landed) await Task.Delay(500);
-            }
-            if (!landed) throw new MoonrakerException("MultiACE answered, but the slot didn't change");
-
-            // Pull the new info straight away so the spools on the card and here change now.
-            await _p.RefreshAceAsync();
+            await _p.SaveSlotAsync(_ace, _slot, material, brand, sub, _color);
             _hasOverride = true;
             RememberColor(_color);
             Status(InfoStatus, "Saved. The printer now knows this slot holds " + $"{brand} {material} {sub}".Trim() + ".");
@@ -628,13 +610,8 @@ public partial class SlotWindow : Window
 
     // Loads and unloads go into the printer's queue: one at a time, in order, visible here and on the card.
 
-    void EnqueueLoad(int ace, int slot, int head)
-    {
-        var mode = J.Str(_p.Ace?["mode"]);
-        _p.EnqueueMove($"Load slot {slot + 1} into T{head}", $"ACE_LOAD_HEAD HEAD={head} ACE={ace}" + (mode == "head" ? $" SLOT={slot}" : ""));
-    }
-
-    void EnqueueUnload(int head) => _p.EnqueueMove($"Unload T{head}", $"ACE_UNLOAD_HEAD HEAD={head}");
+    void EnqueueLoad(int ace, int slot, int head) => _p.EnqueueLoad(ace, slot, head);
+    void EnqueueUnload(int head) => _p.EnqueueUnload(head);
 
     void Load_Click(object sender, RoutedEventArgs e) { if (_head is { } h) EnqueueLoad(_ace, _slot, h); }
     void Unload_Click(object sender, RoutedEventArgs e) { if (_head is { } h) EnqueueUnload(h); }

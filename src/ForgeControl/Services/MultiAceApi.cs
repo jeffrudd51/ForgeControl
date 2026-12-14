@@ -113,6 +113,32 @@ public sealed class MultiAceApi(string host, int webPort)
     public async Task<bool?> EnablePersistentAsync() =>
         ParseEnabled(await SendAsync(Request(HttpMethod.Post, "debug-mode/enable")));
 
+    /// <summary>
+    /// Whether MultiACE can restart the whole printer itself ({"printer": false} on an install where its web service may
+    /// not reboot). Null when this MultiACE doesn't say. Moonraker's own machine.reboot doesn't work on the U1: it needs
+    /// root, which Moonraker doesn't have there.
+    /// </summary>
+    public async Task<bool?> CanRestartPrinterAsync()
+    {
+        try { return ParseFlag(await SendAsync(Request(HttpMethod.Get, "restart")), "printer"); }
+        catch (MoonrakerException) { return null; }
+    }
+
+    /// <summary>
+    /// Restarts the printer through MultiACE (as its own Restart button does). A refusal throws; a connection that drops
+    /// before the answer counts as the restart under way.
+    /// </summary>
+    public async Task RestartPrinterAsync()
+    {
+        try { await SendAsync(Request(HttpMethod.Post, "restart", new JsonObject { ["behavior"] = "printer" })); }
+        catch (HttpRequestException) { }
+        catch (TaskCanceledException) { }
+    }
+
+    /// <summary>{"name": true|false} → the value; anything else → null.</summary>
+    public static bool? ParseFlag(JsonNode? j, string name) =>
+        j?[name] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
+
     /// <summary>{"enabled": true|false} → the value; anything else → null.</summary>
     public static bool? ParseEnabled(JsonNode? j) =>
         j?["enabled"] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;

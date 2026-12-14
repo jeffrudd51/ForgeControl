@@ -3,6 +3,29 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.44: Your Printers on the iPad
+
+### Highlights
+
+- **More on the phone and iPad page.** Pick a print profile when you print from the Library, and manage the queue:
+  move a plate up or down, send it to another printer, start it (tap again to say the bed is clear) or remove it.
+- **Filament from the phone.** Tap a toolhead on a printer card to set what's in its ACE slot (material, brand, type
+  and colour), load it, unload it, or unload every toolhead. Load and unload wait until the print is finished.
+- **Save finished prints from the phone.** A finished print shows **Save to Library** (or **Add to its history** for
+  a reprint) and **Don't save**, just like the printer card.
+- **A wide layout for the iPad.** Printers and finished prints sit two across, the Library shows more pictures per
+  row, and the print screen puts the picture beside the printer and profile.
+
+### Changes and fixes
+
+- **Fixed:** the MultiACE update button could turn on persistent updates but not restart the printer. It now restarts
+  it through MultiACE, checks that it really did, and tells you to switch it off and on when it can't.
+- **The Filament window and the phone page share the same steps** for saving a slot and loading or unloading.
+
+### Clean-up
+
+- Code clean-up: filament slots and the phone page.
+
 ## 0.1.0-alpha.43: Pick Your Print Profile
 
 ### Highlights

@@ -411,8 +411,9 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         CanCancel = online && state is "printing" or "paused";
 
         CaptureMesh(state);
-        // Restarted to turn on persistent updates: once it has gone, check again as soon as it's back.
-        if (!online && _aceRestarting) { _aceRestarting = false; _aceChecked = DateTime.MinValue; }
+        // Waiting for a restart to turn on persistent updates: each time the link comes back, ask whether it really restarted.
+        if (online && _aceRestarting && _mr.LinkSince > _aceRestartAsked && _mr.LinkSince != _aceLinkSeen)
+        { _aceLinkSeen = _mr.LinkSince; _ = CheckAceRestartedAsync(); }
         if (online && DateTime.Now - _aceChecked > TimeSpan.FromHours(12)) CheckAceUpdate();
         DetectEvents(online, state, file, jobName);
         Changed?.Invoke();
@@ -423,6 +424,10 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     DateTime _aceChecked = DateTime.MinValue;
     string? _aceLatest, _aceCurrent, _aceUpdateNote;
     bool _aceUpdating, _aceRestarting;
+    /// <summary>When persistent updates were turned on and a restart asked for; the link seen since (checked once each).</summary>
+    DateTime _aceRestartAsked, _aceLinkSeen;
+    /// <summary>The MultiACE version that waits for the restart, to name it in the note.</summary>
+    string? _acePending;
     /// <summary>The printer keeps system changes across a restart (MultiACE's persistent updates); null = not known.</summary>
     bool? _acePersistent;
 
@@ -479,6 +484,16 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     async void UpdateMultiAce()
     {
         if (_aceUpdating) return;
+        if (_aceRestarting)
+        {
+            // Waiting for the restart: it may have happened (switched off and on), or not yet.
+            if (!await CheckAceRestartedAsync())
+            {
+                _aceUpdateNote = $"{Name} hasn't restarted yet. Switch it off and on, then click here to install MultiACE {_acePending}";
+                NotifyAceUpdate();
+            }
+            return;
+        }
         if (_aceUpdateNote != null) { _aceUpdateNote = null; NotifyAceUpdate(); return; }   // a finished note: click to dismiss
         if (_aceLatest == null) return;
         if (PrintState is "printing" or "paused" || AceMoving)
@@ -534,14 +549,13 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         {
             var on = await MultiAce.EnablePersistentAsync();
             if (on != true) throw new InvalidOperationException("MultiACE didn't turn persistent updates on.");
-            Log.Info($"{Name}: persistent updates turned on for a MultiACE update; restarting the printer");
             _acePersistent = true;
-            _aceChecked = DateTime.Now;         // no check until it has gone and come back (see _aceRestarting)
-            _aceRestarting = true;
-            try { await _mr.CallAsync("machine.reboot"); }
-            catch (MoonrakerException) { }     // the connection often drops before the answer: that's the restart
-            _aceUpdateNote = $"{Name} is restarting with persistent updates on: click again once it's back to install MultiACE {_aceLatest}";
+            _acePending = _aceLatest;
             _aceLatest = null;                  // the button comes back with the check after the restart
+            _aceChecked = DateTime.Now;
+            _aceRestartAsked = DateTime.Now;
+            _aceRestarting = true;
+            _aceUpdateNote = AceRestartNote(Name, _acePending, await RestartForAceAsync());
         }
         catch (Exception e)
         {
@@ -550,6 +564,64 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         }
         finally { _aceUpdating = false; NotifyAceUpdate(); }
     }
+
+    public enum AceRestart { Restarting, SwitchOffAndOn, Refused }
+
+    /// <summary>
+    /// Restarts the printer through MultiACE (Moonraker's own reboot needs root, which it doesn't have on the U1). Where
+    /// MultiACE can't restart this printer, or it refuses, the printer has to be switched off and on by hand.
+    /// </summary>
+    async Task<AceRestart> RestartForAceAsync()
+    {
+        if (await MultiAce.CanRestartPrinterAsync() == false)
+        {
+            Log.Info($"{Name}: persistent updates turned on; MultiACE can't restart this printer, so it needs switching off and on");
+            return AceRestart.SwitchOffAndOn;
+        }
+        try
+        {
+            await MultiAce.RestartPrinterAsync();
+            Log.Info($"{Name}: persistent updates turned on; restarting the printer through MultiACE");
+            return AceRestart.Restarting;
+        }
+        catch (MoonrakerException e)
+        {
+            Log.Warn($"{Name}: persistent updates turned on, but MultiACE didn't restart the printer", e);
+            return AceRestart.Refused;
+        }
+    }
+
+    /// <summary>What the update button says while it waits for the restart that makes persistent updates count.</summary>
+    public static string AceRestartNote(string name, string? version, AceRestart how) => how switch
+    {
+        AceRestart.Restarting => $"{name} is restarting with persistent updates on. Once it's back, click here to install MultiACE {version}",
+        AceRestart.Refused => $"Persistent updates are on, but {name} didn't restart. Switch it off and on, then click here to install MultiACE {version}",
+        _ => $"Persistent updates are on. MultiACE can't restart {name} itself: switch it off and on, then click here to install MultiACE {version}",
+    };
+
+    /// <summary>
+    /// Whether the printer restarted since persistent updates were turned on (its uptime is shorter than the wait). If
+    /// so, the wait ends and the update check runs again, which brings the install button back.
+    /// </summary>
+    async Task<bool> CheckAceRestartedAsync()
+    {
+        if (!_aceRestarting || !IsOnline) return false;
+        double? up = null;
+        try { up = J.Num((await _mr.CallAsync("machine.proc_stats"))?["system_uptime"]); }
+        catch (Exception e) { Log.Warn($"{Name}: couldn't read the printer's uptime", e); }
+        if (!RestartedSince(up, DateTime.Now, _aceRestartAsked)) return false;
+        Log.Info($"{Name}: restarted with persistent updates on; checking for the MultiACE update again");
+        _aceRestarting = false;
+        _acePending = null;
+        _aceUpdateNote = null;
+        _aceChecked = DateTime.MinValue;
+        CheckAceUpdate();
+        return true;
+    }
+
+    /// <summary>The printer's uptime (seconds) says it started after <paramref name="asked"/>.</summary>
+    public static bool RestartedSince(double? uptimeSeconds, DateTime now, DateTime asked) =>
+        uptimeSeconds is { } up && now - TimeSpan.FromSeconds(up) > asked;
 
     // ---- runout backup ------------------------------------------------------------------------
 
@@ -1133,6 +1205,45 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Runs G-code; Moonraker answers when it has finished (a filament swap takes minutes).</summary>
     public Task<JsonNode?> GcodeAsync(string script, int timeoutSeconds = 120) =>
         _mr.CallAsync("printer.gcode.script", new JsonObject { ["script"] = script }, timeoutSeconds);
+
+    /// <summary>Loads a slot into a toolhead (queued, one move at a time).</summary>
+    public void EnqueueLoad(int ace, int slot, int head) =>
+        EnqueueMove($"Load slot {slot + 1} into T{head}", $"ACE_LOAD_HEAD HEAD={head} ACE={ace}" + (J.Str(Ace?["mode"]) == "head" ? $" SLOT={slot}" : ""));
+
+    /// <summary>Unloads a toolhead back to its slot (queued).</summary>
+    public void EnqueueUnload(int head) => EnqueueMove($"Unload T{head}", $"ACE_UNLOAD_HEAD HEAD={head}");
+
+    /// <summary>
+    /// Sets what's in an ACE slot by hand (MultiACE's slot override), keeps a spool bound to the slot in step, and waits
+    /// until MultiACE has it. Used by the Filament window and the phone. <paramref name="color"/> is "#RRGGBB".
+    /// </summary>
+    public async Task SaveSlotAsync(int ace, int slot, string material, string brand, string subtype, string color)
+    {
+        material = material.Trim().ToUpperInvariant();
+        brand = brand.Trim() is { Length: > 0 } b ? b : "Generic";
+        subtype = subtype.Trim();
+        if (material.Length == 0) throw new ArgumentException("Pick a material.");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$")) throw new ArgumentException("That isn't a colour.");
+        static string Q(string s) => s.Replace("\"", "");
+        await MultiAce.SaveSlotAsync(ace, slot, material, brand, subtype, color);
+        // Keep a spool record bound to this slot in step, as MultiACE's own picker does.
+        var bound = J.Str((Ace?["spool_binding"] as JsonObject)?[$"{ace}_{slot}"]);
+        if (bound != null)
+            await GcodeAsync($"ACE_SPOOL_SET ID={bound} MATERIAL=\"{Q(material)}\" COLOR={color[1..]} VENDOR=\"{Q(brand)}\" SUBTYPE=\"{Q(subtype)}\"");
+        await GcodeAsync("MULTIACE_REFRESH_OVERRIDES");
+
+        var landed = false;
+        for (var i = 0; i < 12 && !landed; i++)
+        {
+            var got = (await SlotOverridesAsync())?[$"{ace}_{slot}"];
+            landed = got != null && J.Str(got["material"]) == material && J.Str(got["brand"]) == brand
+                     && string.Equals(J.Str(got["color"]), color, StringComparison.OrdinalIgnoreCase);
+            if (!landed) await Task.Delay(500);
+        }
+        if (!landed) throw new MoonrakerException("MultiACE answered, but the slot didn't change");
+        // Pull the new info straight away so the spools on the card change now.
+        await RefreshAceAsync();
+    }
 
     /// <summary>MultiACE's saved hand-set slots ("ace_slot" → material, brand, subtype, color).</summary>
     public async Task<JsonObject?> SlotOverridesAsync()

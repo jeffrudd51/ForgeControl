@@ -64,5 +64,36 @@ public class DryingAndUpdateTests
                      ForgeControl.ViewModels.PrinterViewModel.NextAceStep(null));
     }
 
+    [Fact]
+    public void Multiace_says_whether_it_can_restart_the_printer()
+    {
+        Assert.True(MultiAceApi.ParseFlag(JsonNode.Parse("""{"firmware":true,"printer":true}"""), "printer"));
+        Assert.False(MultiAceApi.ParseFlag(JsonNode.Parse("""{"firmware":true,"printer":false}"""), "printer"));
+        Assert.Null(MultiAceApi.ParseFlag(JsonNode.Parse("""{"detail":"Not Found"}"""), "printer"));
+    }
+
+    [Fact]
+    public void Only_a_real_restart_ends_the_wait_for_persistent_updates()
+    {
+        var asked = new DateTime(2026, 12, 13, 12, 0, 0);
+        var now = asked.AddMinutes(3);
+        // Up for a minute: it started after persistent updates were turned on.
+        Assert.True(ForgeControl.ViewModels.PrinterViewModel.RestartedSince(60, now, asked));
+        // Up for days: only Klipper restarted, or nothing did.
+        Assert.False(ForgeControl.ViewModels.PrinterViewModel.RestartedSince(3 * 86400, now, asked));
+        Assert.False(ForgeControl.ViewModels.PrinterViewModel.RestartedSince(null, now, asked));
+    }
+
+    [Fact]
+    public void A_printer_multiace_cant_restart_is_switched_off_and_on()
+    {
+        var note = ForgeControl.ViewModels.PrinterViewModel.AceRestartNote("Codsworth", "2.00",
+                       ForgeControl.ViewModels.PrinterViewModel.AceRestart.SwitchOffAndOn);
+        Assert.Contains("switch it off and on", note);
+        Assert.Contains("2.00", note);
+        Assert.Contains("is restarting", ForgeControl.ViewModels.PrinterViewModel.AceRestartNote("Wadsworth", "2.00",
+                       ForgeControl.ViewModels.PrinterViewModel.AceRestart.Restarting));
+    }
+
     static (string?, string?, bool) Trim((string? Current, string? Latest, bool Available, string Status) r) => (r.Current, r.Latest, r.Available);
 }

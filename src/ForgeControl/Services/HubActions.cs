@@ -507,7 +507,7 @@ public static class HubActions
         });
     }
 
-    static List<PendingJob> PendingList(AppSettings s)
+    internal static List<PendingJob> PendingList(AppSettings s)
     {
         var root = s.ProjectsFolder;
         return TheApp.Printers.SelectMany(pr => Staging.Pending(pr.Name)).Select(j => new PendingJob(
