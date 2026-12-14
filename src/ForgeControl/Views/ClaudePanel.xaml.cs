@@ -233,7 +233,7 @@ public partial class ClaudePanel : UserControl
         }
     }
 
-    static string ShortError(string reason)
+    internal static string ShortError(string reason)
     {
         if (reason.Contains("login", StringComparison.OrdinalIgnoreCase) || reason.Contains("auth", StringComparison.OrdinalIgnoreCase))
             return "Claude isn't signed in on this PC. Open a terminal, run \"claude\", sign in, then try again.";
@@ -428,7 +428,7 @@ public partial class ClaudePanel : UserControl
     }
 
     /// <summary>One readable line for a tool call.</summary>
-    static string Describe(string name, JsonObject input)
+    internal static string Describe(string name, JsonObject input)
     {
         string? S(string k) => input[k]?.ToString();
         string F(string? path) => path == null ? "" : Path.GetFileName(path.TrimEnd('\\', '/'));
@@ -466,9 +466,9 @@ public partial class ClaudePanel : UserControl
         return s.Length > 90 ? s[..90] + "…" : s;
     }
 
-    void OnPermission(string requestId, string tool, JsonObject input, JsonArray? suggestions)
+    /// <summary>A permission question in words: the heading and what exactly would run or change.</summary>
+    internal static (string Heading, string Detail) PermissionText(string tool, JsonObject input)
     {
-        _live = null;
         var detail = tool is "Bash" or "PowerShell" ? input["command"]?.ToString() ?? ""
                    : input["file_path"]?.ToString() is { } fp ? fp + (input["content"] != null ? "\n(new file content)" : "")
                    : input.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
@@ -480,6 +480,13 @@ public partial class ClaudePanel : UserControl
             _ => $"Claude wants to use {Describe(tool, input)}:",
         };
         if ((tool is "Bash" or "PowerShell") && input["description"]?.ToString() is { Length: > 0 } why) heading = $"Claude wants to: {why}";
+        return (heading, detail);
+    }
+
+    void OnPermission(string requestId, string tool, JsonObject input, JsonArray? suggestions)
+    {
+        _live = null;
+        var (heading, detail) = PermissionText(tool, input);
         suggestions = ClaudeRules.Broaden(suggestions);
         // What "Always allow" would save, in words: e.g. "PowerShell: Get-Content *"
         var rules = suggestions?.OfType<JsonObject>().SelectMany(s => (s["rules"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())

@@ -134,12 +134,15 @@ public sealed class ClaudeSession : IDisposable
         }
     }
 
-    public void Send(string text)
+    public void Send(string text) => Send(JsonValue.Create(text)!);
+
+    /// <summary>A message with content blocks (text and pictures), or a plain string.</summary>
+    public void Send(JsonNode content)
     {
         Write(new JsonObject
         {
             ["type"] = "user",
-            ["message"] = new JsonObject { ["role"] = "user", ["content"] = text },
+            ["message"] = new JsonObject { ["role"] = "user", ["content"] = content },
         });
         SetBusy(true);
     }

@@ -60,7 +60,7 @@ public static class ClaudeWorkspace
     /// Claude Code approves what looks safe on its own, and it can't tell that a POST to a printer's address runs G-code,
     /// so anything that acts on a printer, deletes files or changes the Library is listed here.
     /// </summary>
-    public static string WritePermissions(AppSettings s, bool trusted = false)
+    public static string WritePermissions(AppSettings s, bool trusted = false, string file = "permissions.json")
     {
         var allow = new JsonArray();
         // ForgeControl's own tools do their checks and keep to their limits themselves: no card (unless asked to ask for everything).
@@ -70,7 +70,7 @@ public static class ClaudeWorkspace
             // Trust for this session: nothing asks (the person turned it on, it ends with the session or after a few hours).
             var all = new JsonObject { ["permissions"] = new JsonObject { ["allow"] = new JsonArray("mcp__forgecontrol") } };
             Directory.CreateDirectory(Folder);
-            var tf = Path.Combine(Folder, "permissions.json");
+            var tf = Path.Combine(Folder, file);
             File.WriteAllText(tf, all.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
             return tf;
         }
@@ -95,9 +95,9 @@ public static class ClaudeWorkspace
         }
         var cfg = new JsonObject { ["permissions"] = new JsonObject { ["allow"] = allow, ["ask"] = ask } };
         Directory.CreateDirectory(Folder);
-        var file = Path.Combine(Folder, "permissions.json");
-        File.WriteAllText(file, cfg.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
-        return file;
+        var path = Path.Combine(Folder, file);
+        File.WriteAllText(path, cfg.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+        return path;
     }
 
     static string Instructions(AppSettings s)

@@ -3,6 +3,24 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.45: Claude on Your Phone
+
+### Highlights
+
+- **Claude on the phone and iPad page.** A new **Claude** tab chats with Claude on the server, apart from the PC's
+  Claude panel. Ask about your printers, prints and models from anywhere.
+- **Send photos.** Tap 📷 to add up to four photos, for example a print that went wrong. They're made smaller on the
+  phone first and kept on the server, so Claude can use them too.
+- **It asks first.** When Claude wants to do something to a printer, an **Allow** / **Deny** card shows on the page.
+
+### Changes and fixes
+
+- **Stop** interrupts Claude, and **New chat** (tap twice) starts again. The chat is kept when ForgeControl restarts.
+
+### Clean-up
+
+- Code clean-up: the Claude panel and the phone page share their wording.
+
 ## 0.1.0-alpha.44: Your Printers on the iPad
 
 ### Highlights

@@ -69,6 +69,21 @@ public static class PhoneServer
 
         app.MapPost("/api/phone/webrtc/{printer}", (string printer, HttpRequest req) => RelayWebRtc(printer, req, s));
 
+        // The Claude chat: read it (waits up to 25 s for something new after $rev), send, answer a question, stop, start again.
+        app.MapGet("/api/phone/chat", async (int? rev) =>
+        {
+            var (view, waiter) = await Ui(() => (PhoneChat.View(), PhoneChat.Waiter));
+            if (rev != view.Rev) return view;
+            if (await Task.WhenAny(waiter, Task.Delay(25000)) == waiter) await Task.Delay(150);   // gather a burst of text
+            return await Ui(PhoneChat.View);
+        });
+        app.MapPost("/api/phone/chat", (PhoneChatSend r, HttpContext ctx) => Ui<IResult>(() =>
+            PhoneChat.Send(r, Who(ctx)) is { } why ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneChat.View())));
+        app.MapPost("/api/phone/chat/answer", (PhoneChatAnswer r, HttpContext ctx) => Ui<IResult>(() =>
+            PhoneChat.Answer(r, Who(ctx)) is { } why ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneChat.View())));
+        app.MapPost("/api/phone/chat/stop", () => Ui(() => { PhoneChat.Stop(); return PhoneChat.View(); }));
+        app.MapPost("/api/phone/chat/new", () => Ui(() => { PhoneChat.NewChat(); return PhoneChat.View(); }));
+
         app.MapPost("/api/phone/action", (PhoneActionRequest r, HttpContext ctx) => Ui<IResult>(() =>
         {
             if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } p)
@@ -79,6 +94,8 @@ public static class PhoneServer
             return Results.Json(new SaveReply("", "Done."));
         }));
     }
+
+    static string? Who(HttpContext ctx) => (ctx.Items["client"] as PairedClient)?.Name;
 
     static PhonePrinter Describe(PrinterViewModel p, AppSettings s)
     {

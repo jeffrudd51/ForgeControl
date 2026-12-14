@@ -98,6 +98,34 @@ button:disabled { opacity: .45; cursor: default; }
 .tile .txt { padding: 8px 10px 10px; }
 .tile .title { font-size: 14px; }
 .hero { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--soft); border-radius: 10px; display: block; margin-bottom: 12px; }
+.chatwrap { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; min-height: calc(100vh - 150px - env(safe-area-inset-bottom)); }
+#chat { flex: 1; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+.msg { padding: 10px 12px; border-radius: 14px; max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.you { align-self: flex-end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; }
+.msg.claude { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg code { font: 13px ui-monospace, Consolas, monospace; background: var(--soft); padding: 0 4px; border-radius: 4px; }
+.msg.you code { background: rgba(255,255,255,.2); }
+.msg .ph { font-size: 12px; opacity: .85; margin-top: 4px; }
+.step { font-size: 13px; color: var(--ink3); padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step.failed { color: var(--red); }
+.note { font-size: 13px; color: var(--ink3); text-align: center; }
+.note.error { color: var(--red); }
+.ask { border-color: var(--amber); margin: 0; }
+.ask pre { font: 12px ui-monospace, Consolas, monospace; background: var(--soft); padding: 8px; border-radius: 6px; white-space: pre-wrap;
+  overflow-wrap: anywhere; max-height: 220px; overflow: auto; margin: 8px 0 0; }
+.composer { position: sticky; bottom: calc(62px + env(safe-area-inset-bottom)); background: var(--bg); padding: 8px 0 4px; border-top: 1px solid var(--line); }
+.composer .row { align-items: flex-end; }
+.composer textarea { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); resize: none; max-height: 160px; }
+.pick { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; background: var(--soft); border: 1px solid var(--line);
+  font-size: 20px; cursor: pointer; flex: none; }
+.chatpics { display: flex; gap: 6px; flex-wrap: wrap; }
+.chatpics:not(:empty) { margin-bottom: 8px; }
+.chatpics div { position: relative; }
+.chatpics img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; display: block; }
+.chatpics button { position: absolute; top: -6px; right: -6px; min-height: 0; padding: 0; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; }
+.chatfoot { margin-top: 4px; }
+.chatfoot button { min-height: 32px; padding: 4px 10px; font-weight: 400; font-size: 13px; }
 .plate { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
 .plate:first-child { border-top: none; }
 .plate .thumb { width: 64px; height: 64px; }
@@ -162,6 +190,7 @@ select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
   <a href="#printers" data-tab="printers"><span class="i">🖨</span>Printers</a>
   <a href="#library" data-tab="library"><span class="i">📚</span>Library</a>
   <a href="#queue" data-tab="queue"><span class="i">☰</span>Queue<span class="badge" id="qbadge" hidden></span></a>
+  <a href="#claude" data-tab="claude"><span class="i">✦</span>Claude</a>
 </nav>
 <div class="toast" id="toast" hidden></div>
 <script>
@@ -281,6 +310,7 @@ function route() {
   else if (tab === "project") showProject(a);
   else if (tab === "print") showPrint(a, +b);
   else if (tab === "queue") showQueue();
+  else if (tab === "claude") showClaude();
   else showPrinters();
   window.scrollTo(0, 0);
 }
@@ -953,6 +983,150 @@ async function queueAct(action, k, printer) {
   } catch (e) { qErr = e.message; }
   qBusy = false;
   await refreshQueue(); renderQueue(true); refresh();
+}
+
+// ---- Claude: a chat with Claude Code on the server, with photos ------------------------------------------
+let chat = null, chatPolling = false, chatPhotos = [], chatNewArmed = 0;
+const fine = matchMedia("(pointer: fine)");
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>")
+  .replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g, "$1");
+
+function showClaude() {
+  view = "claude";
+  $("#app").innerHTML = head("Claude") + `<div class="chatwrap">
+    <div class="faint" style="margin:-4px 2px 12px">Claude runs on ${esc(status?.server || "the server")}, apart from the PC's Claude panel.
+      It asks here before it does anything to a printer.</div>
+    <div id="chat">${chat ? "" : `<div class="banner">Loading…</div>`}</div>
+    <div class="composer">
+      <div id="chatPics" class="chatpics"></div>
+      <div class="err" id="chatErr" style="margin:0 0 6px"></div>
+      <div class="row">
+        <label class="pick" aria-label="Add a photo">📷<input type="file" id="chatFile" accept="image/*" multiple hidden></label>
+        <textarea id="chatText" rows="1" placeholder="Ask Claude…" aria-label="Message"></textarea>
+        <button class="primary" id="chatSend">Send</button>
+      </div>
+      <div class="row chatfoot"><span id="chatStatus" class="faint grow"></span>
+        <button id="chatStop" hidden>Stop</button><button id="chatNew">New chat</button></div>
+    </div></div>`;
+  const t = $("#chatText");
+  t.oninput = autosize;
+  t.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && fine.matches) { e.preventDefault(); sendChat(); } };
+  $("#chatSend").onclick = sendChat;
+  $("#chatFile").onchange = addPhotos;
+  $("#chatStop").onclick = async () => { try { setChat(await api("/api/phone/chat/stop", {})); } catch (e) { $("#chatErr").textContent = e.message; } };
+  $("#chatNew").onclick = newChat;
+  $("#chat").onclick = answerAsk;
+  drawChatPics();
+  if (chat) renderChat(true);
+  pollChat();
+}
+
+function autosize() { const t = $("#chatText"); if (!t) return; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 160) + "px"; }
+
+async function pollChat() {
+  if (chatPolling) return;
+  chatPolling = true;
+  while (view === "claude" && getKey()) {
+    try { const v = await api("/api/phone/chat?rev=" + (chat ? chat.rev : 0)); if (view === "claude") setChat(v); }
+    catch (e) {
+      const s = $("#chatStatus"); if (s) s.textContent = "Can't reach the server: " + e.message;
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
+  chatPolling = false;
+}
+
+function setChat(v) {
+  const same = chat && chat.rev === v.rev;
+  chat = v;
+  if (!same && view === "claude") renderChat();
+}
+
+function renderChat(first) {
+  const box = $("#chat"); if (!box || !chat) return;
+  const atEnd = first || innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
+  box.innerHTML = chat.items.length ? chat.items.map(chatItem).join("")
+    : `<div class="note">Ask anything about your printers, prints or models. Add a photo of a print to ask what went wrong.</div>`;
+  const s = $("#chatStatus");
+  if (s) s.textContent = chat.items.some(i => i.kind === "ask" && i.state === "waiting") ? "Claude is waiting for your answer above."
+    : chat.busy ? "Claude is working…" : chat.status === "Ready" ? "" : chat.status;
+  const stop = $("#chatStop"); if (stop) stop.hidden = !chat.busy;
+  if (atEnd) scrollTo(0, document.documentElement.scrollHeight);
+}
+
+function chatItem(i) {
+  switch (i.kind) {
+    case "you": return `<div class="msg you">${md(i.text)}${i.detail ? `<div class="ph">${esc(i.detail)}</div>` : ""}</div>`;
+    case "claude": return `<div class="msg claude">${md(i.text)}${i.state === "live" ? " ▍" : ""}</div>`;
+    case "tool": return `<div class="step ${i.state === "failed" ? "failed" : ""}">${i.state === "running" ? "⋯" : i.state === "failed" ? "✗" : "✓"} ${esc(i.text)}</div>`;
+    case "ask": return `<div class="card ask"><b>${esc(i.text)}</b>${i.detail ? `<pre>${esc(i.detail)}</pre>` : ""}
+      ${i.state === "waiting"
+        ? `<div class="buttons"><button class="primary" data-ask="${i.id}" data-allow="1">Allow</button><button data-ask="${i.id}" data-allow="0">Deny</button></div>`
+        : `<div class="faint" style="margin-top:8px">${i.state === "allowed" ? "✓ Allowed" : i.state === "denied" ? "✗ Denied" : "No longer waiting"}</div>`}</div>`;
+    case "error": return `<div class="note error">${esc(i.text)}</div>`;
+    default: return `<div class="note">${esc(i.text)}</div>`;
+  }
+}
+
+async function answerAsk(e) {
+  const b = e.target.closest("button[data-ask]"); if (!b) return;
+  b.parentElement.querySelectorAll("button").forEach(x => x.disabled = true);
+  try { setChat(await api("/api/phone/chat/answer", { id: +b.dataset.ask, allow: b.dataset.allow === "1" })); }
+  catch (er) { toast(er.message); b.parentElement.querySelectorAll("button").forEach(x => x.disabled = false); }
+}
+
+async function sendChat() {
+  const t = $("#chatText"), text = t.value.trim();
+  if (!text && !chatPhotos.length) return;
+  if (chat?.busy) { $("#chatErr").textContent = "Claude is still working: wait, or tap Stop first."; return; }
+  $("#chatSend").disabled = true; $("#chatErr").textContent = "";
+  try {
+    setChat(await api("/api/phone/chat", { text, photos: chatPhotos }));
+    t.value = ""; chatPhotos = []; drawChatPics(); autosize();
+    scrollTo(0, document.documentElement.scrollHeight);
+  } catch (e) { $("#chatErr").textContent = e.message; }
+  $("#chatSend").disabled = false;
+}
+
+async function newChat() {
+  const b = $("#chatNew");
+  if (!chatNewArmed) {
+    b.textContent = "Tap again: clear the chat"; b.classList.add("armed");
+    chatNewArmed = setTimeout(() => { chatNewArmed = 0; if ($("#chatNew")) { b.textContent = "New chat"; b.classList.remove("armed"); } }, 4000);
+    return;
+  }
+  clearTimeout(chatNewArmed); chatNewArmed = 0;
+  b.textContent = "New chat"; b.classList.remove("armed");
+  try { setChat(await api("/api/phone/chat/new", {})); } catch (e) { $("#chatErr").textContent = e.message; }
+}
+
+// Photos are made smaller on the phone (longest side 1568 px, JPEG) before they're sent: quicker, and plenty for Claude.
+function shrink(file) {
+  return new Promise((ok, fail) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("That photo couldn't be opened.")); };
+    img.src = url;
+  });
+}
+async function addPhotos(e) {
+  const files = [...e.target.files]; e.target.value = "";
+  $("#chatErr").textContent = "";
+  for (const f of files) {
+    if (chatPhotos.length >= 4) { $("#chatErr").textContent = "Up to 4 photos at a time."; break; }
+    try { chatPhotos.push(await shrink(f)); } catch (er) { $("#chatErr").textContent = er.message; }
+  }
+  drawChatPics();
+}
+function drawChatPics() {
+  const box = $("#chatPics"); if (!box) return;
+  box.innerHTML = chatPhotos.map((p, n) => `<div><img src="${p}" alt=""><button data-n="${n}" aria-label="Remove the photo">✕</button></div>`).join("");
+  box.querySelectorAll("button").forEach(b => b.onclick = () => { chatPhotos.splice(+b.dataset.n, 1); drawChatPics(); });
 }
 
 function forget() { setKey(null); stopTimers(); stopAllRtc(); status = null; projects = null; showPair("Unpaired. To remove it from the server too: Server and clients → Remove."); }
