@@ -120,8 +120,9 @@ public static class SlicerPayload
         }
     }
 
-    /// <summary>Ends any slicer still running from that folder (its files can't be replaced while it runs).</summary>
-    static void CloseSlicers(string folder)
+    /// <summary>Ends any slicer still running from that folder (its files can't be replaced while it runs, and with
+    /// ForgeControl closed one still running there is left over: nothing shows it).</summary>
+    internal static void CloseSlicers(string folder)
     {
         foreach (var p in Process.GetProcessesByName("orca-slicer"))
         {

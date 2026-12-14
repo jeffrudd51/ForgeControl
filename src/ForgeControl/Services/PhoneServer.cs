@@ -84,6 +84,71 @@ public static class PhoneServer
         app.MapPost("/api/phone/chat/stop", () => Ui(() => { PhoneChat.Stop(); return PhoneChat.View(); }));
         app.MapPost("/api/phone/chat/new", () => Ui(() => { PhoneChat.NewChat(); return PhoneChat.View(); }));
 
+        // The Slice tab: a model goes up (or one is picked from the Library), is sliced here, and its plates saved to the Library.
+        app.MapGet("/api/phone/slice", () => Ui(PhoneSlicer.View));
+        app.MapGet("/api/phone/slice/options", () => Ui(PhoneSlicer.OptionsAsync).Unwrap());
+        app.MapGet("/api/phone/slice/models", async () =>
+            string.IsNullOrEmpty(s.ProjectsFolder) ? Results.Json(new List<PhoneSliceModel>())
+                : Results.Json(await Task.Run(() => PhoneSlicer.Models(s.ProjectsFolder))));
+        app.MapPost("/api/phone/slice/upload", async (HttpRequest req, HttpContext ctx) =>
+        {
+            var name = System.IO.Path.GetFileName(req.Query["name"].ToString()).Trim();
+            if (name.Length == 0 || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+                return Results.Json(new HubError("Bad file name."), statusCode: 400);
+            if (PhoneSlicer.FileProblem(name) is { } bad) return Results.Json(new HubError(bad), statusCode: 415);
+            if (await Ui(() => PhoneSlicer.Busy)) return Results.Json(new HubError("A slice is running. Stop it or wait for it first."), statusCode: 409);
+            var dir = await Ui(PhoneSlicer.NewFolder);
+            var file = System.IO.Path.Combine(dir, name);
+            try
+            {
+                await using (var f = System.IO.File.Create(file + ".part")) await req.Body.CopyToAsync(f, ctx.RequestAborted);
+                System.IO.File.Move(file + ".part", file);
+            }
+            catch (Exception e)
+            {
+                try { System.IO.Directory.Delete(dir, true); } catch { }
+                return Results.Json(new HubError("The file didn't arrive: " + e.Message), statusCode: 400);
+            }
+            var why = await Ui(() => PhoneSlicer.ChooseAsync(file, null, null, Who(ctx))).Unwrap();
+            if (why != null) { try { System.IO.Directory.Delete(dir, true); } catch { } return Results.Json(new HubError(why), statusCode: 409); }
+            return Results.Json(await Ui(PhoneSlicer.View));
+        });
+        app.MapPost("/api/phone/slice/library", async (PhoneSliceChoose r, HttpContext ctx) =>
+        {
+            var root = s.ProjectsFolder;
+            if (string.IsNullOrEmpty(root) || r.Folder.Contains("..") || r.Folder.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0
+                || ProjectStore.Load(System.IO.Path.Combine(root, r.Folder)) is not { } p)
+                return Results.Json(new HubError("No such project."), statusCode: 404);
+            if (PhoneSlicer.ModelOf(p) is not { } model) return Results.Json(new HubError("That project has no model to slice."), statusCode: 409);
+            var why = await Ui(() => PhoneSlicer.ChooseAsync(model, p.FolderName, p.Title, Who(ctx))).Unwrap();
+            return why != null ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(await Ui(PhoneSlicer.View));
+        });
+        app.MapPost("/api/phone/slice/start", (PhoneSliceStart r, HttpContext ctx) => Ui<IResult>(() =>
+            PhoneSlicer.Start(r, Who(ctx)) is { } why ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneSlicer.View())));
+        app.MapPost("/api/phone/slice/stop", () => Ui(() => { PhoneSlicer.Stop(); return PhoneSlicer.View(); }));
+        app.MapPost("/api/phone/slice/clear", () => Ui(() =>
+            PhoneSlicer.Busy ? Results.Json(new HubError("Stop the slice first."), statusCode: 409) : Results.Json(Clear())));
+        app.MapGet("/api/phone/slice/plate/{n:int}", (int n) => Ui<IResult>(() =>
+            PhoneSlicer.Picture(n) is { Length: > 0 } png ? Results.File(png, "image/png") : Results.NotFound()));
+        app.MapPost("/api/phone/slice/save", async (PhoneSliceSave r, HttpContext ctx) =>
+        {
+            var root = s.ProjectsFolder;
+            if (string.IsNullOrEmpty(root) || !System.IO.Directory.Exists(root))
+                return Results.Json(new HubError("The server has no Library folder."), statusCode: 503);
+            try
+            {
+                var folder = await Ui(() => PhoneSlicer.SaveAsync(r, root, Who(ctx))).Unwrap();
+                await Ui(() =>
+                {
+                    (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
+                    Views.ProjectWindow.Refresh(System.IO.Path.Combine(root, folder));
+                    return true;
+                });
+                return Results.Json(new SaveReply(folder, $"Saved in the Library as {folder}."));
+            }
+            catch (Exception e) { return Results.Json(new HubError(e.Message), statusCode: 409); }
+        });
+
         app.MapPost("/api/phone/action", (PhoneActionRequest r, HttpContext ctx) => Ui<IResult>(() =>
         {
             if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } p)
@@ -96,6 +161,8 @@ public static class PhoneServer
     }
 
     static string? Who(HttpContext ctx) => (ctx.Items["client"] as PairedClient)?.Name;
+
+    static PhoneSliceView Clear() { PhoneSlicer.Clear(); return PhoneSlicer.View(); }
 
     static PhonePrinter Describe(PrinterViewModel p, AppSettings s)
     {

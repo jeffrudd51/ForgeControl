@@ -53,9 +53,11 @@ public static class ClaudeSlicer
 
     /// <summary>
     /// Puts <paramref name="changes"/> (setting → value) into the process, for this slice only. Only settings the
-    /// process has can be changed; a per-toolhead list gets the value for every toolhead. Returns "setting: old → new" lines.
+    /// process has can be changed (a guard against a misspelt name), unless <paramref name="knownNames"/>: then a setting
+    /// the preset leaves at the slicer's default is added. A per-toolhead list gets the value for every toolhead.
+    /// Returns "setting: old → new" lines.
     /// </summary>
-    public static List<string> ApplyChanges(JsonObject process, JsonObject? changes)
+    public static List<string> ApplyChanges(JsonObject process, JsonObject? changes, bool knownNames = false)
     {
         var done = new List<string>();
         if (changes == null) return done;
@@ -63,7 +65,7 @@ public static class ClaudeSlicer
         {
             if (key is "name" or "inherits" or "from" or "compatible_printers" or "compatible_printers_condition")
                 throw new InvalidOperationException($"\"{key}\" can't be changed here.");
-            if (!process.ContainsKey(key))
+            if (!process.ContainsKey(key) && !knownNames)
                 throw new InvalidOperationException($"The process preset has no setting \"{key}\". Use the slicer's own setting names (layer_height, sparse_infill_density, enable_support, wall_loops…).");
             var text = value switch
             {
@@ -89,7 +91,8 @@ public static class ClaudeSlicer
     /// </summary>
     public static async Task<ClaudeSlice> SliceAsync(PrinterViewModel printer, string model, string process,
                                                      IReadOnlyList<string>? filamentPresets, IReadOnlyList<int>? heads,
-                                                     JsonObject? changes, CancellationToken ct = default)
+                                                     JsonObject? changes, CancellationToken ct = default, bool supportsForMade = true,
+                                                     bool knownNames = false)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't set up on this PC.");
         if (!File.Exists(model)) throw new InvalidOperationException($"There's no file at {model}.");
@@ -129,16 +132,20 @@ public static class ClaudeSlicer
             p["compatible_printers_condition"] = "";
             // A model Claude made (a sculpt or a picture's model) has overhangs: tree supports, unless it's a project
             // Jeff made himself, which comes with its own settings.
-            if (!model.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)) Generators.ModelProcess(p);
-            var c = ApplyChanges(p, changes);
+            // (supportsForMade false: someone's own model, sliced with the process as it is.)
+            if (supportsForMade && !model.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)) Generators.ModelProcess(p);
+            var c = ApplyChanges(p, changes, knownNames);
             var mf = Path.Combine(work, "machine.json");
             var pf = Path.Combine(work, "process.json");
+            var flats = presets.Select(f => SlicerProfiles.Flatten("filament", f)).ToList();
+            // A plate every filament has a temperature for (the slicer's own default is Cool Plate, which PETG refuses).
+            m["curr_bed_type"] = ProjectConverter.BedType("", m["default_bed_type"]?.ToString() ?? "", flats);
             File.WriteAllText(mf, m.ToJsonString());
             File.WriteAllText(pf, p.ToJsonString());
-            var ff = presets.Select((f, i) =>
+            var ff = flats.Select((f, i) =>
             {
                 var path = Path.Combine(work, $"filament_{i + 1}.json");
-                File.WriteAllText(path, SlicerProfiles.Flatten("filament", f).ToJsonString());
+                File.WriteAllText(path, f.ToJsonString());
                 return path;
             }).ToList();
             return (m, c, mf, pf, ff);

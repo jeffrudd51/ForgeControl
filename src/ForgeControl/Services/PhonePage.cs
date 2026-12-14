@@ -190,6 +190,7 @@ select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
   <a href="#printers" data-tab="printers"><span class="i">🖨</span>Printers</a>
   <a href="#library" data-tab="library"><span class="i">📚</span>Library</a>
   <a href="#queue" data-tab="queue"><span class="i">☰</span>Queue<span class="badge" id="qbadge" hidden></span></a>
+  <a href="#slice" data-tab="slice"><span class="i">◫</span>Slice</a>
   <a href="#claude" data-tab="claude"><span class="i">✦</span>Claude</a>
 </nav>
 <div class="toast" id="toast" hidden></div>
@@ -311,6 +312,7 @@ function route() {
   else if (tab === "print") showPrint(a, +b);
   else if (tab === "queue") showQueue();
   else if (tab === "claude") showClaude();
+  else if (tab === "slice") showSlice();
   else showPrinters();
   window.scrollTo(0, 0);
 }
@@ -1127,6 +1129,243 @@ function drawChatPics() {
   const box = $("#chatPics"); if (!box) return;
   box.innerHTML = chatPhotos.map((p, n) => `<div><img src="${p}" alt=""><button data-n="${n}" aria-label="Remove the photo">✕</button></div>`).join("");
   box.querySelectorAll("button").forEach(b => b.onclick = () => { chatPhotos.splice(+b.dataset.n, 1); drawChatPics(); });
+}
+
+// ---- Slice: a model sliced on the server, then saved to the Library and printed from there --------------------------
+let slice = null, sliceOpts = null, sliceModels = null, slicePick = null, sliceTimer = 0, sliceShown = "", slicePics = {}, sliceArmed = 0;
+const SLICE = "forgecontrol.phone.slice";
+const savedPick = () => { try { return JSON.parse(localStorage.getItem(SLICE) || "{}"); } catch { return {}; } };
+const keepPick = () => { try { const p = slicePick; localStorage.setItem(SLICE, JSON.stringify({ printer: p.printer, process: p.process })); } catch {} };
+const hexRgb = h => /^#?[0-9a-f]{6}/i.test(h || "") ? [1, 3, 5].map(i => parseInt(h.replace("#", "").padEnd(7).slice(i - 1, i + 1), 16)) : null;
+const colourGap = (a, b) => { const x = hexRgb(a), y = hexRgb(b); return x && y ? x.reduce((s, v, i) => s + (v - y[i]) ** 2, 0) : 1e9; };
+const material = t => { t = String(t || "").toUpperCase().trim(); if (t === "PET") return "PETG";
+  return ["PETG", "PLA", "ABS", "ASA", "TPU", "PC", "PA", "PVA", "HIPS"].find(m => t.startsWith(m)) || t; };
+
+async function showSlice() {
+  view = "slice"; sliceShown = "";
+  $("#app").innerHTML = head("Slice") + `<div id="sl" style="max-width:820px"><div class="banner">Loading…</div></div>`;
+  try {
+    const [v, o] = await Promise.all([api("/api/phone/slice"), api("/api/phone/slice/options")]);
+    sliceOpts = o; setSlice(v, true);
+  } catch (e) { $("#sl").innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
+}
+
+function setSlice(v, force) {
+  slice = v;
+  if (view !== "slice") return;
+  // Redrawn when the model or the stage changes; while slicing only the status line moves.
+  const shown = v.state + "|" + v.file + "|" + (v.saved || "") + "|" + v.plates.length;
+  if (force || shown !== sliceShown) { sliceShown = shown; renderSlice(); }
+  else { const n = $("#slStatus"); if (n) n.textContent = v.status || ""; }
+  clearTimeout(sliceTimer);
+  if (v.state === "slicing") sliceTimer = setTimeout(async () => {
+    if (view !== "slice") return;
+    try { setSlice(await api("/api/phone/slice")); } catch { setSlice(slice); }
+  }, 1500);
+}
+
+function renderSlice() {
+  const v = slice, el = $("#sl"); if (!el) return;
+  if (v.state === "empty") { renderChoose(el); return; }
+  if (!slicePick || slicePick.file !== v.file) newPick(v);
+  const p = slicePick, o = sliceOpts;
+  const pr = o.printers.find(x => x.name === p.printer);
+  const busy = v.state === "slicing", done = v.state === "sliced";
+  el.innerHTML = `<div class="card"><div class="row"><div class="grow" style="min-width:0">
+        <div class="title">${esc(v.name)}</div>
+        <div class="faint">${esc(v.file)}${v.source ? " · from the Library" : ""}${v.kind === "project" ? ` · ${v.plateNames.length || 1} plate${v.plateNames.length === 1 ? "" : "s"}, ${v.colours.length} colour${v.colours.length === 1 ? "" : "s"}` : ""}</div></div>
+      <button id="slOther" ${busy ? "disabled" : ""}>Choose another</button></div></div>
+    ${done ? sliceResult(v) : `
+    <h2>Printer</h2><div class="seg" id="slPrinters">${o.printers.map(x => `<button data-n="${esc(x.name)}" class="${x.name === p.printer ? "on" : ""}" ${x.why || busy ? "disabled" : ""}>${esc(x.name)}<span class="s">${esc(x.why || "")}</span></button>`).join("")}</div>
+    <h2 style="margin-top:14px">Print profile</h2>
+    <select class="wide" id="slProc" ${busy ? "disabled" : ""}>${o.processes.map(n => `<option${n === p.process ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+    <h2 style="margin-top:14px">${v.colours.length > 1 ? "Colours" : "Filament"}</h2>
+    <div class="card" id="slColours">${v.colours.map((c, i) => colourRow(v, c, i, pr, busy)).join("")}</div>
+    <h2>Settings</h2>
+    <div class="card"><div class="faint" style="margin-bottom:6px">For this slice only. "As the profile" leaves the print profile's own setting.</div>
+      ${setting("Supports", "supports", [["", "As the profile"], ["off", "Off"], ["normal", "Normal"], ["tree", "Tree"]], busy)}
+      ${setting("Infill", "infill", [["", "As the profile"], ...[5, 10, 15, 20, 25, 30, 40, 50, 75, 100].map(n => [String(n), n + "%"])], busy)}
+      ${setting("Walls", "walls", [["", "As the profile"], ...[1, 2, 3, 4, 5, 6].map(n => [String(n), String(n)])], busy)}
+      ${setting("Brim", "brim", [["", "As the profile"], ["off", "Off"], ["on", "On"]], busy)}
+    </div>
+    <div class="buttons">${busy ? `<button class="grow danger" id="slStop">Stop</button>` : `<button class="primary grow" id="slGo">Slice${v.state === "failed" ? " again" : ""}</button>`}</div>
+    <div class="muted" id="slStatus" style="margin-top:8px">${esc(v.status || "")}</div>`}
+    <div class="err" id="slErr">${esc(v.error || "")}</div>`;
+  $("#slOther").onclick = async () => { try { slicePick = null; setSlice(await api("/api/phone/slice/clear", {}), true); } catch (e) { $("#slErr").textContent = e.message; } };
+  if (done) { wireResult(v); return; }
+  el.querySelectorAll("#slPrinters button").forEach(b => b.onclick = () => { p.printer = b.dataset.n; defaults(v); keepPick(); renderSlice(); });
+  $("#slProc").onchange = () => { p.process = $("#slProc").value; keepPick(); };
+  el.querySelectorAll("select[data-head]").forEach(s => s.onchange = () => {
+    const i = +s.dataset.head, h = +s.value; p.uses[i].head = h;
+    const preset = pr?.heads.find(x => x.head === h)?.preset; if (preset) p.uses[i].preset = preset;
+    renderSlice();
+  });
+  el.querySelectorAll("select[data-fil]").forEach(s => s.onchange = () => { p.uses[+s.dataset.fil].preset = s.value; });
+  el.querySelectorAll("select[data-set]").forEach(s => s.onchange = () => { p[s.dataset.set] = s.value; });
+  $("#slGo") && ($("#slGo").onclick = startSlice);
+  $("#slStop") && ($("#slStop").onclick = async () => { try { setSlice(await api("/api/phone/slice/stop", {})); } catch (e) { $("#slErr").textContent = e.message; } });
+}
+
+function setting(label, key, choices, busy) {
+  return `<div class="check" style="align-items:center"><span class="grow">${label}</span>
+    <select data-set="${key}" ${busy ? "disabled" : ""} style="padding:8px;min-width:150px">${choices.map(([val, t]) =>
+      `<option value="${val}"${String(slicePick[key] || "") === val ? " selected" : ""}>${t}</option>`).join("")}</select></div>`;
+}
+
+function colourRow(v, c, i, pr, busy) {
+  const u = slicePick.uses[i];
+  const heads = pr ? pr.heads : [];
+  const headOpts = (v.kind === "project" ? [`<option value="-1"${u.head < 0 ? " selected" : ""}>Pick when printing</option>`] : [])
+    .concat(heads.map(h => `<option value="${h.head}"${u.head === h.head ? " selected" : ""}>T${h.head}: ${esc(h.loaded || "empty")}</option>`)).join("");
+  const fils = sliceOpts.filaments.includes(u.preset) || !u.preset ? sliceOpts.filaments : [u.preset, ...sliceOpts.filaments];
+  const loaded = heads.find(h => h.head === u.head);
+  return `<div class="check" style="flex-wrap:wrap;align-items:center">
+    ${v.kind === "project" ? `<span class="dot" style="background:${esc(c.colour || "transparent")}"></span><span class="grow">${esc(c.type || "Colour " + (i + 1))}
+      <span class="faint">${esc(c.original)}</span></span>` : `<span class="grow">Print it from</span>`}
+    ${loaded?.color ? `<span class="dot" style="background:${esc(loaded.color)}"></span>` : ""}
+    <select data-head="${i}" ${busy ? "disabled" : ""} style="padding:8px;max-width:100%">${headOpts}</select>
+    <select data-fil="${i}" class="wide" ${busy ? "disabled" : ""}>${fils.map(f => `<option${f === u.preset ? " selected" : ""}>${esc(f)}</option>`).join("")}</select>
+  </div>`;
+}
+
+// What to slice with: the last printer and settings used, each colour on the loaded spool nearest it.
+function newPick(v) {
+  const was = savedPick(), o = sliceOpts;
+  const ok = o.printers.filter(x => !x.why);
+  const printer = (ok.find(x => x.name === was.printer) || ok[0] || o.printers[0])?.name || "";
+  const process = v.process && o.processes.includes(v.process) ? v.process
+    : o.processes.includes(was.process) ? was.process : (o.processes.find(n => /Standard/.test(n) && /@Snapmaker U1/.test(n)) || o.processes[0] || "");
+  slicePick = { file: v.file, printer, process, supports: "", infill: "", walls: "", brim: "", uses: [] };
+  defaults(v);
+}
+
+function defaults(v) {
+  const p = slicePick, pr = sliceOpts.printers.find(x => x.name === p.printer), heads = pr ? pr.heads : [];
+  const taken = new Set();
+  p.uses = v.colours.map((c, i) => {
+    let h;
+    if (v.kind === "model") h = (heads.find(x => x.loaded) || heads[0])?.head ?? 0;
+    else {
+      // The free head with the same material and the nearest colour; else none (matched when printing).
+      const same = heads.filter(x => !taken.has(x.head) && x.loaded && material(x.type) === material(c.type))
+        .sort((a, b) => colourGap(a.color, c.colour) - colourGap(b.color, c.colour));
+      h = same.length ? same[0].head : -1;
+    }
+    if (h >= 0) taken.add(h);
+    const fromHead = heads.find(x => x.head === h)?.preset;
+    const byType = sliceOpts.filaments.find(f => material(sliceOpts.types[f]) === material(c.type));
+    return { head: h, preset: fromHead || byType || sliceOpts.filaments[0] || "" };
+  });
+}
+
+async function startSlice() {
+  const p = slicePick, num = x => x === "" || x == null ? null : +x;
+  $("#slErr").textContent = "";
+  $("#slGo").disabled = true;
+  try {
+    setSlice(await api("/api/phone/slice/start", { printer: p.printer, process: p.process, colours: p.uses,
+      supports: p.supports || null, infill: num(p.infill), walls: num(p.walls), brim: p.brim || null }));
+  } catch (e) { $("#slErr").textContent = e.message; $("#slGo").disabled = false; }
+}
+
+function sliceResult(v) {
+  const total = v.plates.reduce((s, x) => s + x.seconds, 0), grams = v.plates.reduce((s, x) => s + x.grams, 0);
+  return `<h2>Sliced for ${esc(v.printer || "")}</h2>
+    <div class="card"><div class="faint" style="margin-bottom:4px">${esc(v.process)} · ${dur(total)} · ${Math.round(grams)} g in all</div>
+      ${v.plates.map(x => `<div class="plate"><img class="thumb" data-sp="${x.index}" alt="">
+        <div class="grow" style="min-width:0"><div class="title">${esc(x.name || "Plate " + (x.index + 1))}</div>
+        <div class="faint">${dur(x.seconds)} · ${Math.round(x.grams)} g</div></div>${colours(x.colors)}</div>`).join("")}</div>
+    ${v.saved ? `<div class="card"><div class="ok" style="font-weight:600">In the Library as ${esc(v.saved)}.</div>
+        <div class="buttons"><button class="primary grow" id="slOpen">Open it to print</button><button class="grow" id="slNew">Slice something else</button></div></div>`
+      : `<h2>Save to the Library</h2><div class="card">
+        <div class="pend"><input id="slName" maxlength="80" aria-label="Project name"><button class="primary" id="slSave">Save</button></div>
+        ${v.source ? `<div class="buttons"><button class="grow" id="slAdd">Add the plate${v.plates.length === 1 ? "" : "s"} to ${esc(v.sourceName || v.source)} instead</button></div>` : ""}
+        <div class="faint" style="margin-top:8px">Print it from the Library: the filament check and the bed question come first, as for any plate.</div></div>
+        <div class="buttons"><button class="grow" id="slAgain">Change the settings</button></div>`}`;
+}
+
+function wireResult(v) {
+  document.querySelectorAll("img[data-sp]").forEach(async img => {
+    const k = v.file + "|" + v.rev + "|" + img.dataset.sp;
+    if (!slicePics[k]) try {
+      const r = await fetch("/api/phone/slice/plate/" + img.dataset.sp, { headers: { "Authorization": "Bearer " + getKey() } });
+      if (r.ok) slicePics[k] = URL.createObjectURL(await r.blob());
+    } catch {}
+    if (slicePics[k]) img.src = slicePics[k];
+  });
+  if (v.saved) {
+    $("#slOpen").onclick = async () => {
+      projects = null;
+      try { await loadProjects(true); } catch {}
+      location.hash = v.plates.length > 1 ? "#project/" + encodeURIComponent(v.saved) : "#print/" + encodeURIComponent(v.saved) + "/0";
+    };
+    $("#slNew").onclick = async () => { try { slicePick = null; setSlice(await api("/api/phone/slice/clear", {}), true); } catch (e) { $("#slErr").textContent = e.message; } };
+    return;
+  }
+  $("#slName").value = v.name;
+  const save = async add => {
+    $("#slErr").textContent = "";
+    document.querySelectorAll("#slSave, #slAdd").forEach(b => b.disabled = true);
+    try {
+      const r = await api("/api/phone/slice/save", { name: $("#slName").value, addToSource: add });
+      toast(r.message); projects = null;
+      setSlice(await api("/api/phone/slice"), true);
+    } catch (e) { $("#slErr").textContent = e.message; document.querySelectorAll("#slSave, #slAdd").forEach(b => b.disabled = false); }
+  };
+  $("#slSave").onclick = () => save(false);
+  $("#slName").onkeydown = e => { if (e.key === "Enter") save(false); };
+  $("#slAdd") && ($("#slAdd").onclick = () => save(true));
+  // Back to the settings: the same model, sliced again.
+  $("#slAgain").onclick = () => { slice = { ...slice, state: "ready", plates: [] }; sliceShown = ""; setSlice(slice); };
+}
+
+function renderChoose(el) {
+  el.innerHTML = `<div class="card">
+      <div class="muted" style="margin-bottom:10px">Slice a model on ${esc(status?.server || "the server")}: STL, 3MF, OBJ or STEP.
+        It goes into the Library, and you print it from there.</div>
+      <button class="primary" id="slUpBtn" style="width:100%">Choose a file</button>
+      <input type="file" id="slFile" hidden>
+      <div class="muted" id="slStatus" style="margin-top:8px"></div><div class="err" id="slErr"></div></div>
+    <h2>Or one from the Library</h2>
+    <div class="filters"><input type="search" id="slSearch" placeholder="Search" aria-label="Search the Library's models"></div>
+    <div class="card" id="slModels"><div class="faint">Loading…</div></div>`;
+  $("#slUpBtn").onclick = () => $("#slFile").click();
+  $("#slFile").onchange = () => { const f = $("#slFile").files[0]; if (f) uploadModel(f); };
+  $("#slSearch").oninput = drawModels;
+  (async () => { try { sliceModels = await api("/api/phone/slice/models"); } catch (e) { sliceModels = []; $("#slErr").textContent = e.message; } drawModels(); })();
+}
+
+function drawModels() {
+  const box = $("#slModels"); if (!box || !sliceModels) return;
+  const q = ($("#slSearch")?.value || "").trim().toLowerCase();
+  const shown = sliceModels.filter(m => !q || m.name.toLowerCase().includes(q) || String(m.number) === q.replace("#", "")).slice(0, 40);
+  box.innerHTML = shown.length === 0 ? `<div class="faint">${sliceModels.length ? "Nothing matches." : "No Library project has a model saved with it."}</div>`
+    : shown.map(m => `<a class="plate" href="javascript:void 0" data-f="${esc(m.folder)}">${picImg("thumb", m.folder, "cover.png")}
+        <div class="grow" style="min-width:0"><div class="title">#${m.number} ${esc(m.name)}</div>
+        <div class="faint">${esc(m.file)} · ${m.plates ? m.plates + " plate" + (m.plates === 1 ? "" : "s") + " sliced" : "not sliced yet"}</div></div><span class="chev">›</span></a>`).join("");
+  box.querySelectorAll("a[data-f]").forEach(a => a.onclick = async () => {
+    $("#slErr").textContent = ""; $("#slStatus").textContent = "Reading the model…";
+    try { slicePick = null; setSlice(await api("/api/phone/slice/library", { folder: a.dataset.f }), true); }
+    catch (e) { $("#slStatus").textContent = ""; $("#slErr").textContent = e.message; }
+  });
+}
+
+function uploadModel(file) {
+  const note = $("#slStatus"), err = $("#slErr"), btn = $("#slUpBtn");
+  err.textContent = ""; btn.disabled = true;
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/phone/slice/upload?name=" + encodeURIComponent(file.name));
+  x.setRequestHeader("Authorization", "Bearer " + getKey());
+  x.upload.onprogress = e => { if (e.lengthComputable) note.textContent = `Sending ${file.name}: ${Math.round(e.loaded * 100 / e.total)}%`; };
+  x.upload.onload = () => { note.textContent = "Reading the model…"; };
+  x.onload = () => {
+    let j = {}; try { j = JSON.parse(x.responseText); } catch {}
+    if (x.status === 401) { setKey(null); stopTimers(); showPair("This device isn't paired with the server any more. Pair it again."); return; }
+    if (x.status >= 300) { note.textContent = ""; err.textContent = j.error || "The server answered " + x.status; btn.disabled = false; return; }
+    slicePick = null; setSlice(j, true);
+  };
+  x.onerror = () => { note.textContent = ""; err.textContent = "The upload stopped. Try again."; btn.disabled = false; };
+  x.send(file);
 }
 
 function forget() { setKey(null); stopTimers(); stopAllRtc(); status = null; projects = null; showPair("Unpaired. To remove it from the server too: Server and clients → Remove."); }

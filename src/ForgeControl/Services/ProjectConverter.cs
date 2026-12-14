@@ -203,7 +203,8 @@ public static class ProjectConverter
 
     /// <summary>Converts and slices; the files are in a work folder until the Gallery takes them.</summary>
     public static async Task<ConvertResult> ConvertAsync(ConvertSource src, string machine, string process, IReadOnlyList<string> filaments,
-                                                          IProgress<string>? status = null, CancellationToken ct = default)
+                                                          IProgress<string>? status = null, CancellationToken ct = default,
+                                                          JsonObject? changes = null)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't installed on this PC.");
         // Filament or process settings saved as a .3mf (no model in it): nothing to convert.
@@ -246,7 +247,7 @@ public static class ProjectConverter
                 throw new InvalidOperationException($"{SlicerProfiles.SlicerName} left out {had - got} of the project's {had} models while moving it onto " +
                                                     $"the U1's plates, so it wasn't sliced. Its log (00000.log) is in {work}.");
             status?.Report("Setting the U1 print settings and your filaments…");
-            await Task.Run(() => ApplyPresets(step1, converted, original, machine, process, filaments), ct);
+            await Task.Run(() => ApplyPresets(step1, converted, original, machine, process, filaments, changes: changes), ct);
             if (!arrange) return;
             // Arranged with the settings in, so the slicer leaves room for the prime tower (arranged before them, it packs a
             // plate full and the tower lands on a model).
@@ -1054,7 +1055,8 @@ public static class ProjectConverter
     static bool IsPortable(string key) => Portable.Any(p => p.EndsWith('_') ? key.StartsWith(p, StringComparison.Ordinal) : key == p);
 
     public static void ApplyPresets(string step1, string outFile, JsonObject original, string machine, string process, IReadOnlyList<string> filaments,
-                                    bool doProcess = true, bool doFilaments = true, Func<string, bool>? onlyKeys = null)
+                                    bool doProcess = true, bool doFilaments = true, Func<string, bool>? onlyKeys = null,
+                                    JsonObject? changes = null)
     {
         using var src = ZipFile.OpenRead(step1);
         var cfg = ReadJson(src, "Metadata/project_settings.config") ?? throw new InvalidDataException("The project has no settings.");
@@ -1077,6 +1079,8 @@ public static class ProjectConverter
             foreach (var k in changedByDesigner.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 if (IsPortable(k) && original[k] is { } v && cfg[k] is { } have) cfg[k] = Shaped(v, have);
             cfg["print_settings_id"] = process;
+            // Changes asked for this slice only (supports, infill…), over the preset and the designer's.
+            ClaudeSlicer.ApplyChanges(cfg, changes, knownNames: true);
         }
 
         // Filaments: one preset per colour; per-filament settings are lists with one entry (or one per nozzle type) each.

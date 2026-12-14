@@ -581,6 +581,7 @@ public partial class SlicerView : UserControl
         try { _process = Process.Start(psi); }
         catch (Exception ex) { StatusText.Text = "The slicer didn't start: " + ex.Message; return; }
         Services.Log.Info($"Slicer tab: started {exe} (pid {_process?.Id})");
+        if (_process != null) Services.ChildJob.Attach(_process);
         _waiter?.Stop();
         _waiter = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         var started = DateTime.Now;

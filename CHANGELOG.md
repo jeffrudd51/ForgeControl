@@ -3,6 +3,28 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.46: Slice from Your Phone
+
+### Highlights
+
+- **Slice from the phone and iPad page.** A new **Slice** tab slices on the server. Send a model or project from
+  the phone (STL, 3MF, OBJ or STEP), or pick one from the Library.
+- **Pick the printer, profile and colours.** Each colour goes to a toolhead, with the loaded filament picked for you.
+  Supports, infill, walls and brim can be changed for this slice without touching the profile.
+- **Save it to the Library.** See each plate with its time and filament, then save it as a new project or add the
+  plates to the project it came from, ready to print.
+
+### Changes and fixes
+
+- **Fixed:** a model sliced by Claude in PETG could fail because it went on the Cool Plate. It now uses a plate the
+  filament suits.
+- **Fixed:** updating ForgeControl no longer leaves Forge Slicer running in the background, and the slicer closes
+  with ForgeControl.
+
+### Clean-up
+
+- Code clean-up: the slicing settings are shared by the phone page and Claude.
+
 ## 0.1.0-alpha.45: Claude on Your Phone
 
 ### Highlights

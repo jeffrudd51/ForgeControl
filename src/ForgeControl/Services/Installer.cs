@@ -100,6 +100,8 @@ public static class Installer
     {
         var src = Environment.ProcessPath!;
         Directory.CreateDirectory(InstallDir);
+        // ForgeControl is closed by now, so a slicer still running from here was left behind by it.
+        SlicerPayload.CloseSlicers(SlicerPayload.FolderFor(InstallDir));
         var tmp = InstalledExe + ".new";
         File.Copy(src, tmp, overwrite: true);
         File.Move(tmp, InstalledExe, overwrite: true);

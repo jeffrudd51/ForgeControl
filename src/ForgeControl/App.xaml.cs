@@ -958,6 +958,7 @@ public partial class App : Application
         _tray?.Dispose();
         _main?.ShutdownClaude();
         PhoneChat.Shutdown();
+        PhoneSlicer.Shutdown();
         Spools?.Flush();
         if (Hub != null) { try { await Hub.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)); } catch { } }
         foreach (var p in _printers)
