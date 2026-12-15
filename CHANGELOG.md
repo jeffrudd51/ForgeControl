@@ -3,6 +3,26 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.47: Smoother Updates and Tidier Files
+
+### Highlights
+
+- **Updates don't get stuck on the slicer.** When an update closes ForgeControl, the slicer no longer holds it up
+  with its "unsaved changes" question. If it had to be closed, the Slicer tab says so the next time it opens.
+- **Models from pictures get their sides right.** Claude can draw a figure from the back, the left and the right, and
+  each side of the model is painted from the picture that sees it best.
+
+### Changes and fixes
+
+- **Fixed:** a one-colour model Claude sliced for another toolhead was saved in the Library as printing from the
+  first one.
+- **Fixed:** the list of used-up spools and the filament prices can no longer be lost if the PC stops suddenly.
+- The slicer's own log files are cleared out after a week, so they no longer fill the disk.
+
+### Clean-up
+
+- Code clean-up: the round part's flat join is checked by a test.
+
 ## 0.1.0-alpha.46: Slice from Your Phone
 
 ### Highlights

@@ -273,7 +273,8 @@ public static class Generator3D
     /// <summary>
     /// A picture of <paramref name="description"/> to make a model from. With <paramref name="from"/>, the same picture
     /// with a change: that picture starts it, and <paramref name="strength"/> (0.1 to 0.9) says how much may change.
-    /// <paramref name="view"/> "back" draws the same thing seen from behind, to paint a model's back from.
+    /// <paramref name="view"/> "back", "left" or "right" draws the same thing seen from that side, to shape and paint
+    /// that side of the model from.
     /// </summary>
     public static async Task<(string Png, double Seconds)> PictureAsync(string description, string outPng, int seed, CancellationToken ct = default,
                                                                        string? from = null, double strength = 0.45, string view = "front")
@@ -283,7 +284,7 @@ public static class Generator3D
         try
         {
             var args = new List<string> { "image", "--prompt", description, "--out", outPng, "--seed", seed.ToString(CultureInfo.InvariantCulture) };
-            if (view == "back") args.AddRange(["--view", "back"]);
+            if (view != "front") args.AddRange(["--view", view]);
             if (from is { Length: > 0 })
                 args.AddRange(["--init", from, "--strength", strength.ToString("0.00", CultureInfo.InvariantCulture)]);
             var r = await RunAsync(args.ToArray(), TimeSpan.FromMinutes(15), ct);

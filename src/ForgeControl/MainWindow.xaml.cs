@@ -710,6 +710,9 @@ public partial class MainWindow : Window
         return true;
     }
 
+    /// <summary>An update or uninstall is closing this copy: the slicer must not hold it up with a question.</summary>
+    public bool CloseSlicerForInstaller(Action then) => Slicer.CloseForInstaller(then);
+
     void RepaintAll()
     {
         if (!IsVisible || WindowState == WindowState.Minimized) return;

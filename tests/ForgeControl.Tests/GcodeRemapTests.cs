@@ -67,6 +67,70 @@ public class GcodeRemapTests
     }
 
     [Fact]
+    public void A_one_filament_plate_moved_to_head_2_records_it_on_head_2()
+    {
+        var src = Path.GetTempFileName();
+        var dst = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(src, new[]
+            {
+                "T0",
+                "; CONFIG_BLOCK_START",
+                "; filament_type = PLA",
+                "; filament_colour = #D9541E",
+                "; filament_settings_id = \"Anycubic PLA\"",
+                "; nozzle_temperature = 220",
+                "; filament used [g] = 12.5",
+                "; CONFIG_BLOCK_END",
+            });
+
+            GcodeRemap.Apply(src, dst, GcodeRemap.Permutation(new Dictionary<int, int> { [0] = 2 })!, padShortLists: true);
+
+            var lines = File.ReadAllLines(dst);
+            Assert.Contains("T2", lines);
+            // One entry per head, so the lists move with the tool changes: head 3 holds the filament, the rest nothing.
+            Assert.Contains("; filament_type = PLA;PLA;PLA;PLA", lines);
+            Assert.Contains("; filament_colour = #D9541E;#D9541E;#D9541E;#D9541E", lines);
+            Assert.Contains("; filament_settings_id = \"Anycubic PLA\";\"Anycubic PLA\";\"Anycubic PLA\";\"Anycubic PLA\"", lines);
+            Assert.Contains("; nozzle_temperature = 220,220,220,220", lines);
+            Assert.Contains("; filament used [g] = 0, 0, 12.5, 0", lines);
+            Assert.Equal(2, Assert.Single(Assert.Single(PlateImporter.Read([dst])).Filaments).Tool);
+        }
+        finally
+        {
+            File.Delete(src);
+            File.Delete(dst);
+        }
+    }
+
+    [Fact]
+    public void A_short_list_stays_as_it_was_unless_padding_is_asked_for()
+    {
+        var src = Path.GetTempFileName();
+        var dst = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(src, new[]
+            {
+                "T0",
+                "; CONFIG_BLOCK_START",
+                "; filament_type = PLA",
+                "; CONFIG_BLOCK_END",
+            });
+
+            GcodeRemap.Apply(src, dst, GcodeRemap.Permutation(new Dictionary<int, int> { [0] = 2 })!);
+
+            Assert.Contains("; filament_type = PLA", File.ReadAllLines(dst));
+        }
+        finally
+        {
+            File.Delete(src);
+            File.Delete(dst);
+        }
+    }
+
+    [Fact]
     public void Apply_moves_the_start_codes_head_preparation_and_pressure_advance_too()
     {
         var src = Path.GetTempFileName();

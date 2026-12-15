@@ -191,6 +191,74 @@ public class PictureColorsTests
         Assert.True(frontFaces > 0 && backFaces > 0, $"front faces {frontFaces}, back faces {backFaces}");
     }
 
+    static Sculpt.Mesh Ball10() =>
+        Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.5));
+
+    /// <summary>A picture that is one colour inside a circle and clear outside it.</summary>
+    static (byte R, byte G, byte B, byte A) Round(int x, int y, byte r, byte g, byte b) =>
+        (x - 50) * (x - 50) + (y - 50) * (y - 50) > 49 * 49
+            ? ((byte)0, (byte)0, (byte)0, (byte)0) : (r, g, b, (byte)255);
+
+    [Fact]
+    public void A_ball_is_white_on_the_front_and_orange_on_the_back_from_pictures_of_each()
+    {
+        var ball = Ball10();
+        var front = Picture(100, 100, (x, y) => Round(x, y, 240, 240, 240));
+        var behind = Picture(100, 100, (x, y) => Round(x, y, 230, 110, 30));
+        var slot = PictureColors.Paint(ball, front, [new Rgb(240, 240, 240), new Rgb(230, 110, 30)], flatBase: 0, back: behind);
+        int frontFaces = 0, backFaces = 0;
+        for (var t = 0; t < slot.Length; t++)
+        {
+            var (a, b, c) = ball.Triangles[t];
+            var n = (ball.Vertices[b] - ball.Vertices[a]).Cross(ball.Vertices[c] - ball.Vertices[a]).Normal;
+            if (n.Y < -0.9) { Assert.Equal(1, slot[t]); frontFaces++; }
+            else if (n.Y > 0.9) { Assert.Equal(2, slot[t]); backFaces++; }
+        }
+        Assert.True(frontFaces > 0 && backFaces > 0, $"front faces {frontFaces}, back faces {backFaces}");
+    }
+
+    [Fact]
+    public void A_side_face_takes_the_colour_of_the_picture_of_that_side()
+    {
+        var box = Box20();
+        var front = Picture(100, 100, (x, y) => Round(x, y, 240, 240, 240));
+        // A picture from the model's left is taken from its +X side; one from its right from its -X side.
+        var left = Picture(100, 100, (x, y) => ((byte)30, (byte)30, (byte)220, (byte)255));
+        var right = Picture(100, 100, (x, y) => ((byte)230, (byte)110, (byte)30, (byte)255));
+        var slot = PictureColors.Paint(box, front, [new Rgb(240, 240, 240), new Rgb(30, 30, 220), new Rgb(230, 110, 30)],
+                                       flatBase: 0, left: left, right: right);
+        int leftFaces = 0, rightFaces = 0;
+        for (var t = 0; t < slot.Length; t++)
+        {
+            var (a, b, c) = box.Triangles[t];
+            var n = (box.Vertices[b] - box.Vertices[a]).Cross(box.Vertices[c] - box.Vertices[a]).Normal;
+            if (n.X > 0.9) { Assert.Equal(2, slot[t]); leftFaces++; }
+            else if (n.X < -0.9) { Assert.Equal(3, slot[t]); rightFaces++; }
+        }
+        Assert.True(leftFaces > 0 && rightFaces > 0, $"left faces {leftFaces}, right faces {rightFaces}");
+    }
+
+    [Fact]
+    public void A_ball_painted_from_the_front_only_is_one_colour_on_its_back()
+    {
+        var ball = Ball10();
+        // Red, with a small blue dot on the front: the back, which no picture saw, must not grow specks of it.
+        var front = Picture(100, 100, (x, y) =>
+            (x - 50) * (x - 50) + (y - 50) * (y - 50) > 49 * 49 ? ((byte)0, (byte)0, (byte)0, (byte)0)
+            : (x - 50) * (x - 50) + (y - 50) * (y - 50) < 36 ? ((byte)30, (byte)30, (byte)220, (byte)255)
+            : ((byte)220, (byte)30, (byte)30, (byte)255));
+        var slot = PictureColors.Paint(ball, front, [new Rgb(220, 30, 30), new Rgb(30, 30, 220)], flatBase: 0);
+        var back = new List<int>();
+        for (var t = 0; t < slot.Length; t++)
+        {
+            var (a, b, c) = ball.Triangles[t];
+            var n = (ball.Vertices[b] - ball.Vertices[a]).Cross(ball.Vertices[c] - ball.Vertices[a]).Normal;
+            if (n.Y > 0.9) back.Add(slot[t]);
+        }
+        Assert.NotEmpty(back);
+        Assert.Single(back.Distinct());
+    }
+
     static Sculpt.Mesh Box20() =>
         Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"box","center":[0,0,10],"size":[20,20,20]}]""")!, 0, false, 1));
 

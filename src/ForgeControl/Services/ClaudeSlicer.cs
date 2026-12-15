@@ -189,7 +189,7 @@ public static class ClaudeSlicer
             }
             catch (Exception e) { Log.Warn("Claude slice: no picture for the printer's screen", e); }
             var final = Path.Combine(work, sliced.Count > 1 ? $"{safe} plate {n}.gcode" : $"{safe}.gcode");
-            if (perm != null) await Task.Run(() => GcodeRemap.Apply(g, final, perm), ct);
+            if (perm != null) await Task.Run(() => GcodeRemap.Apply(g, final, perm, padShortLists: true), ct);
             else File.Copy(g, final, true);
             var (minutes, grams) = Generators.Estimates(final);
             plates.Add((n, final, minutes, grams));

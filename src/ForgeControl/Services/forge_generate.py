@@ -22,7 +22,9 @@ HUNYUAN_SUB = "hunyuan3d-dit-v2-mini"
 STYLE = ("{what}, the whole figure in frame, standing on the ground, {view}, full body, a single sculpture, "
          "simple rounded shapes, flat solid colours with crisp edges, smooth matte surface, "
          "soft even studio lighting, plain pure white background, no shadow")
-VIEWS = {"front": "three-quarter front view", "back": "three-quarter back view, seen from behind"}
+VIEWS = {"front": "three-quarter front view", "back": "back view, seen from directly behind",
+         "left": "left side view, a side profile, seen from directly on its left side",
+         "right": "right side view, a side profile, seen from directly on its right side"}
 NEGATIVE = ("cropped, cut off, out of frame, multiple objects, several figures, several views, collage, grid, "
             "product sheet, pattern, repeated figures, text, watermark, busy background, scenery, harsh shadows, "
             "blurry, low detail, deformed, extra limbs, extra heads")
@@ -285,8 +287,8 @@ def main():
     p.add_argument("--steps", type=int, default=30)
     p.add_argument("--init", help="an existing picture to change (a refine)")
     p.add_argument("--strength", type=float, default=0.45, help="how much of the old picture may change, 0.1 to 0.9")
-    p.add_argument("--view", choices=("front", "back"), default="front",
-                   help="front (default) or back: the same figure seen from behind")
+    p.add_argument("--view", choices=("front", "back", "left", "right"), default="front",
+                   help="front (default), back, left or right: the same figure seen from that side")
     s = sub.add_parser("shape")
     s.add_argument("--image", required=True)
     s.add_argument("--out", required=True)

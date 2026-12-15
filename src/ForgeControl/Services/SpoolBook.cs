@@ -2,6 +2,7 @@
 using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ForgeControl.ViewModels;
@@ -78,7 +79,7 @@ public sealed class SpoolBook
     {
         if (r.Price <= 0 || r.SizeG <= 0 || r.Material.Length == 0) return;
         _pricePerKg[FilamentKey(r.Brand, r.Material, r.Subtype)] = Math.Round(r.Price / r.SizeG * 1000, 2);
-        try { File.WriteAllText(PricesPath, JsonSerializer.Serialize(_pricePerKg)); }
+        try { WriteSafely(PricesPath, JsonSerializer.Serialize(_pricePerKg)); }
         catch (Exception e) { Log.Warn("Spools: couldn't save the prices", e); }
     }
 
@@ -493,15 +494,31 @@ public sealed class SpoolBook
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(_spools, Json));
-            File.Move(tmp, FilePath, true);
-            File.WriteAllText(GonePath, JsonSerializer.Serialize(_gone.ToList()));
+            WriteSafely(FilePath, JsonSerializer.Serialize(_spools, Json));
+            WriteSafely(GonePath, JsonSerializer.Serialize(_gone.ToList()));
             _saved = DateTime.Now;
             _savedCount = _spools.Count;
         }
         catch (Exception e) { Log.Warn("Spools: couldn't save the list", e); }
+    }
+
+    /// <summary>
+    /// Writes a JSON file so a hard stop can't leave it half written: the used-up list once came back as zero bytes and
+    /// was lost. A temp file next to it, then a replace (a move when there is nothing to replace yet). The temp file is
+    /// flushed to the disk before the replace, so a power cut can't leave the new file empty.
+    /// </summary>
+    public static void WriteSafely(string path, string json)
+    {
+        if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+        var tmp = path + ".tmp";
+        var bytes = new UTF8Encoding(false).GetBytes(json);
+        using (var file = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            file.Write(bytes, 0, bytes.Length);
+            file.Flush(flushToDisk: true);
+        }
+        if (File.Exists(path)) File.Replace(tmp, path, null, ignoreMetadataErrors: true);
+        else File.Move(tmp, path);
     }
 
     public static string Grams(double g) => g >= 1000 ? (g / 1000).ToString("0.##", CultureInfo.InvariantCulture) + " kg" : $"{g:0} g";

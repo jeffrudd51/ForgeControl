@@ -1335,6 +1335,24 @@ public class SculptTests
     }
 
     [Fact]
+    public void The_kits_ball_head_lies_on_its_join_face()
+    {
+        // The sphere is cut at the seam (z = 20) where it takes the connector, so it prints on that flat face.
+        var m = Model(Kit);
+        var dir = Path.Combine(Path.GetTempPath(), "sculpt-kit-head-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var r = Sculpt.Make("Kit", m, dir);
+            var head = r.Parts.Single(p => p.Part == "head");
+            Assert.InRange(head.Size.Z, 15, 17);   // 26 + 10 − 20 = 16 mm tall: it stands on its join face
+            // 5.5% is the ball's own lower band beside the bed (2.9 mm tall): a sphere cut below its middle cannot do
+            // better than that, and the band is short enough to print without support.
+            Assert.InRange(head.Overhang, 0, 6);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void An_inset_becomes_its_own_part_with_a_flat_back_and_a_pocket()
     {
         // A box's front face is at y = -10; the eye's middle sits on it, so half the eye shows.

@@ -33,6 +33,7 @@ public partial class SlicerView : UserControl
     {
         InitializeComponent();
         ShowPrintBar(PrintHint);
+        ShowInstallerNote();
         // The moving bar shows only while the slicer is starting, not under "it closed" and the like
         System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
             .AddValueChanged(StatusText, (_, _) =>
@@ -553,6 +554,7 @@ public partial class SlicerView : UserControl
         var dataDir = Slicers.DataDir;
         Directory.CreateDirectory(dataDir);
         Slicers.ImportForcaOnce();
+        Slicers.TrimLogs();
         psi.ArgumentList.Add("--datadir");
         psi.ArgumentList.Add(dataDir);
         // A file to open straight away (Open in slicer; FORGECONTROL_SLICER_OPEN is a test hook).
@@ -703,6 +705,50 @@ public partial class SlicerView : UserControl
         Services.Log.Info("Slicer tab: asking the slicer to close first");
         SlicerHost.PostMessage(_host.Child, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
         return true;
+    }
+
+    /// <summary>Written when the installer had to end the slicer, so the next start can say so once.</summary>
+    static string ClosedForInstallerFile => Path.Combine(AppSettings.LocalFolder, "slicer-closed-for-installer.txt");
+
+    /// <summary>
+    /// The installer (an update or an uninstall) needs this copy of ForgeControl to end, and nobody is at the screen to
+    /// answer the slicer's "unsaved changes" question: ask it to close, wait a few seconds, then end it. The work it had
+    /// open is lost, and the next start says so once. A normal close by the user still asks, as before.
+    /// </summary>
+    public bool CloseForInstaller(Action then)
+    {
+        if (_process is not { HasExited: false }) return false;
+        _afterExit = then;
+        Services.Log.Info("Slicer tab: closing the slicer for the installer, without waiting for its question");
+        if (_host.Child != IntPtr.Zero) SlicerHost.PostMessage(_host.Child, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+        var p = _process;
+        var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        wait.Tick += (_, _) =>
+        {
+            wait.Stop();
+            if (_process != p || p.HasExited) return;
+            Services.Log.Info("Slicer tab: the slicer was still asking, so it was ended for the installer");
+            try { File.WriteAllText(ClosedForInstallerFile, DateTime.Now.ToString("yyyy-MM-dd HH:mm")); } catch { }
+            try { p.Kill(); } catch { }
+        };
+        wait.Start();
+        return true;
+    }
+
+    /// <summary>If the installer ended the slicer, say so once in this tab (no pop-up).</summary>
+    void ShowInstallerNote()
+    {
+        try
+        {
+            if (!File.Exists(ClosedForInstallerFile)) return;
+            var when = File.ReadAllText(ClosedForInstallerFile).Trim();
+            File.Delete(ClosedForInstallerFile);
+            Services.Log.Info($"Slicer tab: the installer ended the slicer at {(when.Length > 0 ? when : "? ")}; anything unsaved in it was lost");
+            AddToLibraryButton.Visibility = Visibility.Collapsed;
+            SavedText.Text = $"The update closed the slicer at {when}. Anything you had not saved in it was lost.";
+            SavedBar.Visibility = Visibility.Visible;
+        }
+        catch (Exception e) { Services.Log.Warn("Slicer tab: couldn't read the installer's note", e); }
     }
 
     /// <summary>ForgeControl is closing: ask the slicer to close, then make sure it has.</summary>

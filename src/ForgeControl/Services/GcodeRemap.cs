@@ -58,7 +58,7 @@ public static class GcodeRemap
     /// A renumbered copy under LocalAppData\ForgeControl\remap, named for the move ("…_T2toT3.gcode"), so the printer
     /// never mistakes it for the plain file of the same size. Copies older than two days are cleared out.
     /// </summary>
-    public static string ApplyCopy(string gcode, int[] perm, IEnumerable<int> used)
+    public static string ApplyCopy(string gcode, int[] perm, IEnumerable<int> used, bool padShortLists = false)
     {
         var dir = Path.Combine(AppSettings.LocalFolder, "remap");
         Directory.CreateDirectory(dir);
@@ -68,7 +68,7 @@ public static class GcodeRemap
         var dst = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(gcode)}_{tag}.gcode");
         var tmp = dst + ".part";
         HashSet<int> seen;
-        try { seen = Apply(gcode, tmp, perm); }
+        try { seen = Apply(gcode, tmp, perm, padShortLists: padShortLists); }
         catch { try { File.Delete(tmp); } catch { } throw; }
         // A tool asked to move that the gcode never picks up would print as sliced without a word: say so instead.
         var missing = used.Where(t => t < perm.Length && perm[t] != t && !seen.Contains(t)).Distinct().ToList();
@@ -85,8 +85,10 @@ public static class GcodeRemap
     }
 
     /// <summary>Writes <paramref name="dst"/>: the gcode with each sliced tool t printed on head perm[t].
-    /// Returns the sliced tools the gcode selects (its T lines).</summary>
-    public static HashSet<int> Apply(string src, string dst, int[] perm, int heads = 4)
+    /// Returns the sliced tools the gcode selects (its T lines).
+    /// <paramref name="padShortLists"/> gives a 1–3 colour slice's short per-filament lists one entry per head, so the
+    /// moved filament lands on the head it prints from (a plate read from the gcode used to say T0 for a model on T2).</summary>
+    public static HashSet<int> Apply(string src, string dst, int[] perm, int heads = 4, bool padShortLists = false)
     {
         var seen = new HashSet<int>();
         // A tool number pushed past the heads (its head was taken by a moved tool, e.g. T2 when T4 → T2) isn't used by the
@@ -131,14 +133,14 @@ public static class GcodeRemap
                 line = "; filament: " + string.Join(",", m.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                     .Select(s => int.TryParse(s, out var n) ? (Map(n - 1) + 1).ToString() : s).Order());
             else if ((m = HeaderList.Match(line)).Success)
-                line = $"; {m.Groups[1].Value}: {Permute(m.Groups[2].Value, ',', perm)}";
+                line = $"; {m.Groups[1].Value}: {Permute(m.Groups[2].Value, ',', perm, pad: padShortLists)}";
             else if (line.StartsWith("; filament used [") && line.Contains(" = "))
             {
                 var i = line.IndexOf(" = ", StringComparison.Ordinal);
-                line = line[..(i + 3)] + Permute(line[(i + 3)..], ',', perm, ", ");
+                line = line[..(i + 3)] + Permute(line[(i + 3)..], ',', perm, ", ", padShortLists);
             }
             else if (inConfig && (m = Setting.Match(line)).Success && PerFilament(m.Groups[1].Value))
-                line = $"; {m.Groups[1].Value} = {Permute(m.Groups[2].Value, ';', perm)}";
+                line = $"; {m.Groups[1].Value} = {Permute(m.Groups[2].Value, ';', perm, pad: padShortLists)}";
             w.WriteLine(line);
         }
         return seen;
@@ -149,17 +151,36 @@ public static class GcodeRemap
         key.StartsWith("filament_") && !key.EndsWith("_gcode") && key != "filament_map_mode"
         || key is "nozzle_temperature" or "nozzle_temperature_initial_layer" or "default_filament_colour" or "extruder_colour";
 
-    /// <summary>Moves list entries so entry t ends up at perm[t]. Left as it is if it doesn't have one entry per head.</summary>
-    static string Permute(string value, char sep, int[] perm, string? joiner = null)
+    /// <summary>Moves list entries so entry t ends up at perm[t]. Left as it is if it doesn't have one entry per head,
+    /// unless <paramref name="pad"/> asks for one entry per head.</summary>
+    static string Permute(string value, char sep, int[] perm, string? joiner = null, bool pad = false)
     {
         var parts = Split(value, sep);
+        var asked = sep;
         // Settings lists use ";", but number lists (temperatures, densities) use ",".
         if (parts.Count < perm.Length && sep == ';' && joiner == null) { sep = ','; parts = Split(value, sep); }
-        if (parts.Count < perm.Length) return value;
+        if (parts.Count < perm.Length)
+        {
+            if (!pad) return value;
+            // One entry can't show its separator: a name, type or colour list is joined with ";" as the slicer writes
+            // it (a reader splits filament_settings_id on ";"), a number list with ",".
+            if (asked == ';' && joiner == null && parts.Count == 1 && !NumberLike(parts[0])) sep = ';';
+            // A filament weight list gets 0 for the heads that hold nothing (a plate counts no filament there); the other
+            // lists copy their last entry, so every head still names a type, colour and preset.
+            var fill = joiner != null ? "0" : parts[^1];
+            while (parts.Count < perm.Length) parts.Add(fill);
+        }
         var trimmed = joiner != null;
         var outp = parts.ToArray();
         for (var t = 0; t < perm.Length; t++) outp[perm[t]] = parts[t];
         return string.Join(joiner ?? sep.ToString(), trimmed ? outp.Select(s => s.Trim()) : outp);
+    }
+
+    /// <summary>A number, a percentage or "nil": an entry of a list the slicer joins with ",".</summary>
+    static bool NumberLike(string s)
+    {
+        var t = s.Trim().TrimEnd('%');
+        return t == "nil" || double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _);
     }
 
     /// <summary>Splits on <paramref name="sep"/> outside "quoted" parts (profile names and gcode snippets can hold it).</summary>

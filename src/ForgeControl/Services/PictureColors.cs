@@ -256,15 +256,21 @@ public static class PictureColors
                        Enc(0.0557 * x - 0.2040 * y + 1.0570 * z));
     }
 
+    /// <summary>The colours of two pictures as one set, biggest first (see the four-picture overload).</summary>
+    public static List<(Rgb Color, double Share)> Combine(
+        IReadOnlyList<(Rgb Color, double Share)> front, IReadOnlyList<(Rgb Color, double Share)> back, int most) =>
+        Combine([front, back], most);
+
     /// <summary>
-    /// The colours of two pictures as one set, biggest first: the front's own colours, then any colour that only the
-    /// back picture has, so the back is painted with its own colours instead of the front's nearest.
+    /// The colours of all the pictures as one set, biggest first: the front's own colours, then any colour that only a
+    /// side picture has, so every side is painted with its own colours instead of the front's nearest. At most
+    /// <paramref name="most"/>.
     /// </summary>
     public static List<(Rgb Color, double Share)> Combine(
-        IReadOnlyList<(Rgb Color, double Share)> front, IReadOnlyList<(Rgb Color, double Share)> back, int most)
+        IReadOnlyList<IReadOnlyList<(Rgb Color, double Share)>> views, int most)
     {
         var keep = new List<(Rgb Color, double Share)>();
-        foreach (var c in front.Concat(back).OrderByDescending(c => c.Share))
+        foreach (var c in views.SelectMany(v => v).OrderByDescending(c => c.Share))
         {
             if (keep.Count >= most) break;
             if (keep.Any(k => Difference(k.Color, c.Color) < 12)) continue;   // the same colour twice
@@ -278,10 +284,14 @@ public static class PictureColors
     /// <summary>
     /// Paints <paramref name="mesh"/> (made from <paramref name="cutout"/>, front facing -Y, Z up) with the colours in
     /// <paramref name="palette"/> (filament n = palette[n-1]). <paramref name="flatBase"/>: the share of the height cut
-    /// off the bottom for a flat base, so the picture's feet line up. <paramref name="back"/>, when given, is a picture
-    /// of the same thing from behind: it paints the surfaces the front picture can't see, with its own colours.
+    /// off the bottom for a flat base, so the picture's feet line up. Each of <paramref name="back"/>,
+    /// <paramref name="left"/> and <paramref name="right"/>, when given, is a straight side view of the same thing:
+    /// every face takes the colour of the view that looks at it most squarely, so a side the front never saw gets its own
+    /// colours instead of patches of the front's. A left picture is one taken from the model's left (its +X side); a
+    /// right picture from its right (-X).
     /// </summary>
-    public static int[] Paint(SMesh mesh, Image cutout, IReadOnlyList<Rgb> palette, double flatBase = 0.02, Image? back = null)
+    public static int[] Paint(SMesh mesh, Image cutout, IReadOnlyList<Rgb> palette, double flatBase = 0.02,
+                              Image? back = null, Image? left = null, Image? right = null)
     {
         var n = mesh.Triangles.Count;
         var slot = new int[n];
@@ -305,12 +315,28 @@ public static class PictureColors
         var tolerance = (max - min).Length * 0.006;
         var seen = new bool[n];
 
-        // The front picture paints what it saw. A picture from behind paints the rest, with left and right the other
-        // way round, because someone standing behind sees the model's other side.
-        PaintView(cutout, fromBehind: false);
-        if (back != null) PaintView(back, fromBehind: true);
+        // The pictures, each with the way it looks at the model (towards its camera) and across it (the picture's own
+        // left to right). A picture from behind or from the side is the other way round, because someone standing
+        // there sees the model's other faces.
+        var views = new List<(Image Img, V Cam, V Across, bool Required)>
+        {
+            (cutout, new V(0, -1, 0), new V(1, 0, 0), true),
+        };
+        if (back != null) views.Add((back, new V(0, 1, 0), new V(-1, 0, 0), false));
+        if (left != null) views.Add((left, new V(1, 0, 0), new V(0, 1, 0), false));
+        if (right != null) views.Add((right, new V(-1, 0, 0), new V(0, -1, 0), false));
 
-        void PaintView(Image img, bool fromBehind)
+        // How squarely each picture looks at each face: the picture that does most gets the face.
+        var facing = new double[n];
+        foreach (var v in views)
+            for (var t = 0; t < n; t++) facing[t] = Math.Max(facing[t], norm[t].Dot(v.Cam));
+
+        // First each face from the picture that looks at it most squarely, then the faces whose own picture had no
+        // colour there (a gap in a cut-out) from whichever other picture does see them.
+        foreach (var v in views) PaintView(v.Img, v.Cam, v.Across, v.Required, bestOnly: true);
+        foreach (var v in views) PaintView(v.Img, v.Cam, v.Across, v.Required, bestOnly: false);
+
+        void PaintView(Image img, V cam, V across, bool required, bool bestOnly)
         {
             // Where the object is in this picture.
             int ax0 = img.Width, ax1 = -1, ay0 = img.Height, ay1 = -1;
@@ -319,18 +345,18 @@ public static class PictureColors
                 if (img.A(x, y) > 128) { ax0 = Math.Min(ax0, x); ax1 = Math.Max(ax1, x); ay0 = Math.Min(ay0, y); ay1 = Math.Max(ay1, y); }
             if (ax1 < ax0)
             {
-                if (!fromBehind) throw new InvalidOperationException("The cut-out picture is empty.");
-                return;   // a back picture with nothing in it paints nothing
+                if (required) throw new InvalidOperationException("The cut-out picture is empty.");
+                return;   // a side picture with nothing in it paints nothing
             }
             int w = img.Width, h = img.Height;
             // One scale from the height, centred on the picture, as FrontMatch does: a model wider or narrower than
             // its picture keeps its colours in the right place instead of being stretched sideways to fit.
             var scale = (ay1 - ay0) / Math.Max(max.Z - bottom, 1e-9);
-            var midX = (min.X + max.X) / 2;
+            var mid = (min + max) * 0.5;
             var centre = (ax0 + ax1) / 2.0;
-            double ImgX(V p) => centre + (fromBehind ? -(p.X - midX) : p.X - midX) * scale;
+            double ImgX(V p) => centre + (p - mid).Dot(across) * scale;
             double ImgY(V p) => ay1 - (p.Z - bottom) * scale;
-            double Depth(V p) => fromBehind ? -p.Y : p.Y;   // smaller is nearer this picture
+            double Depth(V p) => -p.Dot(cam);   // smaller is nearer this picture
 
             // What this picture sees: a depth buffer, in its own pixels.
             var depth = new float[w * h];
@@ -345,7 +371,10 @@ public static class PictureColors
             {
                 // Only surfaces turned well towards the picture: steep ones are squashed into a pixel or two of it,
                 // where the colour is mostly shading and edge.
-                if (fromBehind ? norm[t].Y < 0.35 : norm[t].Y > -0.35) return;
+                var dot = norm[t].Dot(cam);
+                if (dot < 0.35) return;
+                if (bestOnly && dot < facing[t] - 1e-6) return;   // another picture looks at it more squarely
+                if (!bestOnly && seen[t]) return;                 // its own picture had a colour for it
                 double fx = ImgX(cent[t]), fy = ImgY(cent[t]);
                 int x = (int)fx, y = (int)fy;
                 if (x < 0 || y < 0 || x >= w || y >= h) return;
@@ -395,9 +424,9 @@ public static class PictureColors
         // A piece the picture never saw, or a face too far from what it did see: the main colour.
         for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = 1;
 
-        // The picture's own texture leaves millimetre-sized specks, and a print shows each as a colour change. The
-        // limit grows with the figure: 1% of what the picture painted, at least 4 mm², and no more than 12 mm², so
-        // eyes, teeth and markings on a small model stay.
+        // The pictures' own texture leaves millimetre-sized specks, and a print shows each as a colour change. The
+        // limit grows with the figure: 1% of what the pictures painted, at least 4 mm² and at most 12 mm², so a big
+        // model's shading is smoothed away but its eyes, teeth and markings (under about 7 mm across) stay.
         var painted = 0.0;
         for (var t = 0; t < n; t++) if (seen[t]) painted += area[t];
         Tidy(mesh, slot, Math.Clamp(painted * 0.01, 4, 12));

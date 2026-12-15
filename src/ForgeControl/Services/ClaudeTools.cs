@@ -126,23 +126,23 @@ public static class ClaudeTools
                 ["printer"] = Str("With colours: the printer whose spools the colour project uses (default: the first printer with a slicer printer preset)"),
             },
             "name", "shapes"),
-        Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture. With view \"back\" it draws the same thing seen from behind instead: use that for a coloured model's back, which then gets its own colours.",
+        Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture. With view \"back\", \"left\" or \"right\" it draws the same thing seen from that side instead: use those for a coloured model's other sides, which then get their own colours.",
             new JsonObject
             {
                 ["description"] = Str("What to draw: the subject, pose, clothing, details"),
                 ["name"] = Str("File name, e.g. \"red fox\""),
                 ["seed"] = Num("A different number gives a different picture of the same description (default 1)"),
-                ["view"] = Str("\"front\" (default) or \"back\": the same thing seen from behind, to paint a model's back from"),
+                ["view"] = Str("\"front\" (default), \"back\", \"left\" or \"right\": the same thing seen from that side, to shape and paint a model from"),
             },
             "description", "name"),
-        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with 3D AI, scaled to the height asked, on a flat base. This PC's graphics card does it, or the server picked in Settings (which runs the full model too); the answer says which one made it. Takes 1–4 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (parts the front picture can't see take the nearest colour it can; give a back_picture and they take their own colours instead: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour). For a display figure, put it on a stand instead: sculpt with the mesh shape and its \"stand\" key (see sculpt), which keeps its picture's colours and gives it a plate it plugs onto.",
+        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with 3D AI, scaled to the height asked, on a flat base. This PC's graphics card does it, or the server picked in Settings (which runs the full model too); the answer says which one made it. Takes 1–4 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (each face takes the colour of the picture that sees it most squarely; give a back_picture, or the left and right pictures, and those sides get their own colours instead of the nearest front one: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour). For a display figure, put it on a stand instead: sculpt with the mesh shape and its \"stand\" key (see sculpt), which keeps its picture's colours and gives it a plate it plugs onto.",
             new JsonObject
             {
                 ["picture"] = Str("The picture's path (PNG or JPG). Best: one object, whole, plain background"),
                 ["back_picture"] = Str("Optional: the same thing from behind (generate_picture with view \"back\"), so the model's back gets its own colours instead of the nearest front one"),
-                ["back"] = Str("Optional: the same thing seen from behind, as a picture of its shape, for the server's model that takes several views"),
-                ["left"] = Str("Optional: the same thing seen from its left, for the server's model that takes several views"),
-                ["right"] = Str("Optional: the same thing seen from its right, for the server's model that takes several views"),
+                ["back"] = Str("Optional: the same thing seen from behind: a picture of its shape for the server's model that takes several views, and its own colours for the back"),
+                ["left"] = Str("Optional: the same thing seen from its left (generate_picture with view \"left\"): shapes that side and paints it with its own colours"),
+                ["right"] = Str("Optional: the same thing seen from its right (generate_picture with view \"right\"): shapes that side and paints it with its own colours"),
                 ["name"] = Str("File name, e.g. \"red fox\""),
                 ["height_mm"] = Num("How tall the print is, in mm"),
                 ["seed"] = Num("A different number gives a different model from the same picture (default 1)"),
@@ -435,16 +435,21 @@ public static class ClaudeTools
                 var description = a["description"]?.ToString()?.Trim() ?? "";
                 if (description.Length == 0) throw new InvalidOperationException("Describe what to draw.");
                 var seed = a["seed"] is null ? 1 : (int)N(a, "seed");
-                var behind = string.Equals(a["view"]?.ToString(), "back", StringComparison.OrdinalIgnoreCase);
+                var view = (a["view"]?.ToString() ?? "").Trim().ToLowerInvariant();
+                if (view.Length == 0) view = "front";
+                if (view is not ("front" or "back" or "left" or "right"))
+                    throw new InvalidOperationException("view is \"front\", \"back\", \"left\" or \"right\".");
                 var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? "") is { Length: > 0 } sn ? sn : "picture";
-                var png = Path.Combine(ClaudeWorkspace.Folder, "designs", $"{safe} picture{(behind ? " back" : "")} {seed}.png");
-                var (made, seconds) = await Generator3D.PictureAsync(description, png, seed, view: behind ? "back" : "front");
-                Log.Info($"Claude drew a {(behind ? "back " : "")}picture for a model ({seconds:0} s): {Path.GetFileName(made)}");
-                return behind
-                    ? $"Picture from behind: {made}\nPreview: {made}. Read it: the same thing as the front picture, seen from behind, on a plain background? " +
-                      "If so, model_from_picture with the front picture as picture and this one as back_picture. If not, change the description or seed and run again."
-                    : $"Picture: {made}\nPreview: {made} (the picture to make the model from). Read it: one whole object on a plain background, the pose and details asked for? " +
-                      "If not, change the description or seed and run again; if so, model_from_picture with it. For a coloured model, draw its back too (view \"back\") and give it as back_picture.";
+                var png = Path.Combine(ClaudeWorkspace.Folder, "designs", $"{safe} picture{(view == "front" ? "" : " " + view)} {seed}.png");
+                var (made, seconds) = await Generator3D.PictureAsync(description, png, seed, view: view);
+                Log.Info($"Claude drew a {view} picture for a model ({seconds:0} s): {Path.GetFileName(made)}");
+                if (view == "front")
+                    return $"Picture: {made}\nPreview: {made} (the picture to make the model from). Read it: one whole object on a plain background, the pose and details asked for? " +
+                           "If not, change the description or seed and run again; if so, model_from_picture with it. For a coloured model, draw its back, left and right too " +
+                           "(view \"back\", \"left\", \"right\") and give them as back_picture, left and right.";
+                var seen = view switch { "back" => "seen from behind", "left" => "seen from its left", _ => "seen from its right" };
+                return $"Picture {seen}: {made}\nPreview: {made}. Read it: the same thing as the front picture, {seen}, on a plain background? " +
+                       $"If so, model_from_picture with the front picture as picture and this one as {(view == "back" ? "back_picture" : view)}. If not, change the description or seed and run again.";
             }
             case "model_from_picture":
             {
@@ -560,8 +565,11 @@ public static class ClaudeTools
                 // Colours from the picture, as filaments, and a project with them painted on.
                 var colourLines = new List<string>();
                 string? project = null;
+                // Paint from every picture given: back_picture (or the shape's back picture) and the left and right ones.
+                var paintBack = back.Length > 0 ? back : behind;
                 if (most > 1)
-                    (colourLines, project) = await PaintFromPicture(mesh, File.Exists(made.Cutout) ? made.Cutout : picture, folder, safe, most, printer, loaded, pla, png, back.Length > 0 ? back : null);
+                    (colourLines, project) = await PaintFromPicture(mesh, File.Exists(made.Cutout) ? made.Cutout : picture, folder, safe, most,
+                                                                    printer, loaded, pla, png, paintBack, left, right);
 
                 // Noted beside the model, so resize_model can paint it again from the same picture.
                 try
@@ -570,7 +578,9 @@ public static class ClaudeTools
                     {
                         ["picture"] = picture,
                         ["cutout"] = made.Cutout,
-                        ["back"] = back,
+                        ["back"] = back.Length > 0 ? back : behind,
+                        ["left"] = left,
+                        ["right"] = right,
                         ["height_mm"] = height,
                         ["seed"] = seed,
                         ["high"] = high,
@@ -681,6 +691,8 @@ public static class ClaudeTools
                 catch { /* no notes: one colour */ }
                 var cut = notes?["cutout"]?.ToString() ?? "";
                 var behind = notes?["back"]?.ToString() ?? "";
+                var onLeft = notes?["left"]?.ToString() ?? "";
+                var onRight = notes?["right"]?.ToString() ?? "";
 
                 var mesh = await Task.Run(() => Sculpt.ReadStl(from));
                 var was = mesh.Max.Z - mesh.Min.Z;
@@ -726,7 +738,7 @@ public static class ClaudeTools
                 {
                     var loaded = LoadedSpools(printer);
                     var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
-                    (colourLines, project) = await PaintFromPicture(resized, cut, designs, safe, most, printer, loaded, pla, png, behind);
+                    (colourLines, project) = await PaintFromPicture(resized, cut, designs, safe, most, printer, loaded, pla, png, behind, onLeft, onRight);
                 }
                 else if (most > 1) colourLines.Add("No picture noted with this model, so it is one colour.");
 
@@ -806,17 +818,28 @@ public static class ClaudeTools
     static async Task<(List<string> Lines, string? Project)> PaintFromPicture(
         Sculpt.Mesh mesh, string cutoutFile, string folder, string safe, int most,
         PrinterViewModel? printer, List<(PictureColors.Rgb? Color, string Text, string? Preset)> loaded, string? pla, string png,
-        string? backFile = null)
+        string? backFile = null, string? leftFile = null, string? rightFile = null)
     {
         var colourLines = new List<string>();
         string? project = null;
         try
         {
             var cut = await Task.Run(() => PictureColors.Load(cutoutFile));
-            PictureColors.Image? behind = null;
-            if (backFile is { Length: > 0 } bf && File.Exists(bf))
-                try { behind = await Task.Run(() => PictureColors.Load(bf)); }
-                catch (Exception e) { colourLines.Add($"The back picture couldn't be read ({e.Message}): the back takes the nearest front colour."); Log.Warn("Claude model: no back picture", e); }
+            // The other views paint their own side: behind, seen from the model's left, and from its right.
+            async Task<PictureColors.Image?> Side(string? file, string name)
+            {
+                if (file is not { Length: > 0 } f || !File.Exists(f)) return null;
+                try { return await Task.Run(() => PictureColors.Load(f)); }
+                catch (Exception e)
+                {
+                    colourLines.Add($"The {name} picture couldn't be read ({e.Message}): the {name} takes the nearest front colour.");
+                    Log.Warn($"Claude model: no {name} picture", e);
+                    return null;
+                }
+            }
+            var behind = await Side(backFile, "back");
+            var onLeft = await Side(leftFile, "left");
+            var onRight = await Side(rightFile, "right");
             if (behind != null)
             {
                 // The back was drawn from a description, so it may not be the same thing: score its outline against the
@@ -831,26 +854,38 @@ public static class ClaudeTools
                 }
             }
             var main = await Task.Run(() => PictureColors.MainColors(cut, most));
-            // A colour only the back has gets a filament of its own, so the back isn't painted in the front's colours.
-            if (behind != null)
-                try { main = PictureColors.Combine(main, PictureColors.MainColors(behind, most), most); }
+            // A colour only another picture has gets a filament of its own, so a side isn't painted in the front's colours.
+            foreach (var (other, name) in new[] { (behind, "back"), (onLeft, "left"), (onRight, "right") })
+            {
+                if (other == null) continue;
+                try { main = PictureColors.Combine(main, PictureColors.MainColors(other, most), most); }
                 catch (Exception e)
                 {
-                    colourLines.Add($"The back picture gave no colours ({e.Message}): the back takes the nearest front colour.");
-                    Log.Warn("Claude model: no colours in the back picture", e);
-                    behind = null;
+                    colourLines.Add($"The {name} picture gave no colours ({e.Message}): the {name} takes the nearest front colour.");
+                    Log.Warn($"Claude model: no colours in the {name} picture", e);
+                    if (name == "back") behind = null;
+                    else if (name == "left") onLeft = null;
+                    else onRight = null;
                 }
+            }
             if (main.Count < 2) colourLines.Add("The picture has one main colour: left plain.");
             else
             {
                 var palette = main.Select(m => m.Color).ToList();
                 var to = PictureColors.MatchSlots(palette, loaded.Select(l => l.Color).ToList());
-                var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette, back: behind));
-                if (behind != null) colourLines.Add("The back is painted from the back picture's own colours.");
+                var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette, back: behind, left: onLeft, right: onRight));
+                var own = new List<string>();
+                if (behind != null) own.Add("back");
+                if (onLeft != null) own.Add("left");
+                if (onRight != null) own.Add("right");
+                if (own.Count > 0)
+                    colourLines.Add(own.Count == 1
+                        ? $"The {own[0]} is painted from the {own[0]} picture's own colours."
+                        : $"The {string.Join(", ", own)} are each painted from their own picture's colours.");
                 // Split the triangles on a colour border into four, twice, and paint the finer mesh again, so a border
                 // follows the picture instead of the old triangles: that is what stops colours looking ragged and speckled.
                 var fine = await Task.Run(() => PictureColors.Refine(mesh, painted));
-                var slot = await Task.Run(() => PictureColors.Paint(fine, cut, palette, back: behind).Select(p => to[p - 1]).ToArray());
+                var slot = await Task.Run(() => PictureColors.Paint(fine, cut, palette, back: behind, left: onLeft, right: onRight).Select(p => to[p - 1]).ToArray());
                 var slots = to.Max();
                 var colours = new string[slots];
                 var presets = new string[slots];

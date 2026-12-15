@@ -1,4 +1,6 @@
-﻿using System.Text.Json.Nodes;
+﻿using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ForgeControl.Services;
 using Xunit;
 
@@ -75,6 +77,23 @@ public class SpoolBookTests
         var ace = JsonNode.Parse(RanOutState.Replace("GATE", "1"))!.AsObject();
         Assert.Null(SpoolBook.EmptiedSpool(ace, 1));   // broken or tangled: the spool still has filament
         Assert.Null(SpoolBook.EmptiedSpool(JsonNode.Parse(RanOutState.Replace("GATE", "0"))!.AsObject(), 0));   // T0 isn't fed by a bound slot
+    }
+
+    [Fact]
+    public void A_spool_list_is_written_so_a_hard_stop_cannot_leave_it_half_written()
+    {
+        var dir = Directory.CreateTempSubdirectory("fc-spools-");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "spools-used-up.json");
+            SpoolBook.WriteSafely(file, "[\"531352F8420001\"]");
+            SpoolBook.WriteSafely(file, "[\"531352F8420001\",\"537EEDE4020001\"]");
+
+            Assert.Equal(new[] { "531352F8420001", "537EEDE4020001" },
+                         JsonSerializer.Deserialize<List<string>>(File.ReadAllText(file)));
+            Assert.False(File.Exists(file + ".tmp"));   // the temp file is gone
+        }
+        finally { dir.Delete(true); }
     }
 
     [Theory]

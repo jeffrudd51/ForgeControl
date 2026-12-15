@@ -221,7 +221,7 @@ public partial class App : Application
         _exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
         new Thread(() =>
         {
-            if (_exitSignal.WaitOne()) Dispatcher.BeginInvoke(() => ExitApp("closed by the installer (update or uninstall)"));
+            if (_exitSignal.WaitOne()) Dispatcher.BeginInvoke(() => ExitApp("closed by the installer (update or uninstall)", installer: true));
         }) { IsBackground = true, Name = "ExitSignal" }.Start();
 
         base.OnStartup(e);
@@ -935,10 +935,15 @@ public partial class App : Application
         SettingsWindow.OpenHelp(_main!, Settings, _printers, _notifier!);
     }
 
-    void ExitApp(string why)
+    void ExitApp(string why, bool installer = false)
     {
-        // The slicer in the Slicer tab gets to ask about unsaved changes first.
-        if (_main != null && _main.CloseSlicerFirst(() => ExitApp(why))) { ShowMain(); return; }
+        // The slicer in the Slicer tab gets to ask about unsaved changes first, except when the installer is closing
+        // this copy: that screen is unattended, and waiting on the question stopped an update installing.
+        if (_main != null)
+        {
+            var waiting = installer ? _main.CloseSlicerForInstaller(() => ExitApp(why, installer)) : _main.CloseSlicerFirst(() => ExitApp(why));
+            if (waiting) { if (!installer) ShowMain(); return; }
+        }
         Services.Log.Info($"Exiting: {why}");
         _exiting = true;
         _main?.SavePlacement();   // Exit from the tray, an update or uninstall closing this copy

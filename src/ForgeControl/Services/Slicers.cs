@@ -51,6 +51,42 @@ public static class Slicers
         return File.Exists(bundled) ? new InstalledSlicer(bundled) : null;
     }
 
+    /// <summary>How long the slicer's own log files are kept, and how much of them in all.</summary>
+    public static readonly TimeSpan LogsKeptFor = TimeSpan.FromDays(7);
+    public const long LogsMaxBytes = 150L * 1024 * 1024;
+
+    /// <summary>
+    /// The slicer writes a new log in its settings folder's "log" each time it starts, about 6 MB an hour while it
+    /// runs, and never removes one. Deletes logs older than <see cref="LogsKeptFor"/>, then the oldest until the rest
+    /// fit in <see cref="LogsMaxBytes"/>. A log still open (the running slicer's) is skipped. Returns the bytes freed.
+    /// </summary>
+    public static long TrimLogs(string folder, DateTime now, TimeSpan keep, long maxBytes)
+    {
+        if (!Directory.Exists(folder)) return 0;
+        var files = new DirectoryInfo(folder).GetFiles().OrderBy(f => f.LastWriteTime).ToList();
+        long total = files.Sum(f => f.Length), freed = 0;
+        foreach (var f in files)
+        {
+            if (f.LastWriteTime >= now - keep && total <= maxBytes) break;
+            var size = f.Length; // read first: a deleted FileInfo can't say its size
+            try { f.Delete(); total -= size; freed += size; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return freed;
+    }
+
+    /// <summary><see cref="TrimLogs(string, DateTime, TimeSpan, long)"/> on this PC's slicer logs; logs what it freed.</summary>
+    public static void TrimLogs()
+    {
+        try
+        {
+            var freed = TrimLogs(Path.Combine(DataDir, "log"), DateTime.Now, LogsKeptFor, LogsMaxBytes);
+            if (freed > 0) Log.Info($"Slicer: removed old log files ({freed / (1024 * 1024)} MB)");
+        }
+        catch (Exception ex) { Log.Warn($"Slicer: couldn't tidy its log files: {ex.Message}"); }
+    }
+
     /// <summary>Looks for the slicer again now.</summary>
     public static void Refresh() => _checkedAt = 0;
 
