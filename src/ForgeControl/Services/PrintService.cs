@@ -153,11 +153,11 @@ public static class PrintService
     /// </summary>
     /// <param name="spoolPa">Use each spool's own pressure advance from the ACE (off for the pressure advance test, which sets its own).</param>
     public static async Task<string> StartAsync(PrinterViewModel p, string localGcode, IProgress<string>? status = null, IProgress<double>? upload = null,
-                                                bool spoolPa = true)
+                                                bool spoolPa = true, string? after = null)
     {
         try
         {
-            var remote = await StartCoreAsync(p, localGcode, status, upload, spoolPa);
+            var remote = await StartCoreAsync(p, localGcode, status, upload, spoolPa, after);
             Log.Info($"Started {remote} on {p.Name}");
             return remote;
         }
@@ -168,7 +168,8 @@ public static class PrintService
         }
     }
 
-    static async Task<string> StartCoreAsync(PrinterViewModel p, string localGcode, IProgress<string>? status, IProgress<double>? upload, bool spoolPa)
+    static async Task<string> StartCoreAsync(PrinterViewModel p, string localGcode, IProgress<string>? status, IProgress<double>? upload, bool spoolPa,
+                                             string? after)
     {
         if (!File.Exists(localGcode)) throw new FileNotFoundException("The plate's gcode file is missing from the project folder.");
         var name = Path.GetFileName(localGcode);
@@ -190,11 +191,15 @@ public static class PrintService
             // Files sliced with the slicer's built-in profiles get the OrcaSlicer line on the way, so the printer's screen shows
             // the print's picture (not the rabbit). The printer's copy is that line longer than the local file.
             var tag = await Task.Run(() => GcodeHeader.TagFor(send));
-            var size = new FileInfo(send).Length + (tag?.Insert.Length ?? 0);
+            // What to do with the filament when it finishes (Print window): one MultiACE command before the end marker.
+            var tail = await Task.Run(() => AfterPrint.Placement(send, after));
+            if (tail != null) Log.Info($"{name} on {p.Name}: when it finishes, {AfterPrint.Describe(after)}");
+            var size = new FileInfo(send).Length + (tag?.Insert.Length ?? 0) + (tail?.Insert.Length ?? 0);
 
             status?.Report($"Checking {p.Name}…");
             // Same size, but the values could differ: the last line says which spools' values it has.
-            var same = await p.FileSizeAsync(remote) == size
+            // With an after-print step it's always sent again: a copy of the same size could carry another step.
+            var same = tail == null && await p.FileSizeAsync(remote) == size
                        && (marker == null || (await p.FileTailAsync(remote, 512))?.TrimEnd().EndsWith(marker) == true);
             if (!same)   // also replaces an earlier copy that was sent without the line
             {
@@ -203,7 +208,7 @@ public static class PrintService
                 {
                     upload?.Report(v);
                     status?.Report($"Sending the gcode to {p.Name}… {v * mb:0} of {mb:0} MB");
-                }), tag);
+                }), tag, tail);
             }
             if (marker != null) Log.Info($"{name} on {p.Name}: {marker.TrimStart(';', ' ')}");
         }

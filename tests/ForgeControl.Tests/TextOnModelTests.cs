@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json.Nodes;
 using ForgeControl.Services;
 using Xunit;
 
@@ -144,6 +145,79 @@ public class TextOnModelTests
             Assert.Equal(12, model.Faces.Count);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    static Sculpt.Mesh BuildMeshAt(string stl, double detail)
+    {
+        var json = $"[{{\"type\":\"mesh\",\"file\":\"{stl.Replace("\\", "/")}\"}}]";
+        var m = Sculpt.Parse((JsonArray)JsonNode.Parse(json)!, 0, false, detail);
+        return Sculpt.Build(m);
+    }
+
+    static void AssertClosed(Sculpt.Mesh mesh, string what)
+    {
+        var edges = new Dictionary<(int, int), int>();
+        foreach (var (a, b, c) in mesh.Triangles)
+            foreach (var e in new[] { (a, b), (b, c), (c, a) })
+                edges[e] = edges.GetValueOrDefault(e) + 1;
+        Assert.All(edges, e =>
+        {
+            Assert.True(e.Value == 1, $"{what}: an edge is used twice the same way");
+            Assert.True(edges.ContainsKey((e.Key.Item2, e.Key.Item1)), $"{what}: open edge");
+        });
+    }
+
+    [Fact]
+    public void Words_on_a_box_and_a_ball_build_as_one_closed_piece()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-closed-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        Sculpt.MeshFile.Allowed.Add(dir);
+        try
+        {
+            // The model files: a box 60 x 40 x 30, and a ball 20 mm across.
+            var boxFile = Path.Combine(dir, "box.stl");
+            new Mesh().Box(0, 0, 0, 60, 40, 30).WriteStl(boxFile);
+            var ballFile = Path.Combine(dir, "ball.stl");
+            var ball = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse(
+                """[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.4));
+            Sculpt.WriteStl(ball, ballFile, "ball");
+
+            const double proud = 1.0;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (var (name, stl) in new[] { ("box", boxFile), ("ball", ballFile) })
+            {
+                var model = TextOnModel.Load(stl, 20);
+                var (width, depth) = TextMesh.Measure("Hi", 6, "Segoe UI");
+                var b = Bounds(model);
+                var x = (b.MinX + b.MaxX - width) / 2;
+                var y = (b.MinY + b.MaxY - depth) / 2;
+                var words = TextOnModel.Place(model, "Hi", "Segoe UI", 6, front: false, x, y, proud).Single().Mesh;
+
+                var plainFile = Path.Combine(dir, name + "-plain.stl");
+                var wordsFile = Path.Combine(dir, name + "-words.stl");
+                model.WriteStl(plainFile);
+                words.WriteStl(wordsFile);
+                var without = BuildMeshAt(plainFile, 0.6);
+                var with = BuildMeshAt(wordsFile, 0.6);
+
+                // One closed piece, the same count as without the words.
+                AssertClosed(without, name + " without words");
+                AssertClosed(with, name + " with words");
+                Assert.Single(without.Pieces());
+                Assert.Equal(without.Pieces().Count, with.Pieces().Count);
+
+                // The words stand out the asked depth, within 0.2 mm.
+                var depthOut = with.Max.Z - without.Max.Z;
+                Assert.InRange(depthOut, proud - 0.2, proud + 0.2);
+                Console.WriteLine(string.Format(inv, "{0} with words: one closed piece, words stand out {1:0.00} mm (asked {2:0.0})", name, depthOut, proud));
+            }
+        }
+        finally
+        {
+            Sculpt.MeshFile.Allowed.Remove(dir);
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     [Fact]

@@ -907,6 +907,18 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The printer can eject spools (newer MultiACE).</summary>
     public bool CanEject => Ace?["eject_lock"] != null;
 
+    /// <summary>The slot is locked against eject (MultiACE's eject_lock, "ace_slot"): Eject all skips it, and so does a
+    /// plain eject.</summary>
+    public bool IsEjectLocked(int ace, int slot) =>
+        (Ace?["eject_lock"] as JsonArray)?.Any(x => J.Str(x) == $"{ace}_{slot}") == true;
+
+    /// <summary>Locks or unlocks a slot against eject. The printer keeps it; the next status shows it.</summary>
+    public async Task SetEjectLockAsync(int ace, int slot, bool locked)
+    {
+        await GcodeAsync($"ACE_SET_EJECT_LOCK ACE={ace} SLOT={slot} LOCK={(locked ? 1 : 0)}", 30);
+        Log.Info($"{Name}: ACE {ace + 1} slot {slot + 1} {(locked ? "locked against" : "unlocked for")} eject");
+    }
+
     /// <summary>Not printing, online: loads, unloads and ejects can be queued.</summary>
     public bool CanMoveFilament => IsOnline && PrintState is not ("printing" or "paused");
 
@@ -1116,10 +1128,14 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// Uploads a gcode file into a folder on the printer. Progress is 0..1. <paramref name="tag"/>: bytes to insert
     /// on the way (the OrcaSlicer line, see <see cref="GcodeHeader"/>); the local file isn't changed.
     /// </summary>
-    public async Task UploadAsync(string localPath, string remoteFolder, IProgress<double> progress, (byte[] Insert, long At)? tag = null)
+    public async Task UploadAsync(string localPath, string remoteFolder, IProgress<double> progress, (byte[] Insert, long At)? tag = null,
+                                  (byte[] Insert, long At)? tail = null)
     {
         Stream raw = File.OpenRead(localPath);
-        await using var file = tag is { } t ? new InsertedStream(raw, t.Insert, t.At) : raw;
+        // Two inserts at most: the header line near the top, and the after-print block near the end (tail sits further in,
+        // so the header's place is the same in both streams).
+        Stream inner = tail is { } e ? new InsertedStream(raw, e.Insert, e.At) : raw;
+        await using var file = tag is { } t ? new InsertedStream(inner, t.Insert, t.At) : inner;
         var content = new System.Net.Http.MultipartFormDataContent
         {
             { new System.Net.Http.StringContent("gcodes"), "root" },

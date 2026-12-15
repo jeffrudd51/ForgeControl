@@ -126,6 +126,26 @@ public static class ClaudeTools
                 ["printer"] = Str("With colours: the printer whose spools the colour project uses (default: the first printer with a slicer printer preset)"),
             },
             "name", "shapes"),
+        Tool("make_kit", "Make a nutcracker in parts, one colour each, that plugs together: a printable kit, not a hand-placed sculpt. It only writes the kit's shapes and joins and then uses the sculpt path: saves the STL, a preview, the parts laid flat, and a project that prints as a kit — parts on several plates by colour (one plate per filament slot). Joins are pegs below H = 200 and loose connectors from 200 up. The default kit has 30 parts (21 printed parts and 9 loose connectors of one size; a spare connector prints too). Options (each optional): style: classic (default) or chunky (shorter, wider, bigger head); base: round (default), square or none; buttons: 0 to 6 (default 4); gloves: true (default) or false; epaulettes: true or false (default false); moustache: true (default) or false; beard: short (default), long or none; hair: sides (default) or none; hat: shako (default), crown, bearskin or helmet; holds: none (default), sword, staff or sceptre. colors maps roles to filament slots 1 to 4: jacket (default 1), trousers (2), boots (2), skin (3), hair (4), hat (2), trim (4: belt, hat band, buttons, epaulettes). height is 120 to 400 mm (default 200). It saves <name>-kit.json beside the STL with the generated shapes and joins: change one and send it to the sculpt tool when a kit option can't do what you want. detail is the mesh step in mm (default: from the size; smaller is finer and slower). Read the preview and the parts picture before sending it on.",
+            new JsonObject
+            {
+                ["kit"] = Str("The kit: \"nutcracker\""),
+                ["name"] = Str("File name for the kit, e.g. \"nutcracker\""),
+                ["height"] = Num("Height in mm, top of the hat to the bottom of the base (120 to 400, default 200)"),
+                ["options"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["description"] = "style: classic (default) or chunky; base: round (default), square or none; buttons: 0-6 (default 4); gloves: true (default) or false; epaulettes: true or false (default false); moustache: true (default) or false; beard: short (default), long or none; hair: sides (default) or none; hat: shako (default), crown, bearskin or helmet; holds: none (default), sword, staff or sceptre. All optional.",
+                },
+                ["colors"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["description"] = "Role to filament slot 1-4: jacket (default 1), trousers (2), boots (2), skin (3), hair (4), hat (2), trim (4). All optional.",
+                },
+                ["detail"] = Num("Mesh step in mm (default: from the size; smaller is finer and slower)"),
+                ["printer"] = Str("The printer whose spools the colour plates use (default: the first printer with a slicer printer preset)"),
+            },
+            "kit", "name"),
         Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture. With view \"back\", \"left\" or \"right\" it draws the same thing seen from that side instead: use those for a coloured model's other sides, which then get their own colours.",
             new JsonObject
             {
@@ -272,6 +292,88 @@ public static class ClaudeTools
         }
     }
 
+    /// <summary>
+    /// The shared end of sculpt and make_kit: pictures, close-ups, colours, the project and the answer text.
+    /// With <paramref name="kitFile"/> (make_kit) the parts go on one plate per colour and the JSON is already saved.
+    /// </summary>
+    static async Task<string> MakeSculptAsync(JsonObject a, Sculpt.Model model, string partName, string? kitFile)
+    {
+        var folder = Path.Combine(ClaudeWorkspace.Folder, "designs");
+        var closeUps = new List<Sculpt.CloseUp>();
+        if (a["close_ups"] is JsonArray cus)
+        {
+            if (cus.Count > 4) throw new InvalidOperationException("Up to 4 close-ups a sculpt.");
+            foreach (var cu in cus.OfType<JsonObject>())
+            {
+                if (cu["center"] is not JsonArray { Count: 3 } c) throw new InvalidOperationException("A close-up needs \"center\": [x, y, z].");
+                var size = N(cu, "size");
+                if (size is < 2 or > 500) throw new InvalidOperationException("A close-up's size is 2 to 500 mm across.");
+                closeUps.Add(new Sculpt.CloseUp(new Sculpt.V(N(c, 0), N(c, 1), N(c, 2)), size, cu["label"]?.ToString() ?? ""));
+            }
+        }
+        // With colours: the printer whose spools print them (read here, on the UI thread), for the pictures and the project.
+        var colors = model.Colors;
+        PrinterViewModel? printer = null;
+        List<string>? presets = null;
+        Func<int, (byte, byte, byte)?>? tints = null;
+        string? note = null;
+        if (colors.Count > 1 || model.HasParts || model.Picture != null)
+        {
+            printer = a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
+            if (printer == null) note = "no printer has a slicer printer preset";
+            else
+            {
+                var p = printer;
+                var spoolTints = Enumerable.Range(1, 4).ToDictionary(slot => slot, slot => SpoolTint(p, slot - 1));
+                tints = slot => spoolTints[slot];
+                // A picture's own colours may use any of the four slots, so all four get a preset.
+                presets = Enumerable.Range(1, model.Picture != null ? 4 : colors.Max()).Select(slot => FilamentPicks.PresetFor(FilamentCheck.LoadedFor(p, slot - 1))
+                                                                            ?? ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase))
+                                                                            ?? "").ToList();
+                if (presets.Any(f => f.Length == 0)) { note = "no filament preset to use"; presets = null; }
+            }
+        }
+        var made = System.Diagnostics.Stopwatch.StartNew();
+        var r = await Task.Run(() => Sculpt.Make(partName, model, folder, default, closeUps, tints));
+        made.Stop();
+        var pieces = r.AssemblePieces();
+        if (r.Painted3mf != null && printer != null && presets != null && r.PaintedColors != null)
+        {
+            // The figure keeps its picture's colours (S13): one painted project, the stand in its own colour.
+            try { r.Project = await ClaudeSlicer.PaintedProjectAsync(printer, partName, r.Painted3mf, presets, r.PaintedColors, folder); }
+            catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no painted project", e); }
+        }
+        else if (pieces.Count > 1)
+        {
+            if (printer != null && presets != null)
+            {
+                if (kitFile != null)
+                {
+                    // A kit prints as a kit: one plate per colour, every part of that colour together.
+                    try
+                    {
+                        var plates = pieces.GroupBy(x => x.Color).OrderBy(g => g.Key)
+                            .Select(g => (g.Key, (IReadOnlyList<string>)g.Select(x => x.Stl).ToList())).ToList();
+                        var hexes = Enumerable.Range(1, colors.Max()).Select(slot =>
+                        {
+                            var l = FilamentCheck.LoadedFor(printer, slot - 1);
+                            return !l.Empty && l.Color is System.Windows.Media.SolidColorBrush b
+                                ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : "#D9D9D9";
+                        }).ToList();
+                        r.Project = await ClaudeSlicer.ColourPlatesAsync(printer, partName, plates, presets, hexes, folder);
+                    }
+                    catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude kit: no plate project", e); }
+                }
+                else
+                    try { r.Project = await ClaudeSlicer.AssembleAsync(printer, partName, pieces, presets, folder); }
+                    catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no colour project", e); }
+            }
+            else r.ProjectNote = note;
+        }
+        Log.Info($"Claude {(kitFile != null ? "made kit" : "sculpted")} {Path.GetFileName(r.Stl)} ({model.Shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.Parts.Count)} part(s), {pieces.Count} colour piece(s)) in {made.Elapsed.TotalSeconds:0.0} s");
+        return Sculpt.Describe(r);
+    }
+
     static async Task<string> RunAsync(string name, JsonObject a)
     {
         switch (name)
@@ -374,61 +476,22 @@ public static class ClaudeTools
                 var detail = a["detail_mm"] is null ? 0 : N(a, "detail_mm");
                 if (detail is < 0 or > 0 and < 0.1) throw new InvalidOperationException("detail_mm is 0.1 mm or more.");
                 var model = Sculpt.Parse(shapes, Math.Max(0, smooth), flat, detail);
-                var partName = a["name"]?.ToString() ?? "sculpt";
-                var folder = Path.Combine(ClaudeWorkspace.Folder, "designs");
-                var closeUps = new List<Sculpt.CloseUp>();
-                if (a["close_ups"] is JsonArray cus)
-                {
-                    if (cus.Count > 4) throw new InvalidOperationException("Up to 4 close-ups a sculpt.");
-                    foreach (var cu in cus.OfType<JsonObject>())
-                    {
-                        if (cu["center"] is not JsonArray { Count: 3 } c) throw new InvalidOperationException("A close-up needs \"center\": [x, y, z].");
-                        var size = N(cu, "size");
-                        if (size is < 2 or > 500) throw new InvalidOperationException("A close-up's size is 2 to 500 mm across.");
-                        closeUps.Add(new Sculpt.CloseUp(new Sculpt.V(N(c, 0), N(c, 1), N(c, 2)), size, cu["label"]?.ToString() ?? ""));
-                    }
-                }
-                // With colours: the printer whose spools print them (read here, on the UI thread), for the pictures and the project.
-                var colors = model.Colors;
-                PrinterViewModel? printer = null;
-                List<string>? presets = null;
-                Func<int, (byte, byte, byte)?>? tints = null;
-                string? note = null;
-                if (colors.Count > 1 || model.HasParts || model.Picture != null)
-                {
-                    printer = a["printer"] is { } pn ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
-                    if (printer == null) note = "no printer has a slicer printer preset";
-                    else
-                    {
-                        var p = printer;
-                        var spoolTints = Enumerable.Range(1, 4).ToDictionary(slot => slot, slot => SpoolTint(p, slot - 1));
-                        tints = slot => spoolTints[slot];
-                        // A picture's own colours may use any of the four slots, so all four get a preset.
-                        presets = Enumerable.Range(1, model.Picture != null ? 4 : colors.Max()).Select(slot => FilamentPicks.PresetFor(FilamentCheck.LoadedFor(p, slot - 1))
-                                                                                    ?? ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase))
-                                                                                    ?? "").ToList();
-                        if (presets.Any(f => f.Length == 0)) { note = "no filament preset to use"; presets = null; }
-                    }
-                }
-                var made = System.Diagnostics.Stopwatch.StartNew();
-                var r = await Task.Run(() => Sculpt.Make(partName, model, folder, default, closeUps, tints));
-                made.Stop();
-                var pieces = r.AssemblePieces();
-                if (r.Painted3mf != null && printer != null && presets != null && r.PaintedColors != null)
-                {
-                    // The figure keeps its picture's colours (S13): one painted project, the stand in its own colour.
-                    try { r.Project = await ClaudeSlicer.PaintedProjectAsync(printer, partName, r.Painted3mf, presets, r.PaintedColors, folder); }
-                    catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no painted project", e); }
-                }
-                else if (pieces.Count > 1)
-                {
-                    if (printer != null && presets != null)
-                        try { r.Project = await ClaudeSlicer.AssembleAsync(printer, partName, pieces, presets, folder); }
-                        catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no colour project", e); }
-                    else r.ProjectNote = note;
-                }
-                Log.Info($"Claude sculpted {Path.GetFileName(r.Stl)} ({shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.Parts.Count)} part(s), {pieces.Count} colour piece(s)) in {made.Elapsed.TotalSeconds:0.0} s");
-                return Sculpt.Describe(r);
+                return await MakeSculptAsync(a, model, a["name"]?.ToString() ?? "sculpt", null);
+            }
+            case "make_kit":
+            {
+                var shapes = Kits.Make(a["kit"]?.ToString() ?? "", a);
+                var detail = a["detail"] is null ? 0 : N(a, "detail");
+                if (detail is < 0 or > 0 and < 0.1) throw new InvalidOperationException("detail is 0.1 mm or more.");
+                var model = Sculpt.Parse(shapes, 0, true, detail);
+                var partName = a["name"]?.ToString() ?? "nutcracker";
+                var designs = Path.Combine(ClaudeWorkspace.Folder, "designs");
+                Directory.CreateDirectory(designs);
+                var safe = ProjectStore.SafeName(partName) is { Length: > 0 } sn ? sn : "nutcracker";
+                var kitFile = Path.Combine(designs, safe + "-kit.json");
+                File.WriteAllText(kitFile, shapes.ToJsonString());
+                var text = await MakeSculptAsync(a, model, partName, kitFile);
+                return text + $"\nKit JSON: {kitFile} (this kit's shapes and joins: change one and send it to the sculpt tool if a kit option can't do what you want).";
             }
             case "generate_picture":
             {

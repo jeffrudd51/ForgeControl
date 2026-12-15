@@ -9,7 +9,9 @@ namespace ForgeControl.Services;
 // ---- Printing and saving from a client -----------------------------------------------------------
 public sealed record PlanRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null);
 public sealed record PlanReply(string Action, string Summary, string? Problem, bool HasProject, bool HasSlicer);
-public sealed record PrintRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null);
+/// <summary>After: what the printer does with the filament when it finishes (AfterPrint: leave, unload, eject; 0.1.0-alpha.50).</summary>
+public sealed record PrintRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null,
+                                  string? After = null);
 public sealed record PrintReply(string RemoteFile, string Printer);
 public sealed record PendingJob(string Id, string Printer, string Name, DateTime Started, DateTime? Ended, double PrintSeconds,
                                 string Slicer, double LayerHeight, List<FilamentInfo> Filaments, string? ReprintOf, bool HasCover);
@@ -137,11 +139,30 @@ public static class HubActions
                     if (!printer.CanStartPrint) return Fail($"{printer.Name} can't start a print right now ({Views.PrintProjectWindow.PrinterState(printer).ToLowerInvariant()}).", 409);
                     var plan = Reslicer.Plan(p, r.Plate, printer);
                     if (plan.Problem != null) return Fail(plan.Problem, 409);
-                    var remote = await App.Runs.PrintOneAsync(p, r.Plate, printer, null, null, plan, from, r.Moves, r.Process);
+                    var remote = await App.Runs.PrintOneAsync(p, r.Plate, printer, null, null, plan, from, r.Moves, r.Process, r.After);
                     return Results.Json(new PrintReply(remote, printer.Name));
                 });
             }
             catch (Exception e) { return Fail("Couldn't start the print: " + e.Message, 500); }
+        });
+
+        // Send a plate to MultiACE's preflight on a printer (0.1.0-alpha.50): nothing prints until it's started there.
+        app.MapPost("/api/multiace-send", async (PrintRequest r, HttpContext ctx) =>
+        {
+            if (Project(s, r.Folder) is not { } p || r.Plate >= p.Plates.Count) return Fail("No such project.", 404);
+            try
+            {
+                return await Ui<IResult>(async () =>
+                {
+                    if (Find(r.Printer) is not { } printer) return Fail($"The server has no printer called {r.Printer}.");
+                    if (printer.Ace == null) return Fail($"{printer.Name} has no MultiACE.", 409);
+                    var plan = Reslicer.Plan(p, r.Plate, printer);
+                    if (plan.Problem != null) return Fail(plan.Problem, 409);
+                    var name = await App.Runs.SendToMultiAceAsync(p, r.Plate, printer, null, null, plan, r.Process);
+                    return Results.Json(new PrintReply(name, printer.Name));
+                });
+            }
+            catch (Exception e) { return Fail("Couldn't send it to MultiACE: " + e.Message, 500); }
         });
 
         // A client adds the slicer project a plate was sliced from.

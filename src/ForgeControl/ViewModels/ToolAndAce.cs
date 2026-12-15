@@ -73,7 +73,7 @@ public sealed class ToolViewModel(string label) : ObservableObject
     {
         Slot = slot;
         if (slot == null) { SlotLabel = ""; FilamentGrams = ""; FilamentLow = false; return; }
-        SlotLabel = severalAces ? $"ACE {slot.AceIndex + 1} · slot {slot.SlotIndex + 1}" : $"Slot {slot.SlotIndex + 1}";
+        SlotLabel = (severalAces ? $"ACE {slot.AceIndex + 1} · slot {slot.SlotIndex + 1}" : $"Slot {slot.SlotIndex + 1}") + (slot.Locked ? " 🔒" : "");
         HasFilament = !slot.IsEmpty;
         FilamentBrush = slot.ColorBrush;
         FilamentText = slot.Material;
@@ -174,6 +174,7 @@ public sealed class AceUnitViewModel : ObservableObject
                     }
 
             Slots[i].Update(J.At(slots, i) as JsonObject, J.Num(J.At(gates, i)), recorded, feeds, spoolFor?.Invoke(i));
+            Slots[i].Locked = Owner.IsEjectLocked(unitIndex, i);
         }
     }
 }
@@ -207,7 +208,11 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
     /// <summary>Grams left on the spool MultiACE has bound to this slot (its estimate), or null.</summary>
     public double? GramsLeft { get => _grams; private set { Set(ref _grams, value); OnPropertyChanged(nameof(Caption)); } }
     /// <summary>"Slot 3 · 612 g".</summary>
-    public string Caption => GramsLeft is { } g ? $"{Label} · {g:0} g" : Label;
+    public string Caption => (GramsLeft is { } g ? $"{Label} · {g:0} g" : Label) + (Locked ? " 🔒" : "");
+
+    bool _locked;
+    /// <summary>Locked against eject: Eject all leaves it in (shown as 🔒).</summary>
+    public bool Locked { get => _locked; set { if (Set(ref _locked, value)) OnPropertyChanged(nameof(Caption)); } }
 
     /// <summary>"499 g left" (its own line under the brand), "85 g left · running low", or empty.</summary>
     public string GramsText => GramsLeft is { } g ? $"{g:0} g left" + (IsLow ? " · running low" : "") : "";

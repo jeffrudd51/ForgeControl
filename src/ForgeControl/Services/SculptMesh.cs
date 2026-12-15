@@ -74,10 +74,12 @@ public static partial class Sculpt
             (_root, _order) = Tree.Build(ta, tb, tc);
             var open = Tree.Open(mesh);
             OpenEdges = open.Edges;
-            if (OpenEdges == 0)
+            if (OpenEdges == 0 && Shells(mesh) == 1)
             {
-                // A closed model needs no winding number: the nearest face's way out says inside from outside. The
-                // pseudo-normal blends the angles each face covers at the closest point's corners (Bærentzen and Aanæs).
+                // A closed model of one shell needs no winding number: the nearest face's way out says inside from
+                // outside. The pseudo-normal blends the angles each face covers at the closest point's corners
+                // (Bærentzen and Aanæs). A model with several shells (words added to a model) can overlap, so it uses
+                // the winding number: the nearest shell alone doesn't know when another shell covers the point.
                 _ca = new int[Triangles]; _cb = new int[Triangles]; _cc = new int[Triangles];
                 var sum = new V[mesh.Vertices.Count];
                 for (var i = 0; i < Triangles; i++)
@@ -125,6 +127,15 @@ public static partial class Sculpt
             BoundCenter = new V((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
             BoundRadius = (new V(x1, y1, z1) - BoundCenter).Length;
             Steep = 1;
+        }
+
+        /// <summary>The number of separate closed shells (each joins its triangles through shared corners).</summary>
+        static int Shells(Mesh mesh)
+        {
+            var parent = Enumerable.Range(0, mesh.Vertices.Count).ToArray();
+            int Find(int x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
+            foreach (var (a, b, c) in mesh.Triangles) { parent[Find(a)] = Find(b); parent[Find(b)] = Find(c); }
+            return mesh.Triangles.Select(t => Find(t.A)).Distinct().Count();
         }
 
         /// <summary>
@@ -386,14 +397,14 @@ public static partial class Sculpt
             {
                 var t = (d4 - d3) / (d4 - d3 + (d5 - d6));
                 (u, v, w) = (0, 1 - t, t);
-                var d = bp + (c - b) * t;
+                var d = bp - (c - b) * t;
                 return d.Dot(d);
             }
             var denom = 1 / (va + vb + vc);
             var vv = vb * denom;
             var ww = vc * denom;
             (u, v, w) = (1 - vv - ww, vv, ww);
-            var q = ap + ab * vv + ac * ww;
+            var q = ap - ab * vv - ac * ww;
             return q.Dot(q);
         }
 

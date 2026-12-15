@@ -3,6 +3,31 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.50: More from MultiACE and a Nutcracker Kit
+
+### Highlights
+
+- **Send to MultiACE.** The Print window can send a plate to MultiACE's own preflight instead of printing it. MultiACE's
+  page opens with the file, works out which spool goes on which toolhead (swapping spools when a print has more colours
+  than heads), and you print from there.
+- **When it's done.** Pick what happens to the filament when a print finishes: leave it in, unload the toolheads, or
+  eject every spool. Locked spools stay put.
+- **Lock a spool against eject.** A slot's window has a lock, so a spool you always keep loaded stays in when you eject
+  all. Locked slots show a 🔒 on the card.
+- **MultiACE settings.** The printer window has a MultiACE tab with its switches: air print detection, Quad Replenish,
+  stock replenish, spaghetti detection, objects on the bed and light off when done.
+- **A nutcracker kit for Claude.** Ask Claude for a nutcracker and it builds a printable kit in parts, one colour each,
+  that plugs together: pick the hat, the beard, what it holds and more.
+
+### Changes and fixes
+
+- **Fixed:** models made from a photo or a mesh now come out at exactly the size asked for.
+- Words added to a model now always build as one solid piece.
+
+### Clean-up
+
+- Code clean-up and more tests for MultiACE updates, the after-print step and the kit.
+
 ## 0.1.0-alpha.49: MultiACE Updates from Your Phone
 
 ### Highlights

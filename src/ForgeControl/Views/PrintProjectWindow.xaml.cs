@@ -187,6 +187,8 @@ public partial class PrintProjectWindow : Window
         }
 
         FilamentSection.Visibility = _printer != null ? Visibility.Visible : Visibility.Collapsed;
+        // Unload or eject when it finishes: only a printer whose MultiACE can eject.
+        AfterRow.Visibility = _printer is { CanEject: true } ? Visibility.Visible : Visibility.Collapsed;
         // The rows first: they settle the picks (a 5th+ colour goes on a free head), which the plan then shows.
         if (_printer != null) { BuildChecklist(_printer); UpdatePlan(_printer); }
 
@@ -194,6 +196,8 @@ public partial class PrintProjectWindow : Window
         var planOk = _plan is { Problem: null } && !_updatingPlate;
         PrintButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { CanStartPrint: true } && BedClear.IsChecked == true;
         QueueButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer != null;
+        MultiAceSendButton.Visibility = _printer?.Ace != null ? Visibility.Visible : Visibility.Collapsed;
+        MultiAceSendButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { Ace: not null, IsOnline: true };
         if (!_busy && !_started)
         {
             StatusText.Text = !gcodeOk ? "The gcode file is missing from this project's folder."
@@ -485,6 +489,16 @@ public partial class PrintProjectWindow : Window
     }
 
     /// <summary>A server older than 0.1.0-alpha.43 doesn't know the print profile and would print it as sliced.</summary>
+    /// <summary>The "When it's done" pick: null to leave the filament in (or a printer that can't eject).</summary>
+    string? After => _printer is { CanEject: true } && (AfterChoice.SelectedItem as ComboBoxItem)?.Tag is string t && t != AfterPrint.Leave ? t : null;
+
+    void CheckServerTakesAfter()
+    {
+        if (_remote != null && After != null && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.50"))
+            throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't unload or eject when a print is done. " +
+                                                $"Update {ServerName} first, or pick Leave the filament in.");
+    }
+
     void CheckServerTakesProcess()
     {
         if (_remote != null && _process != null && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.43"))
@@ -653,13 +667,14 @@ public partial class PrintProjectWindow : Window
             if (_remote != null && _moves.Count > 0 && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.10"))
                 throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't move filaments to other toolheads (it would print as sliced). Update {ServerName} to 0.9.10 or newer first.");
             CheckServerTakesProcess();
+            CheckServerTakesAfter();
             if (_remote != null)
             {
                 Status($"{ServerName} is getting it ready and sending it to {p.Name} (re-slicing first if needed)…");
-                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process);
+                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process, After);
                 lock (HubClient.SentByMe) HubClient.SentByMe[p.Name] = r.RemoteFile;
             }
-            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process);
+            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process, after: After);
             UploadProgress.Visibility = Visibility.Collapsed;
 
             _started = true;
@@ -716,6 +731,41 @@ public partial class PrintProjectWindow : Window
         {
             _busy = false;
             if (!_started) Refresh();
+        }
+    }
+
+    async void SendToMultiAce_Click(object sender, RoutedEventArgs e)
+    {
+        if (_printer is not { } p || _plate == null) return;
+        _busy = true;
+        Refresh();
+        (string Text, bool Error)? said = null;
+        try
+        {
+            UploadProgress.Value = 0;
+            var upload = new Progress<double>(v => { UploadProgress.Visibility = Visibility.Visible; UploadProgress.Value = v; });
+            string name;
+            if (_remote != null)
+            {
+                if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.50"))
+                    throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't send to MultiACE. Update {ServerName} first.");
+                CheckServerTakesProcess();
+                Status($"{ServerName} is getting it ready and sending it to MultiACE on {p.Name}…");
+                name = (await HubClient.SendToMultiAceAsync(_remote, _plateIndex, p.Name, _process)).RemoteFile;
+            }
+            else name = await App.Runs.SendToMultiAceAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, _process);
+            UploadProgress.Visibility = Visibility.Collapsed;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(p.WebUrl("multiace/")) { UseShellExecute = true }); }
+            catch (Exception ex) { Log.Warn($"Couldn't open MultiACE's page for {p.Name}", ex); }
+            said = ($"Sent {name} to MultiACE on {p.Name}. Its page picks it up: choose the plan there and print from it. " +
+                    "ForgeControl doesn't record this print in the project.", false);
+        }
+        catch (Exception ex) { UploadProgress.Visibility = Visibility.Collapsed; said = ("Couldn't send it to MultiACE: " + ex.Message, true); }
+        finally
+        {
+            _busy = false;
+            Refresh();
+            if (said is { } s) Status(s.Text, s.Error);   // after Refresh, which writes its own line
         }
     }
 

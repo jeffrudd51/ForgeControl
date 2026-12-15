@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -101,6 +102,91 @@ public sealed class MultiAceApi(string host, int webPort)
         return (cur, lat?.TrimStart('v', 'V'), available, status);
     }
 
+
+    // ---- printer settings (the ones MultiACE's slicer plugin offers before sending) ----------------
+
+    /// <summary>
+    /// Lasting printer settings, as MultiACE's own send window shows them: on/off switches ("airprint", "quad",
+    /// "replenish", "noodle", "clean_bed", "led_off") and detection sensitivities ("noodle_sens", "clean_bed_sens":
+    /// "high" or "low"). A key the printer doesn't report is left out.
+    /// </summary>
+    public async Task<JsonObject> OptionsAsync() =>
+        await SendAsync(Request(HttpMethod.Get, "orca/options")) as JsonObject ?? new JsonObject();
+
+    /// <summary>Changes one printer setting (MultiACE sends only what differs). Returns the settings as they are now.</summary>
+    public async Task<JsonObject> SetOptionAsync(string key, JsonNode value) =>
+        await SendAsync(Request(HttpMethod.Post, "orca/options", new JsonObject { [key] = value })) as JsonObject ?? new JsonObject();
+
+    // ---- Send to multiACE (its preflight inbox) ----------------------------------------------------
+
+    /// <summary>No overall limit: a big gcode over a slow link takes minutes. Each read must still move (see InboxSendAsync).</summary>
+    static readonly HttpClient SlowHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
+
+    /// <summary>
+    /// What waits in MultiACE's inbox: a file sent for its preflight that its page hasn't picked up yet (one at a time;
+    /// a new one replaces it). Null name when nothing is waiting.
+    /// </summary>
+    public async Task<string?> InboxWaitingAsync()
+    {
+        var j = await SendAsync(Request(HttpMethod.Get, "preflight/inbox"));
+        return j?["pending"]?.GetValue<bool>() == true ? j["name"]?.ToString() ?? "a file" : null;
+    }
+
+    /// <summary>
+    /// Puts a gcode in MultiACE's inbox, the way its slicer plugin's "Send to multiACE" does. Nothing prints: MultiACE's
+    /// page picks it up, runs its preflight (which spool on which head, swaps when there are more colours than heads)
+    /// on the computer it's open on, and prints from there. Send the slicer's own gcode, never one MultiACE already
+    /// processed.
+    /// </summary>
+    public async Task InboxSendAsync(string path, string name, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        await using var file = File.OpenRead(path);
+        var length = file.Length;
+        // A minute with nothing sent ends it (a dead link would otherwise wait for ever); the answer gets 5 minutes.
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stall.CancelAfter(TimeSpan.FromSeconds(60));
+        await using var counted = new CountingStream(file, read =>
+        {
+            stall.CancelAfter(read >= length ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(60));
+            progress?.Report(length == 0 ? 1 : (double)read / length);
+        });
+        using var form = new MultipartFormDataContent();
+        var part = new StreamContent(counted, 1 << 20);
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
+        part.Headers.ContentLength = length;
+        form.Add(part, "file", name);
+        var req = Request(HttpMethod.Post, "preflight/inbox");
+        req.Content = form;
+        try
+        {
+            using var resp = await SlowHttp.SendAsync(req, stall.Token);
+            var text = await resp.Content.ReadAsStringAsync(stall.Token);
+            if (!resp.IsSuccessStatusCode) throw new MoonrakerException(ErrorText(text, (int)resp.StatusCode));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new MoonrakerException("the printer stopped answering while the file was being sent");
+        }
+    }
+
+    /// <summary>Reports how much of the file has been read (sent).</summary>
+    sealed class CountingStream(Stream inner, Action<long> read) : Stream
+    {
+        long _done;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => inner.Length;
+        public override long Position { get => _done; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            Count(await inner.ReadAsync(buffer, ct));
+        int Count(int n) { _done += n; read(_done); return n; }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
     // ---- filament path calibration (MultiACE's measuring session) ---------------------------------
 
     /// <summary>Starts a session for one route (ACE, slot → head). Scope "slot": its lengths are saved for that slot.</summary>

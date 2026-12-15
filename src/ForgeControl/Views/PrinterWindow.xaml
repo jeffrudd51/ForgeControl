@@ -209,6 +209,18 @@
                 </StackPanel>
             </TabItem>
 
+            <!-- ======================= MultiACE settings ======================= -->
+            <TabItem Header="MultiACE" x:Name="AceTab" Visibility="Collapsed">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,14,0,0" MaxWidth="640" HorizontalAlignment="Left">
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,0,0,10"
+                                   Text="Settings the printer keeps for every print, the same ones MultiACE's own page and its slicer plugin show. A change takes effect at once."/>
+                        <StackPanel x:Name="AceOptions"/>
+                        <TextBlock x:Name="AceOptionsStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,6,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ======================= Console & macros ======================= -->
             <TabItem Header="Console &amp; macros" x:Name="ConsoleTab">
                 <Grid Margin="0,10,0,0">

@@ -28,6 +28,8 @@ public partial class SlotWindow : Window
 
     readonly PrinterViewModel _p;
     int _ace, _slot;
+    bool? _lockWanted;
+    DateTime _lockAt;
     JsonObject? _db;
     string _color = "#FFFFFF";
     bool _hasOverride, _busy, _moving, _readingTag;
@@ -372,7 +374,16 @@ public partial class SlotWindow : Window
         UnloadButton.IsEnabled = canMove;
         // Eject needs the firmware's eject command (newer MultiACE) and a spool in the slot.
         EjectButton.Visibility = _p.Ace?["eject_lock"] != null ? Visibility.Visible : Visibility.Collapsed;
-        EjectButton.IsEnabled = online && !_busy && !printing && gate;
+        // A locked spool stays in: Eject skips it, so unlock it first (the box below).
+        var locked = _p.IsEjectLocked(_ace, _slot);
+        // Just changed here: show the new state until the printer's status catches up.
+        if (_lockWanted is { } want) { if (locked == want || DateTime.Now - _lockAt > TimeSpan.FromSeconds(15)) _lockWanted = null; else locked = want; }
+        EjectButton.IsEnabled = online && !_busy && !printing && gate && !locked;
+        EjectButton.ToolTip = locked ? "This spool is locked against eject: untick Lock against eject first"
+            : "Wind the filament out of this slot so you can take the spool out (a toolhead it feeds is unloaded first)";
+        LockBox.Visibility = EjectButton.Visibility;
+        if (!_busy) LockBox.IsChecked = locked;
+        LockBox.IsEnabled = online && !_busy;
         var anyChecked = _checked.Count > 0;
         UnloadCheckedButton.IsEnabled = LoadCheckedButton.IsEnabled = online && !printing && anyChecked;
         UnloadAllButton.IsEnabled = online && !printing;
@@ -616,6 +627,15 @@ public partial class SlotWindow : Window
     void Load_Click(object sender, RoutedEventArgs e) { if (_head is { } h) EnqueueLoad(_ace, _slot, h); }
     void Unload_Click(object sender, RoutedEventArgs e) { if (_head is { } h) EnqueueUnload(h); }
     void Eject_Click(object sender, RoutedEventArgs e) => _p.EnqueueEject(_ace, _slot);
+
+    async void Lock_Click(object sender, RoutedEventArgs e)
+    {
+        var on = LockBox.IsChecked == true;
+        _busy = true; Refresh();
+        try { await _p.SetEjectLockAsync(_ace, _slot, on); (_lockWanted, _lockAt) = (on, DateTime.Now); InfoStatus.Text = on ? "Locked: Eject all leaves this spool in." : "Unlocked."; }
+        catch (Exception ex) { InfoStatus.Text = "Couldn't change the lock: " + ex.Message; }
+        finally { _busy = false; Refresh(); }
+    }
 
     void LoadChecked_Click(object sender, RoutedEventArgs e)
     {

@@ -178,6 +178,8 @@
             <Button x:Name="EjectButton" Content="Eject spool" Padding="16,6" Margin="0,0,8,6" Click="Eject_Click"
                     ToolTip="Wind the filament out of this slot so you can take the spool out (a toolhead it feeds is unloaded first)"/>
         </WrapPanel>
+        <CheckBox x:Name="LockBox" Content="Lock against eject" Margin="0,4,0,6" Click="Lock_Click"
+                  ToolTip="A locked spool stays in when you eject all, for example a support filament you always keep loaded. Unlock it to eject it."/>
         
     </StackPanel>
     </ScrollViewer>

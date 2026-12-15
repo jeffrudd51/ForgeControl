@@ -291,14 +291,33 @@ public sealed class PlateRuns
         return kept.Count == 0 || kept.Values.Distinct().Count() != kept.Count ? null : kept;
     }
 
+
+    /// <summary>
+    /// Sends a plate to MultiACE's preflight instead of printing it: the gcode as it would print here (re-sliced or
+    /// Z-shifted for this printer, the picked print profile) but with the slicer's own toolheads, because MultiACE
+    /// plans which spool goes where. Nothing prints until it's started from MultiACE's page. Returns the file's name.
+    /// </summary>
+    public async Task<string> SendToMultiAceAsync(ProjectInfo project, int plate, PrinterViewModel printer,
+                                                  IProgress<string>? status = null, IProgress<double>? upload = null,
+                                                  ReslicePlan? plan = null, string? process = null)
+    {
+        (var gcode, _) = await GcodeForAsync(project, plate, printer, plan, null, status, process);
+        var name = Path.GetFileName(project.PlateGcode(plate));
+        if (await printer.MultiAce.InboxWaitingAsync() is { } waiting)
+            status?.Report($"{waiting} was still waiting in MultiACE; this one replaces it…");
+        else status?.Report($"Sending it to MultiACE on {printer.Name}…");
+        await printer.MultiAce.InboxSendAsync(gcode, name, upload);
+        Log.Info($"{printer.Name}: sent {name} to MultiACE's preflight");
+        return name;
+    }
     /// <summary>Print one plate on one printer (from the print window). Recorded in the project when it finishes.</summary>
     public async Task<string> PrintOneAsync(ProjectInfo project, int plate, PrinterViewModel printer,
                                             IProgress<string>? status = null, IProgress<double>? upload = null, ReslicePlan? plan = null,
                                             string origin = JobOrigins.Server, IReadOnlyDictionary<int, int>? moves = null,
-                                            string? process = null)
+                                            string? process = null, string? after = null)
     {
         (var gcode, project) = await GcodeForAsync(project, plate, printer, plan, moves, status, process);
-        var remote = await PrintService.StartAsync(printer, gcode, status, upload);
+        var remote = await PrintService.StartAsync(printer, gcode, status, upload, after: after);
         JobOrigins.Set(printer.Name, origin, remote);
         var run = RunOrNew(project);
         // A plate that was waiting in the queue is taken from it; otherwise it's a one-off print.

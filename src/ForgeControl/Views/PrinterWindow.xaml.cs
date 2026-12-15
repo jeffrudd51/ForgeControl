@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Text.Json.Nodes;
 using System.Windows.Media;
 using ForgeControl.Services;
 using ForgeControl.ViewModels;
@@ -70,13 +71,93 @@ public partial class PrinterWindow : Window
         if (Tabs.SelectedItem == FilesTab && !_filesLoaded) _ = LoadFilesAsync();
         if (Tabs.SelectedItem == HistoryTab && !_historyLoaded) _ = LoadHistoryAsync();
         if (Tabs.SelectedItem == ConsoleTab && !_consoleLoaded) _ = LoadConsoleAsync();
+        if (Tabs.SelectedItem == AceTab) _ = LoadAceOptionsAsync();
     }
 
+
+    // ---- MultiACE settings ------------------------------------------------------------------------
+
+    /// <summary>The printer settings MultiACE's slicer plugin offers, in its order, with what each does.</summary>
+    public static readonly (string Key, string Title, string What)[] AceOptionList =
+    [
+        ("airprint", "Air print detection", "Pauses the print when a lane stops feeding, before the nozzle prints air or grinds the filament. You can resume it."),
+        ("quad", "Quad Replenish", "When a spool runs out, reloads the toolhead from another slot with the same filament and colour, and carries on."),
+        ("replenish", "Stock replenish", "The printer's own refill: when a spool runs out, it switches to another toolhead holding the same filament."),
+        ("noodle", "Spaghetti detection", "The camera watches for a print that has come loose and pauses it."),
+        ("clean_bed", "Objects on the bed", "The camera checks that the bed is clear before a print starts."),
+        ("led_off", "Light off when done", "Turns the chamber light off when a print ends."),
+    ];
+
+    bool _aceLoading;
+
+    async Task LoadAceOptionsAsync()
+    {
+        if (_aceLoading) return;
+        _aceLoading = true;
+        AceOptionsStatus.Text = "Reading the settings…";
+        try { ShowAceOptions(await _p.MultiAce.OptionsAsync()); AceOptionsStatus.Text = ""; }
+        catch (Exception ex) { AceOptionsStatus.Text = $"Couldn't read MultiACE's settings: {ex.Message}"; }
+        finally { _aceLoading = false; }
+    }
+
+    void ShowAceOptions(JsonObject o)
+    {
+        AceOptions.Children.Clear();
+        foreach (var (key, title, what) in AceOptionList)
+        {
+            if (o[key] is not JsonValue v || !v.TryGetValue<bool>(out var on)) continue;   // this printer doesn't have it
+            var box = new CheckBox { IsChecked = on, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(box, title);
+            box.Click += async (_, _) => await SetAceOptionAsync(key, JsonValue.Create(box.IsChecked == true), title);
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold });
+            text.Children.Add(new TextBlock { Text = what, TextWrapping = TextWrapping.Wrap, Style = (Style)FindResource("Caption"), TextTrimming = TextTrimming.None });
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            DockPanel.SetDock(box, Dock.Left);
+            row.Children.Add(box);
+            if (J.Str(o[key + "_sens"]) is { } sens)
+            {
+                // A camera check's sensitivity: high catches more, and pauses more often for nothing.
+                var pick = new ComboBox { Width = 150, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
+                                          ItemsSource = new[] { "Sensitivity high", "Sensitivity low" }, SelectedIndex = sens == "high" ? 0 : 1,
+                                          ToolTip = "High catches more, but stops more often when nothing is wrong." };
+                System.Windows.Automation.AutomationProperties.SetName(pick, title + " sensitivity");
+                pick.SelectionChanged += async (_, _) =>
+                    await SetAceOptionAsync(key + "_sens", JsonValue.Create(pick.SelectedIndex == 0 ? "high" : "low"), title + " sensitivity");
+                DockPanel.SetDock(pick, Dock.Right);
+                row.Children.Add(pick);
+            }
+            row.Children.Add(text);
+            AceOptions.Children.Add(row);
+        }
+        if (AceOptions.Children.Count == 0)
+            AceOptions.Children.Add(new TextBlock { Text = "This MultiACE doesn't offer these settings.", Style = (Style)FindResource("Caption") });
+    }
+
+    async Task SetAceOptionAsync(string key, JsonNode value, string title)
+    {
+        AceOptions.IsEnabled = false;
+        AceOptionsStatus.Text = $"Saving {title}…";
+        try
+        {
+            await _p.MultiAce.SetOptionAsync(key, value);
+            Log.Info($"{_p.Name}: MultiACE setting {key} = {value.ToJsonString()}");
+            ShowAceOptions(await _p.MultiAce.OptionsAsync());   // what the printer has now
+            AceOptionsStatus.Text = $"Saved {title}.";
+        }
+        catch (Exception ex)
+        {
+            AceOptionsStatus.Text = $"Couldn't save {title}: {ex.Message}";
+            try { ShowAceOptions(await _p.MultiAce.OptionsAsync()); } catch { }
+        }
+        finally { AceOptions.IsEnabled = true; }
+    }
     /// <summary>Printer state changed: heaters, which file is printing, what can be started.</summary>
     void RefreshLive()
     {
         var busy = _p.PrintState is "printing" or "paused";
         MultiAceButton.Visibility = _p.Ace != null ? Visibility.Visible : Visibility.Collapsed;   // only printers with an ACE run MultiACE
+        AceTab.Visibility = MultiAceButton.Visibility;
         foreach (var h in HeaterList.ItemsSource.OfType<HeaterRow>()) h.Update(_p.Status(h.Object));
         TempsLocked.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         HeaterList.IsEnabled = !busy && _p.IsOnline;

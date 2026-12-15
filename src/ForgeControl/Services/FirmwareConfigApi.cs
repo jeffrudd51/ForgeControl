@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -40,10 +41,9 @@ public sealed class FirmwareConfigApi(string host, int webPort)
     public async Task<(Outcome Outcome, List<string> Lines)> UpgradeAsync(string url, Action<string>? line, TimeSpan stall)
     {
         var lines = new List<string>();
-        using var req = new HttpRequestMessage(HttpMethod.Post, _upgrade)
-        {
-            Content = new StringContent(new JsonObject { ["url"] = url.Trim() }.ToJsonString(), Encoding.UTF8, "application/json"),
-        };
+        var content = new StringContent(new JsonObject { ["url"] = url.Trim() }.ToJsonString(), Encoding.UTF8);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        using var req = new HttpRequestMessage(HttpMethod.Post, _upgrade) { Content = content };
         try
         {
             using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
