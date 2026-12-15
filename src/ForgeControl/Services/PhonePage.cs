@@ -80,7 +80,7 @@ button.danger { color: var(--red); }
 button.armed { background: var(--red); color: #fff; border-color: transparent; }
 button:disabled { opacity: .45; cursor: default; }
 .grow { flex: 1; }
-.next { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--soft); }
+.next, .ace { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--soft); }
 .err { color: var(--red); font-size: 13px; margin-top: 8px; }
 .ok { color: var(--green); }
 .warn { color: var(--amber); }
@@ -463,6 +463,8 @@ function buildCard(card, p) {
     <div class="tools"></div>
     <div class="next" hidden><div class="muted nexttext"></div>
       <div class="buttons" style="margin-top:8px"><button class="primary grow startnext">Bed is clear, start next</button></div></div>
+    <div class="ace" hidden><div class="muted acetext"></div>
+      <div class="buttons" style="margin-top:8px"><button class="grow aceupd">Update firmware</button></div></div>
     <div class="buttons">
       <button class="pause grow">Pause</button><button class="resume grow">Resume</button>
       <button class="cancel danger grow">Cancel</button><button class="light">💡</button>
@@ -487,6 +489,7 @@ function buildCard(card, p) {
     clearTimeout(armed[p.name]); armed[p.name] = 0; act(p.name, "cancel");
   };
   $(".startnext", card).onclick = () => startNext(p.name);
+  $(".aceupd", card).onclick = () => aceUpdate(p.name);
   $(".tools", card).onclick = e => { const t = e.target.closest("[data-h]"); if (t) openSlot(p.name, +t.dataset.h); };
   setCam(card, p);
 }
@@ -701,12 +704,28 @@ function fillCard(card, p) {
   $(".next", card).hidden = !p.nextUp;
   $(".nexttext", card).textContent = p.nextUp || "";
   $(".startnext", card).disabled = b;
+  // MultiACE: "MultiACE 2.01 available" with a button, "Updating firmware…" or a note after it.
+  $(".ace", card).hidden = !p.ace;
+  $(".acetext", card).textContent = p.ace && p.aceFile && !p.aceBusy ? p.ace + " · " + p.aceFile : (p.ace || "");
+  $(".aceupd", card).hidden = !p.aceFile || p.aceBusy;
+  $(".aceupd", card).disabled = b || !p.online;
   $(".msg", card).textContent = notice[p.name] || p.error || "";
 }
 
 async function act(name, action) {
   busy[name] = true; notice[name] = ""; const card = document.getElementById(idOf(name)); if (card) fillCard(card, current(name));
   try { await api("/api/phone/action", { printer: name, action }); }
+  catch (e) { notice[name] = e.message; setTimeout(() => { notice[name] = ""; }, 8000); }
+  busy[name] = false; refresh();
+}
+
+async function aceUpdate(name) {
+  const p = current(name);
+  if (!p || !p.aceFile) return;
+  if (!confirm(`Update ${name}'s firmware to ${p.aceFile}?\n\n${name} downloads it, installs it and restarts by itself (a few minutes). Only while it's idle.`)) return;
+  busy[name] = true; notice[name] = "Starting the firmware update…";
+  const card = document.getElementById(idOf(name)); if (card) fillCard(card, current(name));
+  try { await api("/api/phone/ace-update", { printer: name, action: "ace-update" }); notice[name] = ""; toast(name + " is updating its firmware."); }
   catch (e) { notice[name] = e.message; setTimeout(() => { notice[name] = ""; }, 8000); }
   busy[name] = false; refresh();
 }

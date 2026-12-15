@@ -18,7 +18,8 @@ public sealed record PhonePrinter(string Name, bool Online, string Status, strin
                                   string Eta, string Bed, string Chamber, bool CanPause, bool CanResume, bool CanCancel, bool Busy,
                                   string Error, string? NextUp, bool HasLight, bool LightOn, string Snapshot, string Stream,
                                   List<PhoneTool> Tools, bool CanStart, string? UsbSnapshot = null, string? UsbStream = null,
-                                  bool CanMove = false, List<PhoneMove>? Moves = null);
+                                  bool CanMove = false, List<PhoneMove>? Moves = null,
+                                  string? Ace = null, string? AceFile = null, bool AceBusy = false);
 public sealed record PhoneStatus(string Server, string Version, List<PhonePrinter> Printers, int Queued, PhoneAlertSetup? Alerts,
                                  List<PendingJob>? Pending = null);
 /// <summary>From the phone's filament sheet: "load", "unload", "unloadall" or "save" (with the slot's new filament).</summary>
@@ -158,6 +159,17 @@ public static class PhoneServer
             Log.Info($"Phone ({(ctx.Items["client"] as PairedClient)?.Name}): {r.Action} on {p.Name}");
             return Results.Json(new SaveReply("", "Done."));
         }));
+
+        // The MultiACE update, as the card's button does it on the PC, with the newest firmware image (the phone has no
+        // box for a link). It answers once the install has started; the card's line follows it.
+        app.MapPost("/api/phone/ace-update", (PhoneActionRequest r, HttpContext ctx) => Ui(async Task<IResult> () =>
+        {
+            if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } p)
+                return Results.Json(new HubError($"There's no printer called {r.Printer}."), statusCode: 404);
+            if (await p.StartAceUpdateAsync() is { } why) return Results.Json(new HubError(why), statusCode: 409);
+            Log.Info($"Phone ({Who(ctx)}): firmware update on {p.Name}");
+            return Results.Json(new SaveReply("", "Started."));
+        }).Unwrap());
     }
 
     static string? Who(HttpContext ctx) => (ctx.Items["client"] as PairedClient)?.Name;
@@ -180,7 +192,10 @@ public static class PhoneServer
             // A USB camera plugged into the printer: the phone offers a switch to it.
             web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/snapshot.jpg" : null,
             web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/stream.mjpg" : null,
-            p.CanMoveFilament, p.Moves.Select(m => new PhoneMove(m.Label, m.Status, m.Error)).ToList());
+            p.CanMoveFilament, p.Moves.Select(m => new PhoneMove(m.Label, m.Status, m.Error)).ToList(),
+            // MultiACE: the card's update line ("MultiACE 2.01 available", "Updating firmware…", a note), and the image it
+            // installs, so the phone can ask before it starts.
+            p.HasAceUpdate ? p.AceUpdateText : null, p.AceOfferFile, p.AceUpdating);
     }
 
     /// <summary>The phone's filament sheet: set a slot's filament, load or unload a head, unload all. Moves go into the

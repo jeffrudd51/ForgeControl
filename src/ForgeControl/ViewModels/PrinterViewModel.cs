@@ -428,7 +428,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     DateTime _aceChecked = DateTime.MinValue;
     string? _aceLatest, _aceCurrent, _aceUpdateNote;
     FirmwareImages.Image? _aceImage;
-    bool _aceUpdating, _aceRestarting;
+    bool _aceUpdating, _aceRestarting, _aceStarting;
     /// <summary>When the firmware said it was installed (the printer restarts); the link seen since (checked once each).</summary>
     DateTime _aceRestartAsked, _aceLinkSeen;
 
@@ -516,7 +516,42 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         if (PrintState is "printing" or "paused" || AceMoving)
         { ErrorText = $"The firmware can be updated when {Name} is idle."; return; }
         if (App.Settings.FirmwareLink != url) { App.Settings.FirmwareLink = url; App.Settings.Save(); }
+        await InstallFirmwareAsync(url);
+    }
 
+    /// <summary>
+    /// From the phone page: installs the newest firmware image on the download page (the phone has no box to paste a
+    /// link in). Returns at once with null when the install has started (it runs for minutes; the card follows it), or
+    /// the reason it can't.
+    /// </summary>
+    public async Task<string?> StartAceUpdateAsync()
+    {
+        if (_aceUpdating) return $"{Name} is already updating.";
+        if (_aceRestarting) return $"{Name} is restarting after an update.";
+        if (!IsOnline) return $"{Name} is offline.";
+        if (PrintState is "printing" or "paused" || AceMoving) return $"The firmware can be updated when {Name} is idle.";
+        if (_aceStarting) return $"{Name} is already starting an update.";
+        _aceStarting = true;     // a second tap while the page is read again
+        try { await RefreshAceOfferAsync(TimeSpan.FromMinutes(1)); NotifyAceUpdate(); }
+        catch (Exception e) { Log.Warn($"{Name}: couldn't check for a MultiACE update", e); }
+        finally { _aceStarting = false; }
+        if (_aceUpdating) return $"{Name} is already updating.";
+        if (_aceImage is not { } image)
+            return _aceLatest != null
+                ? "MultiACE's download page couldn't be read. Paste the firmware link on the PC instead."
+                : $"{Name} already has the newest MultiACE.";
+        if (PrintState is "printing" or "paused" || AceMoving) return $"The firmware can be updated when {Name} is idle.";
+        _ = InstallFirmwareAsync(image.Url);
+        return null;
+    }
+
+    /// <summary>The newest firmware image's file name while one is offered (for the phone's confirm question).</summary>
+    public string? AceOfferFile => _aceLatest != null ? _aceImage?.File : null;
+    public bool AceUpdating => _aceUpdating;
+
+    /// <summary>Has the printer download and install the firmware at <paramref name="url"/>, then waits for its restart.</summary>
+    async Task InstallFirmwareAsync(string url)
+    {
         _aceUpdating = true;
         _aceUpdateNote = null;
         NotifyAceUpdate();

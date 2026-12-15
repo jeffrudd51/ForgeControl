@@ -3,6 +3,22 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.49: MultiACE Updates from Your Phone
+
+### Highlights
+
+- **Update MultiACE from your phone.** Each printer on the phone and iPad page shows when a newer MultiACE is out.
+  Tap **Update firmware**, confirm, and the printer installs the newest firmware and restarts by itself, just like the
+  button on the PC.
+
+### Changes and fixes
+
+- The printer's card on the phone shows the update while it runs, and which MultiACE it has once it's back.
+
+### Clean-up
+
+- Code clean-up: the PC and the phone share the same install steps.
+
 ## 0.1.0-alpha.48: One-Click MultiACE Updates
 
 ### Highlights
