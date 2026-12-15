@@ -3,6 +3,26 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.48: One-Click MultiACE Updates
+
+### Highlights
+
+- **MultiACE updates in one click.** When a newer MultiACE is out, the printer card offers it. Click it, check the
+  firmware link it found, and press Install: the printer downloads the newest firmware with MultiACE built in,
+  installs it and restarts by itself, just like the printer's own Firmware Config page. No persistent updates needed.
+
+### Changes and fixes
+
+- The card notices a new MultiACE as soon as its firmware is out, and says which version came back after the
+  restart.
+- When Claude builds from a downloaded model with a big hole in it, it now tells you the hole is closed with a flat
+  lid and roughly how wide it is.
+- **Fixed:** Claude now only opens models that really live in its designs folder or the Library, shortcuts included.
+
+### Clean-up
+
+- Code clean-up: the old MultiACE install steps are gone.
+
 ## 0.1.0-alpha.47: Smoother Updates and Tidier Files
 
 ### Highlights

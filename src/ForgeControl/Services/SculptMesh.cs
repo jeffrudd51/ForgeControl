@@ -49,6 +49,8 @@ public static partial class Sculpt
         public int Triangles { get; }
         /// <summary>Edges used by one triangle only: a sign that the model isn't closed.</summary>
         public int OpenEdges { get; }
+        /// <summary>The longest loop of open edges, in world mm: the edge round the biggest hole.</summary>
+        public double OpenLoop { get; }
 
         // Only Parse makes one, because the turn is the sculpt's own type.
         internal MeshShape(Mesh mesh, string source, V at, double height, double scale, Turn? turn)
@@ -70,7 +72,8 @@ public static partial class Sculpt
             }
             (_a, _b, _c) = (ta, tb, tc);
             (_root, _order) = Tree.Build(ta, tb, tc);
-            OpenEdges = Tree.OpenEdges(mesh);
+            var open = Tree.Open(mesh);
+            OpenEdges = open.Edges;
             if (OpenEdges == 0)
             {
                 // A closed model needs no winding number: the nearest face's way out says inside from outside. The
@@ -103,6 +106,7 @@ public static partial class Sculpt
                 _scale = height / tall;
             }
             else _scale = 1;
+            OpenLoop = open.Loop * _scale;
             _turn = turn;
             _at = at;
 
@@ -267,8 +271,9 @@ public static partial class Sculpt
                 return node;
             }
 
-            /// <summary>Edges that only one triangle uses: the model isn't closed.</summary>
-            public static int OpenEdges(Mesh mesh)
+            /// <summary>Edges that only one triangle uses (the model isn't closed), and the length of the longest
+            /// loop they make in model units: the edge round the biggest hole.</summary>
+            public static (int Edges, double Loop) Open(Mesh mesh)
             {
                 var edges = new Dictionary<(int, int), int>();
                 foreach (var (a, b, c) in mesh.Triangles)
@@ -277,7 +282,28 @@ public static partial class Sculpt
                         var key = e.Item1 < e.Item2 ? e : (e.Item2, e.Item1);
                         edges[key] = edges.GetValueOrDefault(key) + 1;
                     }
-                return edges.Count(e => e.Value == 1);
+                var open = edges.Where(e => e.Value == 1).Select(e => e.Key).ToList();
+                if (open.Count == 0) return (0, 0);
+                // Open edges that share corners make one loop: the edge round a hole. The longest is the biggest hole.
+                var parent = new Dictionary<int, int>();
+                int Find(int x)
+                {
+                    while (parent[x] != x) x = parent[x] = parent[parent[x]];
+                    return x;
+                }
+                foreach (var (a, b) in open)
+                {
+                    if (!parent.ContainsKey(a)) parent[a] = a;
+                    if (!parent.ContainsKey(b)) parent[b] = b;
+                    parent[Find(b)] = Find(a);
+                }
+                var length = new Dictionary<int, double>();
+                foreach (var (a, b) in open)
+                {
+                    var r = Find(a);
+                    length[r] = length.GetValueOrDefault(r) + (mesh.Vertices[a] - mesh.Vertices[b]).Length;
+                }
+                return (open.Count, length.Values.Max());
             }
         }
 
@@ -474,10 +500,49 @@ public static partial class Sculpt
                 path = roots.Select(r => Path.Combine(r, name)).FirstOrDefault(File.Exists) ?? Path.Combine(ClaudeWorkspace.Folder, "designs", name);
             }
             path = Path.GetFullPath(path);
-            if (!roots.Any(r => Inside(r, path)))
+            var real = RealPath(path);
+            if (real == null || !roots.Any(r => RealPath(r) is { } resolved && Inside(resolved, real)))
                 throw new InvalidOperationException("Claude can use models in its designs folder or the Library.");
-            if (!File.Exists(path)) throw new InvalidOperationException($"There's no model file at {path}.");
-            return path;
+            if (!File.Exists(real)) throw new InvalidOperationException($"There's no model file at {path}.");
+            return real;
+        }
+
+        /// <summary>
+        /// The path with the file and every folder in it followed through links (a junction or symbolic link) to its
+        /// real place; null when a link can't be resolved. A shortcut inside an allowed folder can't point out of it.
+        /// </summary>
+        static string? RealPath(string path)
+        {
+            var full = Path.GetFullPath(path);
+            for (var pass = 0; pass < 16; pass++)
+            {
+                var root = Path.GetPathRoot(full) ?? "";
+                var parts = full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+                var at = root;
+                var moved = false;
+                for (var i = 0; i < parts.Length; i++)
+                {
+                    at = Path.Combine(at, parts[i]);
+                    try
+                    {
+                        FileSystemInfo info = Directory.Exists(at) ? new DirectoryInfo(at) : new FileInfo(at);
+                        if (!info.Exists) continue;
+                        var target = info.ResolveLinkTarget(true);
+                        if (target == null) continue;
+                        var next = Path.IsPathRooted(target.FullName)
+                            ? Path.GetFullPath(target.FullName)
+                            : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(at) ?? "", target.FullName));
+                        if (string.Equals(next.TrimEnd(Path.DirectorySeparatorChar), at.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) continue;
+                        var rest = i + 1 < parts.Length ? Path.Combine(parts[(i + 1)..]) : "";
+                        full = Path.GetFullPath(Path.Combine(next, rest));
+                        moved = true;
+                        break;
+                    }
+                    catch (Exception) { return null; }
+                }
+                if (!moved) return full;
+            }
+            return null;
         }
 
         static bool Inside(string root, string path)

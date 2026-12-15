@@ -695,7 +695,69 @@ public class SculptTests
         var m = MeshModel(holey, ",\"at\":[0,0,10]", detail: 1.0);
         Assert.True(m.Shapes[0].Distance(new Sculpt.V(0, 0, 20)) < 0, "the centre is outside");
         Assert.Single(Sculpt.Build(m).Pieces());
-        Assert.Contains("open edges", string.Join("\n", m.Warnings));
+        var warning = string.Join("\n", m.Warnings);
+        Assert.Contains("small holes", warning);
+        Assert.DoesNotContain("flat lid", warning);
+    }
+
+    [Fact]
+    public void A_wide_hole_is_closed_with_a_flat_lid()
+    {
+        using var models = new Models();
+        var stl = models.File("sphere.stl");
+        Sculpt.WriteStl(Sculpt.Build(Model("""[{"type":"sphere","center":[0,0,0],"radius":10}]""", detail: 0.4)), stl, "sphere");
+        // Cut the top cap off at z = 6: one ring of open edges about 16 mm across.
+        var mesh = Sculpt.MeshFile.Read(stl);
+        var cut = new Sculpt.Mesh();
+        var map = new Dictionary<int, int>();
+        int Map(int i)
+        {
+            if (!map.TryGetValue(i, out var j))
+            {
+                j = map[i] = cut.Vertices.Count;
+                cut.Vertices.Add(mesh.Vertices[i]);
+            }
+            return j;
+        }
+        foreach (var (a, b, c) in mesh.Triangles)
+        {
+            if (Math.Max(mesh.Vertices[a].Z, Math.Max(mesh.Vertices[b].Z, mesh.Vertices[c].Z)) > 6) continue;
+            cut.Triangles.Add((Map(a), Map(b), Map(c)));
+        }
+        var cap = models.File("cut.stl");
+        Sculpt.WriteStl(cut, cap, "cut");
+        var m = MeshModel(cap, ",\"at\":[0,0,10]", detail: 1.0);
+        var warning = string.Join("\n", m.Warnings);
+        Assert.Contains("flat lid", warning);
+        Assert.Contains("mm across", warning);
+        Assert.DoesNotContain("winding number closes small holes", warning);
+    }
+
+    [Fact]
+    public void A_link_in_an_allowed_folder_cannot_point_out_of_it()
+    {
+        using var models = new Models();
+        var outside = Path.Combine(Path.GetTempPath(), "sculpt-outside-" + Guid.NewGuid().ToString("N"));
+        var link = models.File("shortcut");
+        try
+        {
+            Directory.CreateDirectory(outside);
+            Sculpt.WriteStl(Cube(), Path.Combine(outside, "cube.stl"), "cube");
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+                $"/c mklink /J \"{link}\" \"{outside}\"")
+                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!)
+            {
+                p.WaitForExit();
+            }
+            Assert.True(Directory.Exists(link), "the junction was not made");
+            Assert.Contains("designs folder or the Library", Assert.Throws<InvalidOperationException>(() =>
+                MeshModel(Path.Combine(link, "cube.stl"))).Message);
+        }
+        finally
+        {
+            try { Directory.Delete(link); } catch { }
+            try { Directory.Delete(outside, true); } catch { }
+        }
     }
 
     [Fact]

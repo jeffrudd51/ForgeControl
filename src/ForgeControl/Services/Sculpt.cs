@@ -1241,8 +1241,6 @@ public static partial class Sculpt
                     var ms = new MeshShape(from, Path.GetFileName(path), at, height, scale, turn);
                     watch.Stop();
                     m.Sources.Add($"{Path.GetFileName(path)}: {ms.Triangles:N0} triangles, read in {watch.Elapsed.TotalSeconds:0.00} s");
-                    if (ms.OpenEdges > 0)
-                        m.Warnings.Add($"The model {Path.GetFileName(path)} has {ms.OpenEdges:N0} open edges; the winding number closes small holes, but check the preview.");
                     s = ms;
                     break;
                 }
@@ -1306,6 +1304,21 @@ public static partial class Sculpt
             }
         }
         foreach (var s in m.Shapes.Where(x => x.Inset)) s.InsetAxis = Facing(m, s);
+        // Open model files: a hole wider than about ten build steps is closed with a flat lid, not filled by the
+        // winding number, so say so and give its rough width.
+        var step = 0.5;
+        try { step = Frame(m).H; } catch (InvalidOperationException) { /* reported when the model is built */ }
+        foreach (var shape in m.Shapes.OfType<MeshShape>())
+        {
+            if (shape.OpenEdges == 0) continue;
+            if (shape.OpenLoop > 10 * step)
+            {
+                var across = (shape.OpenLoop / Math.PI).ToString("0.#", CultureInfo.InvariantCulture);
+                m.Warnings.Add($"The model {shape.Source} has {shape.OpenEdges:N0} open edges; the biggest hole is about {across} mm across and is closed with a flat lid, so check the preview.");
+            }
+            else
+                m.Warnings.Add($"The model {shape.Source} has {shape.OpenEdges:N0} open edges; the winding number closes small holes, but check the preview.");
+        }
         Finish(m, joins);
         return m;
     }

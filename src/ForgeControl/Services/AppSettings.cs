@@ -114,6 +114,9 @@ public sealed class AppSettings
     /// <summary>How wide the printer cards are (0: as wide as the row gives). A card's grip drags it.</summary>
     public double PrinterCardWidth { get; set; }
 
+    /// <summary>The last firmware link pasted for a printer update (offered again next time).</summary>
+    public string? FirmwareLink { get; set; }
+
     /// <summary>The window's close button hides to the tray instead of quitting.</summary>
     public bool CloseToTray { get; set; } = true;
     public bool TrayTipShown { get; set; }

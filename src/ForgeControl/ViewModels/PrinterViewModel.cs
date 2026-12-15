@@ -411,7 +411,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         CanCancel = online && state is "printing" or "paused";
 
         CaptureMesh(state);
-        // Waiting for a restart to turn on persistent updates: each time the link comes back, ask whether it really restarted.
+        // After a firmware update: each time the link comes back, ask whether the printer really restarted.
         if (online && _aceRestarting && _mr.LinkSince > _aceRestartAsked && _mr.LinkSince != _aceLinkSeen)
         { _aceLinkSeen = _mr.LinkSince; _ = CheckAceRestartedAsync(); }
         if (online && DateTime.Now - _aceChecked > TimeSpan.FromHours(12)) CheckAceUpdate();
@@ -420,54 +420,63 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     }
 
     // ---- MultiACE updates ----------------------------------------------------------------------
+    // The update goes the way Jeff does it by hand: a firmware image's link put into the printer's Firmware Config page,
+    // which downloads, installs and restarts. The images (paxx Extended Firmware with MultiACE built in) are listed newest
+    // first on MultiACE's download page, so the button takes the newest from there. MultiACE's own check (it asks GitHub)
+    // only counts when the page can't be read. MultiACE's own install (with "persistent updates") is not used.
 
     DateTime _aceChecked = DateTime.MinValue;
     string? _aceLatest, _aceCurrent, _aceUpdateNote;
+    FirmwareImages.Image? _aceImage;
     bool _aceUpdating, _aceRestarting;
-    /// <summary>When persistent updates were turned on and a restart asked for; the link seen since (checked once each).</summary>
+    /// <summary>When the firmware said it was installed (the printer restarts); the link seen since (checked once each).</summary>
     DateTime _aceRestartAsked, _aceLinkSeen;
-    /// <summary>The MultiACE version that waits for the restart, to name it in the note.</summary>
-    string? _acePending;
-    /// <summary>The printer keeps system changes across a restart (MultiACE's persistent updates); null = not known.</summary>
-    bool? _acePersistent;
 
-    /// <summary>A newer MultiACE is out for this printer (checked about every 12 hours).</summary>
-    public bool HasAceUpdate => _aceLatest != null || _aceUpdateNote != null;
-    public string AceUpdateText => _aceUpdating ? "Updating MultiACE…" : _aceUpdateNote ?? $"MultiACE {_aceLatest} available";
-    public string AceUpdateTip => _aceUpdateNote != null ? _aceUpdateNote
-        : _acePersistent == false
-            ? $"MultiACE {_aceCurrent} is installed; {_aceLatest} is out. It needs persistent updates on first, or a restart wipes it: " +
-              $"click to turn them on and restart {Name} (only while it's idle), then click again to install."
-            : $"MultiACE {_aceCurrent} is installed; {_aceLatest} is out. Click to install it (only while the printer is idle).";
-
-    public enum AceUpdateStep { TurnOnPersistence, Install }
-
-    /// <summary>
-    /// What the update button does: an update only lasts when the printer keeps system changes across a restart, so with
-    /// persistent updates off it turns them on first (as MultiACE's own page insists). Not known (an older MultiACE):
-    /// install, as before.
-    /// </summary>
-    public static AceUpdateStep NextAceStep(bool? persistent) =>
-        persistent == false ? AceUpdateStep.TurnOnPersistence : AceUpdateStep.Install;
+    /// <summary>A newer MultiACE is out for this printer (checked about every 12 hours), or a note about the update.</summary>
+    public bool HasAceUpdate => _aceLatest != null || _aceUpdateNote != null || _aceUpdating;
+    public string AceUpdateText => _aceUpdating ? "Updating firmware…" : _aceUpdateNote ?? $"MultiACE {_aceLatest} available";
+    public string AceUpdateTip => _aceUpdating
+        ? $"{Name} is downloading and installing the firmware. It restarts by itself when it's done."
+        : _aceUpdateNote ?? $"MultiACE {_aceCurrent} is installed; {_aceLatest} is out" +
+          (_aceImage != null ? $" ({_aceImage.File})" : "") + ". Click to install it (only while the printer is idle).";
 
     RelayCommand? _aceUpdateCommand;
     public RelayCommand AceUpdateCommand => _aceUpdateCommand ??= new RelayCommand(UpdateMultiAce);
 
-    /// <summary>Asks the printer whether a newer MultiACE is out: shortly after it connects, then every 12 hours.</summary>
+    /// <summary>
+    /// What to offer: the newest image on the download page when its MultiACE is newer than the installed one; else
+    /// MultiACE's own "update available" (no image then, so the link is pasted by hand); else nothing.
+    /// </summary>
+    public static (string? Latest, FirmwareImages.Image? Image) AceOffer(string? current, string? aceLatest, bool aceAvailable,
+                                                                        IReadOnlyList<FirmwareImages.Image> images)
+    {
+        if (FirmwareImages.Newest(images) is { } newest && FirmwareImages.IsNewer(FirmwareImages.AceVersion(newest), current))
+            return (FirmwareImages.AceVersion(newest), newest);
+        return aceAvailable && images.Count == 0 ? (aceLatest, null) : (null, null);
+    }
+
+    /// <summary>Asks the printer which MultiACE it has, and the download page what's newest. Returns whether one is out.</summary>
+    async Task<bool> RefreshAceOfferAsync(TimeSpan pageAge)
+    {
+        var (cur, lat, available, _) = await MultiAce.UpdateCheckAsync();
+        var images = await FirmwareImages.ListAsync(pageAge);
+        _aceCurrent = cur;
+        (_aceLatest, _aceImage) = AceOffer(cur, lat, available, images);
+        _aceChecked = DateTime.Now;
+        return _aceLatest != null;
+    }
+
+    /// <summary>Checks for a newer MultiACE: shortly after the printer connects, then every 12 hours.</summary>
     async void CheckAceUpdate()
     {
         if (!IsOnline || Ace == null || _aceUpdating || DateTime.Now - _aceChecked < TimeSpan.FromHours(12)) return;
         _aceChecked = DateTime.Now;
         try
         {
-            var (cur, lat, available, _) = await MultiAce.UpdateCheckAsync();
-            _aceCurrent = cur;
-            _aceLatest = available ? lat : null;
-            if (available)
+            if (await RefreshAceOfferAsync(TimeSpan.FromMinutes(30)))
             {
-                _aceUpdateNote = null;          // e.g. "restarting…": the button is the update again
-                _acePersistent = await MultiAce.PersistentAsync();
-                Log.Info($"{Name}: MultiACE {lat} is out ({cur} installed)" + (_acePersistent == false ? "; persistent updates are off" : ""));
+                if (!_aceRestarting) _aceUpdateNote = null;
+                Log.Info($"{Name}: MultiACE {_aceLatest} is out ({_aceCurrent} installed)" + (_aceImage != null ? $": {_aceImage.File}" : ""));
             }
         }
         catch (Exception e) { Log.Warn($"{Name}: couldn't check for a MultiACE update", e); }
@@ -484,124 +493,68 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     async void UpdateMultiAce()
     {
         if (_aceUpdating) return;
-        if (_aceRestarting)
+        if (_aceUpdateNote != null && !_aceRestarting) { _aceUpdateNote = null; NotifyAceUpdate(); if (_aceLatest == null) return; }
+        if (_aceRestarting) { _ = CheckAceRestartedAsync(); return; }
+        if (PrintState is "printing" or "paused" || AceMoving)
+        { ErrorText = $"The firmware can be updated when {Name} is idle."; return; }
+
+        // Look again now, so the link is the newest one even if a release came out since the last check.
+        try { await RefreshAceOfferAsync(TimeSpan.FromMinutes(1)); NotifyAceUpdate(); }
+        catch (Exception e) { Log.Warn($"{Name}: couldn't check for a MultiACE update", e); }
+        var image = _aceImage;
+        var url = Views.Prompt.Ask(Application.Current.MainWindow, $"Update {Name}'s firmware",
+            (_aceLatest != null ? $"MultiACE {_aceLatest} is out ({_aceCurrent} installed). " : "") +
+            (image != null
+                ? $"Newest firmware: {image.File}, from MultiACE's download page. {Name} downloads it from this link, installs it " +
+                  "and restarts by itself (a few minutes)."
+                : $"Paste the firmware link, the one you'd put in {Name}'s Firmware Config page. The printer downloads it, " +
+                  "installs it and restarts by itself."),
+            image?.Url ?? App.Settings.FirmwareLink ?? "", okText: "Install");
+        if (url == null) return;
+        url = url.Trim();
+        if (!FirmwareConfigApi.IsLink(url)) { ErrorText = "That isn't a web link (it should start with http:// or https://)."; return; }
+        if (PrintState is "printing" or "paused" || AceMoving)
+        { ErrorText = $"The firmware can be updated when {Name} is idle."; return; }
+        if (App.Settings.FirmwareLink != url) { App.Settings.FirmwareLink = url; App.Settings.Save(); }
+
+        _aceUpdating = true;
+        _aceUpdateNote = null;
+        NotifyAceUpdate();
+        Log.Info($"{Name}: firmware update from {url}");
+        try
         {
-            // Waiting for the restart: it may have happened (switched off and on), or not yet.
-            if (!await CheckAceRestartedAsync())
+            var fw = new FirmwareConfigApi(Config.Host, Config.WebPort);
+            var (outcome, lines) = await Task.Run(() => fw.UpgradeAsync(url, null, TimeSpan.FromMinutes(20)));
+            var last = lines.LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "no answer";
+            if (outcome == FirmwareConfigApi.Outcome.Failed)
             {
-                _aceUpdateNote = $"{Name} hasn't restarted yet. Switch it off and on, then click here to install MultiACE {_acePending}";
-                NotifyAceUpdate();
+                Log.Warn($"{Name}: firmware update failed. The printer said:\n" + string.Join("\n", lines.TakeLast(20)));
+                _aceUpdateNote = $"Firmware update failed: {last}";
             }
-            return;
-        }
-        if (_aceUpdateNote != null) { _aceUpdateNote = null; NotifyAceUpdate(); return; }   // a finished note: click to dismiss
-        if (_aceLatest == null) return;
-        if (PrintState is "printing" or "paused" || AceMoving)
-        { _aceUpdateNote = null; ErrorText = $"MultiACE can be updated when {Name} is idle."; return; }
-
-        // Read it again now: it may have been turned on in MultiACE's own page since the last check.
-        try { _acePersistent = await MultiAce.PersistentAsync(); } catch (Exception e) { Log.Warn($"{Name}: couldn't read persistent updates", e); }
-        if (NextAceStep(_acePersistent) == AceUpdateStep.TurnOnPersistence)
-        {
-            await TurnOnAcePersistenceAsync();
-            return;
-        }
-
-        if (Ask.Show(Application.Current.MainWindow, $"Update MultiACE on {Name} from {_aceCurrent} to {_aceLatest}?\n\n" +
-                     "It downloads and installs from MultiACE's GitHub releases (a few minutes). The printer may ask to be restarted afterwards.",
-                     "Update MultiACE", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        _aceUpdating = true;
-        NotifyAceUpdate();
-        try
-        {
-            var (ok, reboot, version, status) = await MultiAce.UpdateApplyAsync();
-            Log.Info($"{Name}: MultiACE update {(ok ? "done" : "failed")} ({status})");
-            _aceLatest = null;
-            _aceUpdateNote = !ok ? $"MultiACE update didn't finish ({status})"
-                           : reboot ? $"MultiACE {version} installed: restart {Name} to finish"
-                           : $"MultiACE {version} installed";
-            _aceChecked = DateTime.Now;
+            else
+            {
+                // Installed, or the answer was cut off (it restarts the moment it's done): either way, wait for it to
+                // come back and ask MultiACE what it has now.
+                Log.Info($"{Name}: firmware update {(outcome == FirmwareConfigApi.Outcome.Installed ? "installed" : "ended without a result")} ({last})");
+                _aceLatest = null;
+                _aceRestartAsked = DateTime.Now;
+                _aceRestarting = true;
+                _aceUpdateNote = outcome == FirmwareConfigApi.Outcome.Installed
+                    ? $"Firmware installed. {Name} is restarting"
+                    : $"{Name} stopped answering during the update; it may be restarting";
+            }
         }
         catch (Exception e)
         {
-            Log.Warn($"{Name}: MultiACE update failed", e);
-            _aceUpdateNote = $"MultiACE update failed: {e.Message}";
+            Log.Warn($"{Name}: firmware update failed", e);
+            _aceUpdateNote = $"Firmware update failed: {e.Message}";
         }
         finally { _aceUpdating = false; NotifyAceUpdate(); }
     }
 
     /// <summary>
-    /// Persistent updates are off, so an installed update would be wiped at the next restart. Asks, then turns them on
-    /// and restarts the printer (they take effect after a restart). The update itself is the next click, once the
-    /// printer is back: the check runs again when it reconnects.
-    /// </summary>
-    async Task TurnOnAcePersistenceAsync()
-    {
-        if (Ask.Show(Application.Current.MainWindow,
-                     $"MultiACE {_aceLatest} is out, but {Name} has persistent updates off, so the printer wipes an update the next time it restarts.\n\n" +
-                     $"Turn persistent updates on and restart {Name} now? It's back in about a minute or two. Then click the update button again to install MultiACE {_aceLatest}.",
-                     "Update MultiACE", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        if (PrintState is "printing" or "paused" || AceMoving)
-        { ErrorText = $"{Name} can be restarted when it's idle."; return; }
-        _aceUpdating = true;
-        NotifyAceUpdate();
-        try
-        {
-            var on = await MultiAce.EnablePersistentAsync();
-            if (on != true) throw new InvalidOperationException("MultiACE didn't turn persistent updates on.");
-            _acePersistent = true;
-            _acePending = _aceLatest;
-            _aceLatest = null;                  // the button comes back with the check after the restart
-            _aceChecked = DateTime.Now;
-            _aceRestartAsked = DateTime.Now;
-            _aceRestarting = true;
-            _aceUpdateNote = AceRestartNote(Name, _acePending, await RestartForAceAsync());
-        }
-        catch (Exception e)
-        {
-            Log.Warn($"{Name}: couldn't turn on persistent updates", e);
-            _aceUpdateNote = $"Couldn't turn on persistent updates: {e.Message}";
-        }
-        finally { _aceUpdating = false; NotifyAceUpdate(); }
-    }
-
-    public enum AceRestart { Restarting, SwitchOffAndOn, Refused }
-
-    /// <summary>
-    /// Restarts the printer through MultiACE (Moonraker's own reboot needs root, which it doesn't have on the U1). Where
-    /// MultiACE can't restart this printer, or it refuses, the printer has to be switched off and on by hand.
-    /// </summary>
-    async Task<AceRestart> RestartForAceAsync()
-    {
-        if (await MultiAce.CanRestartPrinterAsync() == false)
-        {
-            Log.Info($"{Name}: persistent updates turned on; MultiACE can't restart this printer, so it needs switching off and on");
-            return AceRestart.SwitchOffAndOn;
-        }
-        try
-        {
-            await MultiAce.RestartPrinterAsync();
-            Log.Info($"{Name}: persistent updates turned on; restarting the printer through MultiACE");
-            return AceRestart.Restarting;
-        }
-        catch (MoonrakerException e)
-        {
-            Log.Warn($"{Name}: persistent updates turned on, but MultiACE didn't restart the printer", e);
-            return AceRestart.Refused;
-        }
-    }
-
-    /// <summary>What the update button says while it waits for the restart that makes persistent updates count.</summary>
-    public static string AceRestartNote(string name, string? version, AceRestart how) => how switch
-    {
-        AceRestart.Restarting => $"{name} is restarting with persistent updates on. Once it's back, click here to install MultiACE {version}",
-        AceRestart.Refused => $"Persistent updates are on, but {name} didn't restart. Switch it off and on, then click here to install MultiACE {version}",
-        _ => $"Persistent updates are on. MultiACE can't restart {name} itself: switch it off and on, then click here to install MultiACE {version}",
-    };
-
-    /// <summary>
-    /// Whether the printer restarted since persistent updates were turned on (its uptime is shorter than the wait). If
-    /// so, the wait ends and the update check runs again, which brings the install button back.
+    /// Whether the printer restarted since the firmware was installed (its uptime is shorter than the wait). If so, the
+    /// wait ends and MultiACE is asked again, so the card says which version it has now.
     /// </summary>
     async Task<bool> CheckAceRestartedAsync()
     {
@@ -610,14 +563,23 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         try { up = J.Num((await _mr.CallAsync("machine.proc_stats"))?["system_uptime"]); }
         catch (Exception e) { Log.Warn($"{Name}: couldn't read the printer's uptime", e); }
         if (!RestartedSince(up, DateTime.Now, _aceRestartAsked)) return false;
-        Log.Info($"{Name}: restarted with persistent updates on; checking for the MultiACE update again");
         _aceRestarting = false;
-        _acePending = null;
-        _aceUpdateNote = null;
         _aceChecked = DateTime.MinValue;
-        CheckAceUpdate();
+        try
+        {
+            var more = await RefreshAceOfferAsync(TimeSpan.FromMinutes(30));
+            _aceUpdateNote = $"{Name} is back with MultiACE {_aceCurrent}";
+            Log.Info($"{Name}: back after the firmware update, MultiACE {_aceCurrent}" + (more ? $" ({_aceLatest} is out)" : ""));
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"{Name}: back after the firmware update, but MultiACE didn't answer", e);
+            _aceUpdateNote = $"{Name} is back, but MultiACE didn't answer yet";
+        }
+        NotifyAceUpdate();
         return true;
     }
+
 
     /// <summary>The printer's uptime (seconds) says it started after <paramref name="asked"/>.</summary>
     public static bool RestartedSince(double? uptimeSeconds, DateTime now, DateTime asked) =>

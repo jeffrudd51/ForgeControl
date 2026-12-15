@@ -42,42 +42,11 @@ public class DryingAndUpdateTests
     }
 
     [Fact]
-    public void Persistent_updates_are_read_from_multiaces_debug_mode()
-    {
-        // As the printers answer GET /multiace/api/debug-mode (seen 2026-12-13).
-        Assert.False(MultiAceApi.ParseEnabled(JsonNode.Parse("""{"enabled":false}""")));
-        Assert.True(MultiAceApi.ParseEnabled(JsonNode.Parse("""{"enabled":true}""")));
-        Assert.Null(MultiAceApi.ParseEnabled(JsonNode.Parse("""{"detail":"Not Found"}""")));
-        Assert.Null(MultiAceApi.ParseEnabled(null));
-    }
-
-    [Fact]
-    public void An_update_turns_persistent_updates_on_first_when_they_are_off()
-    {
-        // Off: an installed update would be wiped at the next restart, so the button turns them on first.
-        Assert.Equal(ForgeControl.ViewModels.PrinterViewModel.AceUpdateStep.TurnOnPersistence,
-                     ForgeControl.ViewModels.PrinterViewModel.NextAceStep(false));
-        Assert.Equal(ForgeControl.ViewModels.PrinterViewModel.AceUpdateStep.Install,
-                     ForgeControl.ViewModels.PrinterViewModel.NextAceStep(true));
-        // An older MultiACE that doesn't say: install, as before.
-        Assert.Equal(ForgeControl.ViewModels.PrinterViewModel.AceUpdateStep.Install,
-                     ForgeControl.ViewModels.PrinterViewModel.NextAceStep(null));
-    }
-
-    [Fact]
-    public void Multiace_says_whether_it_can_restart_the_printer()
-    {
-        Assert.True(MultiAceApi.ParseFlag(JsonNode.Parse("""{"firmware":true,"printer":true}"""), "printer"));
-        Assert.False(MultiAceApi.ParseFlag(JsonNode.Parse("""{"firmware":true,"printer":false}"""), "printer"));
-        Assert.Null(MultiAceApi.ParseFlag(JsonNode.Parse("""{"detail":"Not Found"}"""), "printer"));
-    }
-
-    [Fact]
-    public void Only_a_real_restart_ends_the_wait_for_persistent_updates()
+    public void Only_a_real_restart_ends_the_wait_after_a_firmware_update()
     {
         var asked = new DateTime(2026, 12, 13, 12, 0, 0);
         var now = asked.AddMinutes(3);
-        // Up for a minute: it started after persistent updates were turned on.
+        // Up for a minute: it started after the firmware was installed.
         Assert.True(ForgeControl.ViewModels.PrinterViewModel.RestartedSince(60, now, asked));
         // Up for days: only Klipper restarted, or nothing did.
         Assert.False(ForgeControl.ViewModels.PrinterViewModel.RestartedSince(3 * 86400, now, asked));
@@ -85,14 +54,26 @@ public class DryingAndUpdateTests
     }
 
     [Fact]
-    public void A_printer_multiace_cant_restart_is_switched_off_and_on()
+    public void The_firmware_pages_last_line_says_how_the_update_went()
     {
-        var note = ForgeControl.ViewModels.PrinterViewModel.AceRestartNote("Codsworth", "2.00",
-                       ForgeControl.ViewModels.PrinterViewModel.AceRestart.SwitchOffAndOn);
-        Assert.Contains("switch it off and on", note);
-        Assert.Contains("2.00", note);
-        Assert.Contains("is restarting", ForgeControl.ViewModels.PrinterViewModel.AceRestartNote("Wadsworth", "2.00",
-                       ForgeControl.ViewModels.PrinterViewModel.AceRestart.Restarting));
+        // The Firmware Config page reads the printer's last line the same way.
+        Assert.Equal(FirmwareConfigApi.Outcome.Installed,
+                     FirmwareConfigApi.Read(new[] { "Downloading...", "Verifying...", "SUCCESS: Upgrade complete, rebooting", "" }));
+        Assert.Equal(FirmwareConfigApi.Outcome.Failed, FirmwareConfigApi.Read(new[] { "Downloading...", "ERROR: bad checksum" }));
+        // Cut off mid-way (the printer restarted, or the link dropped): not known, so the card waits for it to come back.
+        Assert.Equal(FirmwareConfigApi.Outcome.Unknown, FirmwareConfigApi.Read(new[] { "Downloading..." }));
+        Assert.Equal(FirmwareConfigApi.Outcome.Unknown, FirmwareConfigApi.Read(Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void Only_a_web_link_is_sent_to_the_printer()
+    {
+        Assert.True(FirmwareConfigApi.IsLink(" https://example.com/download/2803/?tmstv=1 "));
+        Assert.True(FirmwareConfigApi.IsLink("http://example.com/fw.bin"));
+        Assert.False(FirmwareConfigApi.IsLink("ftp://example.com/fw.bin"));
+        Assert.False(FirmwareConfigApi.IsLink(@"C:\fw.bin"));
+        Assert.False(FirmwareConfigApi.IsLink(""));
+        Assert.False(FirmwareConfigApi.IsLink(null));
     }
 
     static (string?, string?, bool) Trim((string? Current, string? Latest, bool Available, string Status) r) => (r.Current, r.Latest, r.Available);
