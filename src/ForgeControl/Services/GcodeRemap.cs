@@ -140,7 +140,9 @@ public static class GcodeRemap
                 line = line[..(i + 3)] + Permute(line[(i + 3)..], ',', perm, ", ", padShortLists);
             }
             else if (inConfig && (m = Setting.Match(line)).Success && PerFilament(m.Groups[1].Value))
-                line = $"; {m.Groups[1].Value} = {Permute(m.Groups[2].Value, ';', perm, pad: padShortLists)}";
+                line = m.Groups[1].Value == "filament_nozzle_map"
+                    ? $"; {m.Groups[1].Value} = {NozzleMap(m.Groups[2].Value, perm)}"
+                    : $"; {m.Groups[1].Value} = {Permute(m.Groups[2].Value, ';', perm, pad: padShortLists)}";
             w.WriteLine(line);
         }
         return seen;
@@ -150,6 +152,25 @@ public static class GcodeRemap
     static bool PerFilament(string key) =>
         key.StartsWith("filament_") && !key.EndsWith("_gcode") && key != "filament_map_mode"
         || key is "nozzle_temperature" or "nozzle_temperature_initial_layer" or "default_filament_colour" or "extruder_colour";
+
+    /// <summary>
+    /// filament_nozzle_map names the 0-based nozzle (head) each filament was sliced for. A short map (one entry per
+    /// filament, e.g. 0,1 for a 2-colour plate) is padded with its own index first (0,1 → 0,1,2,3), so a moved
+    /// filament still names the nozzle it was sliced for; then its entries move like the other per-filament lists.
+    /// </summary>
+    static string NozzleMap(string value, int[] perm)
+    {
+        var parts = Split(value, ',');
+        if (parts.Count < perm.Length)
+            while (parts.Count < perm.Length) parts.Add(parts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var outp = parts.ToArray();
+        for (var t = 0; t < perm.Length; t++)
+        {
+            var to = perm[t];
+            if (to >= 0 && to < outp.Length) outp[to] = parts[t].Trim();
+        }
+        return string.Join(",", outp);
+    }
 
     /// <summary>Moves list entries so entry t ends up at perm[t]. Left as it is if it doesn't have one entry per head,
     /// unless <paramref name="pad"/> asks for one entry per head.</summary>

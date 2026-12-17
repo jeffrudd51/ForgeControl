@@ -12,8 +12,9 @@ namespace ForgeControl.Services;
 /// </summary>
 public sealed record GeneratedPart(string Name, Mesh Mesh, int Filament = 1, string Group = "main");
 
-/// <summary>A generated model, sliced and ready: the gcode for the printer, the slicer project to tweak it, the estimates.</summary>
-public sealed record GeneratedPrint(string Title, string Gcode, string Project, double Minutes, double Grams);
+/// <summary>A generated model, sliced and ready: the gcode for the printer, the slicer project to tweak it, the estimates.
+/// <paramref name="PauseMinutes"/> is when a stitched flip print pauses to let the user turn the model over.</summary>
+public sealed record GeneratedPrint(string Title, string Gcode, string Project, double Minutes, double Grams, double PauseMinutes = 0);
 
 /// <summary>
 /// The Tools generators and the filament swatch: models made in code, laid out and sliced by the slicer's command line with
@@ -34,16 +35,19 @@ public static class Generators
                                                        IReadOnlyList<string> filaments, IReadOnlyList<int> heads, int headCount,
                                                        Action<JsonObject>? tweak, IProgress<string>? status, CancellationToken ct,
                                                        IReadOnlyList<System.Windows.Media.Color>? colors = null,
-                                                       IReadOnlyList<string>? filamentColours = null)
+                                                       IReadOnlyList<string>? filamentColours = null,
+                                                       IReadOnlyList<Nozzle?>? nozzles = null, Action<string>? afterJoin = null,
+                                                       string? workRoot = null)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't installed on this PC.");
         if (filaments.Count == 0 || filaments.Count != heads.Count) throw new ArgumentException("One toolhead per filament.");
         SlicerProfiles.Reload();
-        var work = Path.Combine(Root, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4]);
+        var work = Path.Combine(workRoot ?? Root, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4]);
         Directory.CreateDirectory(work);
-        Cleanup();
+        if (workRoot == null) Cleanup();
 
         var machine = SlicerProfiles.Flatten("machine", machineName);
+        NozzleSetup.Apply(machine, nozzles);
         var process = SlicerProfiles.Flatten("process", processName);
         // The process is used with your own printer profile, not the one it was made for.
         process["compatible_printers"] = new JsonArray(JsonValue.Create(machineName));
@@ -90,6 +94,7 @@ public static class Generators
             var byName = parts.ToDictionary(p => p.Name + ".stl", p => p, StringComparer.OrdinalIgnoreCase);
             Slicer3mf.JoinAsParts(project, n => byName.TryGetValue(n, out var p) ? p.Group : n, n => byName.TryGetValue(n, out var p) ? p.Filament : 1);
         }
+        afterJoin?.Invoke(project);
 
         // 2. Slice it. A prime tower the slicer left on the model is moved, as when converting.
         status?.Report($"Slicing {title} with {SlicerProfiles.SlicerName}…");

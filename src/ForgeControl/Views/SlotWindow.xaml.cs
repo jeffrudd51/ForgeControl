@@ -348,7 +348,8 @@ public partial class SlotWindow : Window
 
         var model = J.Str(Unit?["model"]) ?? "ACE";
         HeaderTitle.Text = $"{model} · Slot {_slot + 1}";
-        HeaderSub.Text = $"{_p.Name}  ·  " + (_head is { } h ? $"feeds T{h}" : "not wired to a toolhead")
+        var nozzle = _head is { } nh && nh < _p.Tools.Count && _p.Tools[nh].NozzleText is { Length: > 0 } nt ? $"  ·  {nt}" : "";
+        HeaderSub.Text = $"{_p.Name}  ·  " + (_head is { } h ? $"feeds T{h}{nozzle}" : "not wired to a toolhead")
                          + (gate ? "" : "  ·  no spool detected");
         RefreshTracking();
 

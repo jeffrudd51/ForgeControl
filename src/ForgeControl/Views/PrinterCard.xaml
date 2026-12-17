@@ -310,9 +310,15 @@
                                              Margin="0,0,12,0" VerticalAlignment="Center" Color="{Binding FilamentBrush}"/>
                                     <!-- T1 · Slot 2 / 220° / → 220°: narrow, so the filament gets the room -->
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock>
-                                            <Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding SlotLabel, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                        </TextBlock>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock>
+                                                <Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding SlotLabel, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding NozzleText, Mode=OneWay}" FontSize="12" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       Visibility="{Binding NozzleText, Converter={StaticResource TextToVis}}"
+                                                       ToolTip="Nozzle on this toolhead"/>
+                                        </StackPanel>
                                         <TextBlock Text="{Binding TempText}" FontSize="21" FontWeight="SemiBold" Margin="0,-1,0,-2"/>
                                         <TextBlock Text="{Binding TargetText}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                         <!-- Narrow cards: filament stays under the temperature -->

@@ -200,7 +200,7 @@ public partial class CalibrationWindow : Window
             var machine = Calibration.MachineFor(p);
             var status = new Progress<string>(s => Note(SetupNote, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
             _job = await Calibration.PrepareAsync(_kind, p.Name, machine, Head, p.Tools.Count, FilamentCheck.LoadedFor(p, Head).Text,
-                                                  Preset!, temps, range, status, _cts.Token, MaxSpeed, p.SpoolPaFor(Head));
+                                                  Preset!, temps, range, status, _cts.Token, MaxSpeed, p.SpoolPaFor(Head), NozzleSetup.Of(p));
             if (p.SpoolIdFor(Head) is { } spool && p.NozzleKey is { } nozzle)
             {
                 _job.SpoolId = spool;

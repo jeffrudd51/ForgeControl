@@ -45,9 +45,12 @@ public static class TextOnModel
 
     /// <summary>
     /// A copy of the model with raised words on it: on top with the words' bottom left at (<paramref name="x"/>,
-    /// <paramref name="y"/>), or on the front with <paramref name="y"/> as the words' bottom in Z. Returns one part.
+    /// <paramref name="y"/>), or on the front with <paramref name="y"/> as the words' bottom in Z. Returns one part,
+    /// or with <paramref name="separate"/> the model and the words as two parts in the same group (words on filament 2,
+    /// starting at the surface, not 0.4 mm inside the model).
     /// </summary>
-    public static List<GeneratedPart> Place(Mesh model, string text, string font, double capMm, bool front, double x, double y, double proud)
+    public static List<GeneratedPart> Place(Mesh model, string text, string font, double capMm, bool front, double x, double y, double proud,
+                                            bool separate = false)
     {
         text = text.Trim();
         if (text.Length == 0) throw new InvalidOperationException("Type the words.");
@@ -62,25 +65,31 @@ public static class TextOnModel
         // The words must reach the model all along them: on a dome or a slope only the highest point would touch, and
         // the rest of the letters would hang in the air. Measure them, then look at the surface under their box.
         var (width, depth) = TextMesh.Measure(text, capMm, font);
+        var words = separate ? new Mesh() : made;
         if (front)
         {
-            // Out from the frontmost point under the words, back to the deepest point, 0.4 mm into it.
+            // Joined: out from the frontmost point under the words, back to the deepest point, 0.4 mm into it.
+            // Separate: back to the deepest point and no further, so the letters touch the surface all along (on the front
+            // the value is Y: Low is the frontmost point, High the deepest; on a flat front both are 0).
             if (Under(made, front: true, x, y, x + width, y + depth) is { } face)
-                made.AddTextFront(text, x, y, capMm, font, true,
-                    proud: proud + Math.Max(0, -face.Low), into: Math.Max(0.3, face.High + 0.4));
+                words.AddTextFront(text, x, y, capMm, font, true,
+                    proud: proud + Math.Max(0, -face.Low), into: separate ? face.High : Math.Max(0.3, face.High + 0.4));
             else
-                made.AddTextFront(text, x, y, capMm, font, true, proud);
+                words.AddTextFront(text, x, y, capMm, font, true, proud, into: separate ? 0 : 0.3);
         }
         else
         {
             var top = Bounds(made).MaxZ;
-            // 0.4 mm into the lowest point under the words, so every letter reaches the model, and no higher than the
-            // highest point under them + proud: on a slope the words stay short instead of standing as tall blocks.
+            // Joined: 0.4 mm into the lowest point under the words, so every letter reaches the model. Separate: the
+            // bottom sits at that surface (the top itself when flat), so no thin layers print inside the model.
+            // No higher than the highest point under them + proud: on a slope the words stay short, not tall blocks.
             var under = Under(made, front: false, x, y, x + width, y + depth);
-            var baseZ = under is { } u ? u.Low - 0.4 : top - 0.4;
-            made.AddText(text, x, y, baseZ, (under?.High ?? top) + proud, capMm, font);
+            var baseZ = under is { } u ? (separate ? u.Low : u.Low - 0.4) : (separate ? top : top - 0.4);
+            words.AddText(text, x, y, baseZ, (under?.High ?? top) + proud, capMm, font);
         }
-        return new() { new("model with words", made, 1) };
+        return separate
+            ? new() { new("model", made, 1), new("words", words, 2) }
+            : new() { new("model with words", made, 1) };
     }
 
     /// <summary>

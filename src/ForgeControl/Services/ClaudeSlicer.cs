@@ -108,6 +108,14 @@ public static class ClaudeSlicer
         var hs = Enumerable.Range(0, count).Select(i => heads != null && i < heads.Count ? heads[i] : i).ToList();
         if (hs.Any(h => h < 0 || h >= headCount)) throw new InvalidOperationException($"{printer.Name} has toolheads T0–T{headCount - 1}.");
         if (hs.Distinct().Count() != hs.Count) throw new InvalidOperationException("Each filament needs its own toolhead.");
+        var nozzles = NozzleSetup.Of(printer);
+        for (var i = 0; i < count; i++)
+        {
+            var slicedNozzle = NozzleSetup.At(nozzles, i);
+            var headNozzle = NozzleSetup.At(nozzles, hs[i]);
+            if (!NozzleSetup.CanMove(slicedNozzle, headNozzle))
+                throw new InvalidOperationException($"T{hs[i]} on {printer.Name} has a {headNozzle!.Name} nozzle, but filament {i + 1} would be sliced for T{i}'s {slicedNozzle!.Name} nozzle. Pick a toolhead with the same nozzle.");
+        }
         var presets = new List<string>();
         for (var i = 0; i < count; i++)
         {
@@ -127,6 +135,7 @@ public static class ClaudeSlicer
         var (machine, changed, machineFile, processFile, filFiles) = await Task.Run(() =>
         {
             var m = SlicerProfiles.Flatten("machine", machineName);
+            NozzleSetup.Apply(m, nozzles);
             var p = SlicerProfiles.Flatten("process", process);
             p["compatible_printers"] = new JsonArray(JsonValue.Create(machineName));   // used with your printer preset
             p["compatible_printers_condition"] = "";
@@ -209,7 +218,7 @@ public static class ClaudeSlicer
         SlicerProfiles.Reload();
         var machineName = SlicerProfiles.MachineFor(printer.Host)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
-        return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct);
+        return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct, NozzleSetup.Of(printer));
     }
 
     /// <summary>A sculpt's parts as one object each, each object printed from the filament of each of its pieces.</summary>
@@ -219,12 +228,13 @@ public static class ClaudeSlicer
         SlicerProfiles.Reload();
         var machineName = SlicerProfiles.MachineFor(printer.Host)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
-        return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct);
+        return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct, NozzleSetup.Of(printer));
     }
 
     public static Task<string> AssembleAsync(string machineName, string name, IReadOnlyList<(int Color, string Stl)> pieces,
-                                             IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default)
-        => AssembleAsync(machineName, name, pieces.Select(p => (1, p.Color, p.Stl)).ToList(), filamentPresets, folder, ct);
+                                             IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default,
+                                             IReadOnlyList<Nozzle?>? nozzles = null)
+        => AssembleAsync(machineName, name, pieces.Select(p => (1, p.Color, p.Stl)).ToList(), filamentPresets, folder, ct, nozzles);
 
     /// <summary>
     /// The assemble list: object n is <c>assemble_index</c> n, so all of a part's colours print as one piece. It stays a
@@ -240,9 +250,10 @@ public static class ClaudeSlicer
         }).ToArray());
 
     public static async Task<string> AssembleAsync(string machineName, string name, IReadOnlyList<(int Object, int Color, string Stl)> pieces,
-                                                   IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default)
+                                                   IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default,
+                                                   IReadOnlyList<Nozzle?>? nozzles = null)
     {
-        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, null, folder, ct);
+        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, null, folder, ct, nozzles);
         await Task.Run(() =>
         {
             // One plate, one object per part (assemble_index n), in place as sculpted.
@@ -271,7 +282,7 @@ public static class ClaudeSlicer
         SlicerProfiles.Reload();
         var machineName = SlicerProfiles.MachineFor(printer.Host)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
-        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colours, folder, ct);
+        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colours, folder, ct, NozzleSetup.Of(printer));
         await Task.Run(() =>
         {
             var list = new JsonObject
@@ -312,13 +323,14 @@ public static class ClaudeSlicer
         SlicerProfiles.Reload();
         var machineName = SlicerProfiles.MachineFor(printer.Host)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
-        return PaintedProjectAsync(machineName, name, painted3mf, filamentPresets, colors, folder, ct);
+        return PaintedProjectAsync(machineName, name, painted3mf, filamentPresets, colors, folder, ct, NozzleSetup.Of(printer));
     }
 
     public static async Task<string> PaintedProjectAsync(string machineName, string name, string painted3mf, IReadOnlyList<string> filamentPresets,
-                                                         IReadOnlyList<string> colors, string folder, CancellationToken ct = default)
+                                                         IReadOnlyList<string> colors, string folder, CancellationToken ct = default,
+                                                         IReadOnlyList<Nozzle?>? nozzles = null)
     {
-        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colors, folder, ct);
+        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colors, folder, ct, nozzles);
         var project = Path.Combine(folder, safe + ".3mf");
         if (Path.GetFullPath(project).Equals(Path.GetFullPath(painted3mf), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("the painted model and the project can't be the same file");
@@ -335,7 +347,8 @@ public static class ClaudeSlicer
 
     /// <summary>A fresh work folder with the printer and filament presets flattened for the command line.</summary>
     static async Task<(string Safe, string Work)> PrepareAsync(string machineName, string name, IReadOnlyList<string> filamentPresets,
-                                                               IReadOnlyList<string>? colors, string folder, CancellationToken ct)
+                                                               IReadOnlyList<string>? colors, string folder, CancellationToken ct,
+                                                               IReadOnlyList<Nozzle?>? nozzles = null)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't set up on this PC");
         var safe = ProjectStore.SafeName(name) is { Length: > 0 } s ? s : "Sculpt";
@@ -345,6 +358,7 @@ public static class ClaudeSlicer
         await Task.Run(() =>
         {
             var machine = SlicerProfiles.Flatten("machine", machineName);
+            NozzleSetup.Apply(machine, nozzles);
             var flats = filamentPresets.Select(f => SlicerProfiles.Flatten("filament", f)).ToList();
             // A build plate every filament has a temperature for (the slicer's default, Cool Plate, often isn't:
             // "Cool Plate does not support filament 1").

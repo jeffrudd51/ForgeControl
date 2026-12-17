@@ -63,6 +63,64 @@ public class TextOnModelTests
     }
 
     [Fact]
+    public void Place_separate_returns_the_model_and_the_words_as_two_parts_on_filament_2()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var model = TextOnModel.Load(Box(dir), 20);
+            var parts = TextOnModel.Place(model, "Hi", "Segoe UI", 6, front: false, x: 5, y: 5, proud: 1, separate: true);
+            Assert.Equal(2, parts.Count);
+            Assert.Equal(parts[0].Group, parts[1].Group);
+            Assert.Equal(1, parts[0].Filament);
+            Assert.Equal(2, parts[1].Filament);
+            Assert.Equal(20, Bounds(parts[0].Mesh).MaxZ, 3);     // the model has no words
+            var words = Bounds(parts[1].Mesh);
+            Assert.InRange(words.MaxZ, 20.9, 21.1);               // the words stand proud as before
+            Assert.Equal(12, model.Faces.Count);                  // the loaded model is unchanged
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Separate_words_on_a_stepped_front_reach_back_to_the_deeper_face()
+    {
+        // The left half's front is at y = 0, the right half's 2 mm further back: words across both must reach y = 2, or
+        // the letters over the right half would hang 2 mm in front of it.
+        var model = new Mesh();
+        model.Box(-20, 0, 0, 0, 10, 20);
+        model.Box(0, 2, 0, 20, 10, 20);
+        var parts = TextOnModel.Place(model, "HHHH", "Segoe UI", 6, front: true, x: -8, y: 5, proud: 1, separate: true);
+        var b = Bounds(parts[1].Mesh);
+        Assert.InRange(b.MinX, -8.5, 0);                  // the words do cross the step
+        Assert.True(b.MaxX > 1);
+        Assert.InRange(b.MaxY, 1.99, 2.01);               // back to the deeper face, no further
+        Assert.InRange(b.MinY, -1.01, -0.99);             // 1 mm proud of the front-most face
+    }
+
+    [Fact]
+    public void Separate_words_start_at_the_surface_of_a_flat_top_and_of_the_front()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var model = TextOnModel.Load(Box(dir), 20);
+            var top = TextOnModel.Place(model, "Hi", "Segoe UI", 6, front: false, x: 5, y: 5, proud: 1, separate: true);
+            var tb = Bounds(top[1].Mesh);
+            Assert.InRange(tb.MinZ, 19.99, 20.01);        // the model's top itself, not 0.4 mm below it
+            Assert.InRange(tb.MaxZ, 20.9, 21.1);
+
+            var front = TextOnModel.Place(model, "Hi", "Segoe UI", 6, front: true, x: 5, y: 5, proud: 1, separate: true);
+            var fb = Bounds(front[1].Mesh);
+            Assert.InRange(fb.MinY, -1.01, -0.99);        // 1 mm in front
+            Assert.InRange(fb.MaxY, -0.001, 0.001);       // at the surface, not 0.3–0.4 mm inside
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void Words_on_top_stand_proud_and_leave_the_model_alone()
     {
         var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);

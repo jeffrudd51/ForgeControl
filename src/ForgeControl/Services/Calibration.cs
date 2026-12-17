@@ -226,17 +226,37 @@ public static class Calibration
         ?? throw new InvalidOperationException($"No {SlicerProfiles.SlicerName} printer profile sends to {printer.Name} ({printer.Host}). " +
                                                $"Set its address as the profile's print host in {SlicerProfiles.SlicerName}.");
 
+    /// <summary>
+    /// Writes the printer's nozzles into the flattened machine preset for a test print. The test is always sliced for
+    /// T0 and then moved to <paramref name="head"/>, so T0's place gets the tested head's nozzle (the other places stay
+    /// as the printer has them). The tests are made for 0.4 mm nozzles only.
+    /// </summary>
+    public static void ApplyTestNozzles(JsonObject machine, string printerName, IReadOnlyList<Nozzle?>? nozzles, int head)
+    {
+        if (Num(machine["nozzle_diameter"]) is { } nd && Math.Abs(nd - 0.4) > 0.01)
+            throw new InvalidOperationException($"The calibration prints are made for a 0.4 mm nozzle; {printerName}'s profile has {nd:0.0#} mm.");
+        var headNozzle = NozzleSetup.At(nozzles, head);
+        if (headNozzle is { } hn && Math.Abs(hn.Size - 0.4) > 0.01)
+            throw new InvalidOperationException($"The calibration prints are made for a 0.4 mm nozzle; T{head} on {printerName} has {hn.Size:0.0#} mm.");
+        var sliced = nozzles?.ToList();
+        if (sliced != null && headNozzle != null)
+        {
+            if (sliced.Count == 0) sliced.Add(headNozzle);
+            else sliced[0] = headNozzle;
+        }
+        NozzleSetup.Apply(machine, sliced);
+    }
+
     /// <summary>Builds and slices the test for this spool and head with the printer's slicer profile. Nothing is sent to the printer.</summary>
     public static async Task<CalibrationJob> PrepareAsync(CalibrationKind kind, string printerName, string machineName, int head, int heads,
                                                          string spool, string filament, IReadOnlyList<int>? temps, (double From, double To)? flowRange,
                                                          IProgress<string>? status, CancellationToken ct, double maxSpeed = 500,
-                                                         double? spoolPa = null)
+                                                         double? spoolPa = null, IReadOnlyList<Nozzle?>? nozzles = null)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't installed on this PC.");
         SlicerProfiles.Reload();
         var machine = SlicerProfiles.Flatten("machine", machineName);
-        if (Num(machine["nozzle_diameter"]) is { } nd && Math.Abs(nd - 0.4) > 0.01)
-            throw new InvalidOperationException($"The calibration prints are made for a 0.4 mm nozzle; {printerName}'s profile has {nd:0.0#} mm.");
+        ApplyTestNozzles(machine, printerName, nozzles, head);
         var process = SlicerProfiles.Flatten("process", BaseProcess);
         var fil = SlicerProfiles.Flatten("filament", filament);
         // A build plate this filament has a temperature for. Without it the slicer uses its own default, Cool Plate,

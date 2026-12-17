@@ -122,16 +122,21 @@ public static class HubClient
     static string Seg(string s) => Uri.EscapeDataString(s);
 
     // ---- printing -----------------------------------------------------------------------------
-    public static Task<PlanReply> PlanAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null, string? process = null) =>
-        PostAsync<PlanReply>("/api/plan", new PlanRequest(folder, plate, printer, moves is { Count: > 0 } ? moves : null, process), slow: true);
+    public static Task<PlanReply> PlanAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null, string? process = null,
+                                            List<int>? fineTools = null, int? fineHead = null) =>
+        PostAsync<PlanReply>("/api/plan", new PlanRequest(folder, plate, printer, moves is { Count: > 0 } ? moves : null, process,
+                                                          fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null), slow: true);
 
     /// <summary>The server sends the plate to MultiACE's preflight on that printer (needs a server on 0.1.0-alpha.50).</summary>
-    public static Task<PrintReply> SendToMultiAceAsync(string folder, int plate, string printer, string? process = null) =>
-        PostAsync<PrintReply>("/api/multiace-send", new PrintRequest(folder, plate, printer, null, process), slow: true);
+    public static Task<PrintReply> SendToMultiAceAsync(string folder, int plate, string printer, string? process = null,
+                                                       List<int>? fineTools = null, int? fineHead = null) =>
+        PostAsync<PrintReply>("/api/multiace-send", new PrintRequest(folder, plate, printer, null, process, null,
+                                                                     fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null), slow: true);
 
     public static Task<PrintReply> PrintAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null, string? process = null,
-                                              string? after = null) =>
-        PostAsync<PrintReply>("/api/print", new PrintRequest(folder, plate, printer, moves, process, after), slow: true);
+                                              string? after = null, List<int>? fineTools = null, int? fineHead = null) =>
+        PostAsync<PrintReply>("/api/print", new PrintRequest(folder, plate, printer, moves, process, after,
+                                                             fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null), slow: true);
 
     public static async Task<SaveReply> AddSlicerProjectAsync(string folder, int plate, string file)
     {
@@ -175,8 +180,10 @@ public static class HubClient
 
     public static Task<ProjectDetail> DetailAsync(string folder) => SendAsync<ProjectDetail>(HttpMethod.Get, $"/api/projects/{Seg(folder)}/detail");
 
-    public static Task<QueueReply> QueueAsync(string folder, int plate, string printer, Dictionary<int, int>? moves, string? process = null) =>
-        PostAsync<QueueReply>("/api/queue", new QueueRequest(folder, plate, printer, moves, process));
+    public static Task<QueueReply> QueueAsync(string folder, int plate, string printer, Dictionary<int, int>? moves, string? process = null,
+                                               List<int>? fineTools = null, int? fineHead = null) =>
+        PostAsync<QueueReply>("/api/queue", new QueueRequest(folder, plate, printer, moves, process,
+                                                              fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null));
 
     public static Task<PoolReply> StartPoolAsync(string folder, IEnumerable<int> plates, IEnumerable<string> printers,
                                                  Dictionary<string, Dictionary<int, int>>? moves = null) =>

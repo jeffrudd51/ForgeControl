@@ -308,7 +308,8 @@ public partial class ProjectWindow : Window
         foreach (var p in printers)
         {
             var rows = new StackPanel();
-            var bad = PrintProjectWindow.AddRows(rows, this, p, needed, MovesFor(p), () => { _printerKey = ""; RefreshBottom(); });
+            var canMove = MoveGuard(p);
+            var bad = PrintProjectWindow.AddRows(rows, this, p, needed, MovesFor(p), () => { _printerKey = ""; RefreshBottom(); }, canMove: canMove);
             mismatches += bad;
             var line = new TextBlock { Margin = new Thickness(0, 2, 0, 2) };
             line.Inlines.Add(new System.Windows.Documents.Run(p.Name + ":  ") { FontWeight = FontWeights.SemiBold });
@@ -360,6 +361,26 @@ public partial class ProjectWindow : Window
     {
         foreach (var t in _tiles) t.Selected = false;
         RefreshBottom();
+    }
+
+    /// <summary>A head may only take a filament when its nozzle matches the one each selected plate sliced it for.</summary>
+    Func<int, int, bool>? MoveGuard(PrinterViewModel p)
+    {
+        var byTool = new Dictionary<int, List<Nozzle?>>();
+        foreach (var t in _tiles.Where(t => t.Selected))
+        {
+            var gcode = _project.PlateGcode(t.Index);
+            if (!File.Exists(gcode)) continue;
+            var gn = GcodeNozzles.Read(gcode);
+            foreach (var f in _project.Plates[t.Index].Filaments)
+            {
+                if (!byTool.TryGetValue(f.Tool, out var list)) byTool[f.Tool] = list = new();
+                list.Add(gn.ForTool(f.Tool));
+            }
+        }
+        if (byTool.Count == 0) return null;
+        return (tool, head) => !byTool.TryGetValue(tool, out var list) ||
+            (head >= 0 && head < p.Tools.Count && list.All(n => NozzleSetup.CanMove(n, p.Tools[head].Nozzle)));
     }
 
     async void Start_Click(object sender, RoutedEventArgs e)

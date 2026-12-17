@@ -30,6 +30,32 @@ public class CalibrationTests
     }
 
     [Fact]
+    public void Calibration_slices_for_the_tested_heads_nozzle_at_T0()
+    {
+        JsonObject Machine() => new()
+        {
+            ["nozzle_diameter"] = new JsonArray("0.4", "0.4", "0.4", "0.4"),
+            ["default_nozzle_volume_type"] = new JsonArray("Standard", "Standard", "Standard", "Standard"),
+        };
+        var std = new Nozzle(0.4, false);
+        var hf = new Nozzle(0.4, true);
+
+        // T0 is Standard 0.4 and T2 is High Flow 0.4: the test is sliced for T2's nozzle, so place 0 is High Flow.
+        var machine = Machine();
+        Calibration.ApplyTestNozzles(machine, "Test U1", new List<Nozzle?> { std, std, hf, std }, 2);
+        Assert.Equal("0.4", ((JsonArray)machine["nozzle_diameter"]!)[0]!.ToString());
+        Assert.Equal("High Flow", ((JsonArray)machine["nozzle_volume_type"]!)[0]!.ToString());
+        Assert.Equal("High Flow", ((JsonArray)machine["default_nozzle_volume_type"]!)[0]!.ToString());
+        Assert.Equal("0.4", ((JsonArray)machine["nozzle_diameter"]!)[3]!.ToString());
+        Assert.Equal("Standard", ((JsonArray)machine["nozzle_volume_type"]!)[3]!.ToString());
+
+        // A 0.6 mm head is still refused: the tests are made for 0.4 mm nozzles only.
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            Calibration.ApplyTestNozzles(Machine(), "Test U1", new List<Nozzle?> { std, std, new Nozzle(0.6, false), std }, 2));
+        Assert.Contains("0.4 mm nozzle", ex.Message);
+    }
+
+    [Fact]
     public void Flow_scales_only_extrusion_inside_each_patch()
     {
         var lines = new[]

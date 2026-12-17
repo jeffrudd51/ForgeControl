@@ -67,6 +67,7 @@ public partial class PrintProjectWindow : Window
         _printers = printers;
         _plate = plate < project.Plates.Count ? project.Plates[plate] : null;
         FillProcesses();
+        LoadFineDetailPref();
         var multi = project.Plates.Count > 1;
         ExportButton.Content = multi ? "Export plate…" : "Export…";
         Title = multi ? $"Print plate {plate + 1} · {project.Title}" : $"Print again · {project.Title}";
@@ -190,7 +191,14 @@ public partial class PrintProjectWindow : Window
         // Unload or eject when it finishes: only a printer whose MultiACE can eject.
         AfterRow.Visibility = _printer is { CanEject: true } ? Visibility.Visible : Visibility.Collapsed;
         // The rows first: they settle the picks (a 5th+ colour goes on a free head), which the plan then shows.
-        if (_printer != null) { BuildChecklist(_printer); UpdatePlan(_printer); }
+        if (_printer != null)
+        {
+            if (_movesFor != _printer) { _moves.Clear(); _movesFor = _printer; }
+            UpdateFineDetail(_printer);
+            BuildChecklist(_printer);
+            UpdatePlan(_printer);
+        }
+        else FineDetailRow.Visibility = Visibility.Collapsed;
 
         var gcodeOk = _remote != null || (LocalGcode != null && File.Exists(LocalGcode));
         var planOk = _plan is { Problem: null } && !_updatingPlate;
@@ -238,7 +246,12 @@ public partial class PrintProjectWindow : Window
             FilamentRows.Children.Add(new TextBlock { Text = "No filament details were saved with this plate.", Style = (Style)FindResource("Caption") });
             return;
         }
-        _mismatches = AddRows(FilamentRows, this, p, filaments, _moves, () => { _checklistKey = ""; Refresh(); }, total: true);
+        GcodeNozzles? gn = LocalGcode is { Length: > 0 } lg && File.Exists(lg) ? GcodeNozzles.Read(lg) : null;
+        var fineVisible = FineDetailRow.Visibility == Visibility.Visible;
+        bool Forced(int t, int h) => fineVisible && _fineHead == h && _fineTools.Contains(t);
+        bool Can(int t, int h) => gn == null || gn.CanMove(t, p, h) || Forced(t, h);
+        _mismatches = AddRows(FilamentRows, this, p, filaments, _moves, () => { _checklistKey = ""; Refresh(); }, total: true,
+                              canMove: gn == null ? null : (t, h) => Can(t, h), forcedMove: Forced);
     }
 
     static int HeadCount(PrinterViewModel p) => p.Tools.Count > 0 ? p.Tools.Count : 4;
@@ -253,7 +266,8 @@ public partial class PrintProjectWindow : Window
     public static string RowsKey(PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves) =>
         string.Join("|", Enumerable.Range(0, HeadCount(p)).Select(h => FilamentCheck.LoadedFor(p, h))) + "|" +
         string.Join(",", needed.Select(f => f.Tool + f.Type)) + "|" + string.Join(",", moves.Select(kv => $"{kv.Key}>{kv.Value}")) + "|" +
-        string.Join(",", Enumerable.Range(0, HeadCount(p)).Select(h => PrinterViewModel.GramsLeft(p.SpoolFor(h)) is { } g ? $"{g:0}" : ""));
+        string.Join(",", Enumerable.Range(0, HeadCount(p)).Select(h => PrinterViewModel.GramsLeft(p.SpoolFor(h)) is { } g ? $"{g:0}" : "")) + "|" +
+        string.Join(",", Enumerable.Range(0, HeadCount(p)).Select(h => h < p.Tools.Count ? p.Tools[h].NozzleText : ""));
 
     /// <summary>
     /// Heads whose spool (MultiACE's estimate) may not last these filaments: less than they need, or too close to call
@@ -282,18 +296,20 @@ public partial class PrintProjectWindow : Window
     /// Used by this window (one plate) and the project window (the plates of a run, per printer).
     /// </summary>
     public static int AddRows(Panel target, FrameworkElement res, PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves, Action changed,
-                              bool total = false)
+                              bool total = false, Func<int, int, bool>? canMove = null, Func<int, int, bool>? forcedMove = null)
     {
         var heads = HeadCount(p);
         int Target(FilamentInfo f) => moves.TryGetValue(f.Tool, out var h) ? h : f.Tool;
         bool Taken(FilamentInfo f, int h) => needed.Any(o => o != f && Target(o) == h);
-        // A move that no longer makes sense (that head's material changed, or another filament took it) is dropped.
+        bool NozzleOk(int tool, int head) => canMove?.Invoke(tool, head) ?? true;
+        // A move that no longer makes sense (that head's material or nozzle changed, or another filament took it) is dropped.
         foreach (var (t, h) in moves.ToList())
-            if (needed.FirstOrDefault(f => f.Tool == t) is not { } f || h >= heads || Taken(f, h) || !FilamentCheck.Compare(p, On(f, h)).Ok)
+            if (needed.FirstOrDefault(f => f.Tool == t) is not { } f || h >= heads || Taken(f, h) || !NozzleOk(t, h)
+                || (forcedMove?.Invoke(t, h) != true && !FilamentCheck.Compare(p, On(f, h)).Ok))
                 moves.Remove(t);
-        // The slicer numbers tools by filament: T4… (a 5th+ color) has no head of its own. It goes on a free head with that material.
+        // The slicer numbers tools by filament: T4… (a 5th+ color) has no head of its own. It goes on a free head with that material and nozzle.
         foreach (var f in needed.Where(f => f.Tool >= heads && !moves.ContainsKey(f.Tool)))
-            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
+            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && NozzleOk(f.Tool, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
                 moves[f.Tool] = free;
         var bad = 0;
         var shortOn = ShortSpools(p, needed, moves);
@@ -313,9 +329,12 @@ public partial class PrintProjectWindow : Window
             if (to >= heads) m = m with { Ok = false, Verdict = $"✗ No toolhead with {f.Type} free for it", VerdictBrush = Colors2.Red };
             if (!m.Ok) bad++;
             // Heads with the same material, not printing another of these filaments.
-            var options = Enumerable.Range(0, heads)
-                .Where(h => h == to || (!Taken(f, h) && FilamentCheck.Compare(p, On(f, h)).Ok))
-                .Select(h => (Head: h, Loaded: FilamentCheck.LoadedFor(p, h))).ToList();
+            var forced = forcedMove?.Invoke(f.Tool, to) == true;
+            var options = forced
+                ? new List<(int Head, LoadedFilament Loaded)> { (to, to < heads ? FilamentCheck.LoadedFor(p, to) : new LoadedFilament(-1, to, true, "", "Empty", null)) }
+                : Enumerable.Range(0, heads)
+                    .Where(h => h == to || (!Taken(f, h) && NozzleOk(f.Tool, h) && FilamentCheck.Compare(p, On(f, h)).Ok))
+                    .Select(h => (Head: h, Loaded: FilamentCheck.LoadedFor(p, h))).ToList();
             var picker = options.Count > 1 || (f.Tool >= heads && options.Count > 0) ? HeadPicker(res, f, to, options, moves, changed) : null;
             var row = ChecklistRow(res, p, m, picker,
                 to != f.Tool ? $"sliced as T{f.Tool}" : null, to >= heads ? $"T{f.Tool}" : null,
@@ -488,6 +507,163 @@ public partial class PrintProjectWindow : Window
         Refresh();
     }
 
+    // ---- fine detail on a smaller nozzle -------------------------------------------------------
+
+    readonly List<int> _fineTools = new();
+    int? _fineHead;
+    bool _fillingFine;
+    string _fineBuildKey = "";
+    bool _finePrefLoaded;
+
+    List<int>? FineToolsNow => FineDetailRow.Visibility == Visibility.Visible && _fineTools.Count > 0 ? _fineTools.Order().ToList() : null;
+    int? FineHeadNow => FineToolsNow != null ? _fineHead : null;
+
+    void LoadFineDetailPref()
+    {
+        _finePrefLoaded = true;
+        if (App.Settings.FineDetailPicks is not { } picks || !picks.TryGetValue(_remote ?? _project.Folder, out var saved)) return;
+        var parts = saved.Split('|', 2);
+        if (parts.Length == 2 && int.TryParse(parts[0], out var h)) _fineHead = h;
+        if (parts.Length == 2)
+            foreach (var t in parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries))
+                if (int.TryParse(t, out var n)) _fineTools.Add(n);
+    }
+
+    void SaveFineDetailPref()
+    {
+        if (!_finePrefLoaded) return;
+        App.Settings.FineDetailPicks ??= new();
+        var key = _remote ?? _project.Folder;
+        var val = $"{_fineHead?.ToString() ?? ""}|{string.Join(",", _fineTools.Order())}";
+        if (App.Settings.FineDetailPicks.TryGetValue(key, out var old) && old == val) return;
+        App.Settings.FineDetailPicks[key] = val;
+        try { App.Settings.Save(); } catch { }
+    }
+
+    /// <summary>The heads with a nozzle smaller than the plate was sliced for; the smallest ones can print fine detail.</summary>
+    static List<(int Head, Nozzle Nozzle)> SmallHeads(PrinterViewModel p, List<FilamentInfo> filaments, string? gcode)
+    {
+        var gn = gcode is { Length: > 0 } && File.Exists(gcode) ? GcodeNozzles.Read(gcode) : null;
+        var sliced = filaments.Select(f => gn?.ForTool(f.Tool)?.Size ?? 0).Where(s => s > 0).ToList();
+        var baseline = sliced.Count > 0 ? sliced.Max() : 0.4;
+        var known = Enumerable.Range(0, HeadCount(p))
+            .Select(h => (Head: h, Nozzle: h < p.Tools.Count ? p.Tools[h].Nozzle : null))
+            .Where(x => x.Nozzle != null).Select(x => (x.Head, Nozzle: x.Nozzle!)).ToList();
+        if (known.Count == 0) return new();
+        var min = known.Min(x => x.Nozzle.Size);
+        if (min >= baseline - 0.0005) return new();
+        return known.Where(x => Math.Abs(x.Nozzle.Size - min) < 0.0005).OrderBy(x => x.Head).ToList();
+    }
+
+    void UpdateFineDetail(PrinterViewModel p)
+    {
+        var filaments = Needed();
+        var small = filaments.Count >= 2 ? SmallHeads(p, filaments, LocalGcode) : new();
+        if (small.Count == 0)
+        {
+            FineDetailRow.Visibility = Visibility.Collapsed;
+            _fineBuildKey = "";
+            SyncFineMoves();
+            return;
+        }
+        if (_fineHead is not int fh || small.All(x => x.Head != fh)) _fineHead = small[0].Head;
+        var tools = filaments.Select(f => f.Tool).ToHashSet();
+        _fineTools.RemoveAll(t => !tools.Contains(t));
+        var head = small.First(x => x.Head == _fineHead);
+        var key = p.Name + "|" + string.Join(",", small.Select(x => $"{x.Head}:{x.Nozzle.Text}")) + "|" +
+                  string.Join(",", filaments.Select(f => $"{f.Tool}:{f.Name}:{f.Color}")) + "|" +
+                  _fineHead + "|" + string.Join(",", _fineTools.Order());
+        FineDetailRow.Visibility = Visibility.Visible;
+        FineDetailLabel.Text = $"Fine detail on the {head.Nozzle.Size.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} (T{_fineHead}):";
+        _fillingFine = true;
+        FineDetailHeadChoice.Visibility = small.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (key != _fineBuildKey)
+        {
+            _fineBuildKey = key;
+            FineDetailHeadChoice.Items.Clear();
+            foreach (var x in small)
+                FineDetailHeadChoice.Items.Add(new ComboBoxItem { Content = $"T{x.Head} ({x.Nozzle.Text})", Tag = x.Head });
+            FineDetailHeadChoice.SelectedItem = FineDetailHeadChoice.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == _fineHead);
+            FineDetailChoices.Children.Clear();
+            foreach (var f in filaments)
+            {
+                var sp = new StackPanel { Orientation = Orientation.Horizontal };
+                sp.Children.Add(new Ellipse
+                {
+                    Width = 12, Height = 12, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+                    Fill = Colors2.FromHex(f.Color) ?? Brushes.Gray,
+                    Stroke = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)),
+                });
+                sp.Children.Add(new TextBlock { Text = f.Name, VerticalAlignment = VerticalAlignment.Center });
+                var cb = new CheckBox
+                {
+                    Content = sp, Tag = f.Tool, IsChecked = _fineTools.Contains(f.Tool),
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0),
+                };
+                System.Windows.Automation.AutomationProperties.SetName(cb, f.Name);
+                cb.Click += FineDetail_Changed;
+                FineDetailChoices.Children.Add(cb);
+            }
+        }
+        _fillingFine = false;
+        SyncFineMoves();
+    }
+
+    void FineDetail_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_fillingFine || sender is not CheckBox { Tag: int t } cb) return;
+        if (cb.IsChecked == true)
+        {
+            if (!_fineTools.Contains(t)) _fineTools.Add(t);
+        }
+        else
+        {
+            _fineTools.Remove(t);
+            if (_fineHead is int h && _moves.TryGetValue(t, out var m) && m == h) _moves.Remove(t);
+        }
+        SaveFineDetailPref();
+        _fineBuildKey = "";
+        _checklistKey = "";
+        _planKey = "";
+        Refresh();
+    }
+
+    void FineDetailHead_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingFine || (FineDetailHeadChoice.SelectedItem as ComboBoxItem)?.Tag is not int h) return;
+        _fineHead = h;
+        SaveFineDetailPref();
+        _fineBuildKey = "";
+        _checklistKey = "";
+        _planKey = "";
+        Refresh();
+    }
+
+    /// <summary>The ticked filaments go to the small head as moves, like the Print with picks (but the plate is re-sliced).</summary>
+    void SyncFineMoves()
+    {
+        var changed = false;
+        var active = FineDetailRow.Visibility == Visibility.Visible && _fineHead is int;
+        if (!active)
+        {
+            foreach (var t in _fineTools)
+                if (_fineHead is int old && _moves.TryGetValue(t, out var m) && m == old) { _moves.Remove(t); changed = true; }
+        }
+        else if (_fineHead is int h)
+        {
+            foreach (var t in _fineTools)
+            {
+                if (!_moves.TryGetValue(t, out var cur) || cur != h) { _moves[t] = h; changed = true; }
+                foreach (var other in _moves.Where(kv => kv.Key != t && kv.Value == h).Select(kv => kv.Key).ToList())
+                {
+                    _moves.Remove(other);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) { _checklistKey = ""; _planKey = ""; }
+    }
+
     /// <summary>A server older than 0.1.0-alpha.43 doesn't know the print profile and would print it as sliced.</summary>
     /// <summary>The "When it's done" pick: null to leave the filament in (or a printer that can't eject).</summary>
     string? After => _printer is { CanEject: true } && (AfterChoice.SelectedItem as ComboBoxItem)?.Tag is string t && t != AfterPrint.Leave ? t : null;
@@ -512,7 +688,8 @@ public partial class PrintProjectWindow : Window
 
     void UpdatePlan(PrinterViewModel p)
     {
-        var key = $"{p.Name}|{_process}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
+        var fineKey = $"{string.Join(",", FineToolsNow ?? new List<int>())}|{FineHeadNow}";
+        var key = $"{p.Name}|{_process}|{fineKey}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
         if (key == _planKey || _updatingPlate) return;
         _planKey = key;
         if (_remote != null) { _ = FetchPlanAsync(p, key); return; }
@@ -523,6 +700,7 @@ public partial class PrintProjectWindow : Window
             _plan = Reslicer.Plan(_project, _plateIndex, p);
             Reslicer.AddPicks(_plan, _project, _plateIndex, p, _moves);
             Reslicer.AddProcess(_plan, _project, _plateIndex, p, _process);
+            Reslicer.AddFineDetail(_plan, _project, _plateIndex, p, FineToolsNow, FineHeadNow, _moves);
         }
         catch (Exception e) { _plan = new ReslicePlan { Problem = "Couldn't read the slicer settings: " + e.Message }; }
         ShowPlan();
@@ -566,7 +744,7 @@ public partial class PrintProjectWindow : Window
         ReslicePlan plan;
         try
         {
-            var r = await HubClient.PlanAsync(_remote!, _plateIndex, p.Name, new Dictionary<int, int>(_moves), _process);
+            var r = await HubClient.PlanAsync(_remote!, _plateIndex, p.Name, new Dictionary<int, int>(_moves), _process, FineToolsNow, FineHeadNow);
             plan = new ReslicePlan
             {
                 Action = Enum.TryParse<ReslicePlan.Mode>(r.Action, out var a) ? a : ReslicePlan.Mode.AsSliced,
@@ -671,10 +849,10 @@ public partial class PrintProjectWindow : Window
             if (_remote != null)
             {
                 Status($"{ServerName} is getting it ready and sending it to {p.Name} (re-slicing first if needed)…");
-                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process, After);
+                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process, After, FineToolsNow, FineHeadNow);
                 lock (HubClient.SentByMe) HubClient.SentByMe[p.Name] = r.RemoteFile;
             }
-            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process, after: After);
+            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process, after: After, fineTools: FineToolsNow, fineHead: FineHeadNow);
             UploadProgress.Visibility = Visibility.Collapsed;
 
             _started = true;
@@ -715,10 +893,10 @@ public partial class PrintProjectWindow : Window
                 if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.12"))
                     throw new InvalidOperationException($"{ServerName} runs an older ForgeControl without Add to queue. Update {ServerName} first.");
                 CheckServerTakesProcess();
-                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process)).Waiting;
+                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow)).Waiting;
                 App.SyncPendingSoon();
             }
-            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process);
+            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow);
             App.Notify("Added to the queue", $"{plate} waits for {p.Name} ({waiting} waiting). "
                 + (p.CanStartPrint ? "Clear the bed, then click Start next on its card." : "When the print there finishes, clear the bed and click Start next on its card."));
             _started = true;
@@ -751,9 +929,9 @@ public partial class PrintProjectWindow : Window
                     throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't send to MultiACE. Update {ServerName} first.");
                 CheckServerTakesProcess();
                 Status($"{ServerName} is getting it ready and sending it to MultiACE on {p.Name}…");
-                name = (await HubClient.SendToMultiAceAsync(_remote, _plateIndex, p.Name, _process)).RemoteFile;
+                name = (await HubClient.SendToMultiAceAsync(_remote, _plateIndex, p.Name, _process, FineToolsNow, FineHeadNow)).RemoteFile;
             }
-            else name = await App.Runs.SendToMultiAceAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, _process);
+            else name = await App.Runs.SendToMultiAceAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, _process, FineToolsNow, FineHeadNow);
             UploadProgress.Visibility = Visibility.Collapsed;
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(p.WebUrl("multiace/")) { UseShellExecute = true }); }
             catch (Exception ex) { Log.Warn($"Couldn't open MultiACE's page for {p.Name}", ex); }

@@ -3,6 +3,30 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.51: Mixed Nozzles and Flip Prints
+
+### Highlights
+
+- **Each head's nozzle.** The printer card and the slot window show each toolhead's nozzle (0.4, 0.4 HF, 0.8) as the
+  printer reports it. A print sliced for a different nozzle on a head it uses is refused with a plain reason, and a
+  filament is never moved to a head with a different nozzle.
+- **Fine detail on the 0.2.** When a printer has a smaller nozzle on one head, the Print window can send a filament to
+  it as the fine detail: the 0.4 prints the model and the 0.2 prints the words or detail, with thin layers only where
+  the detail is. The window says what it costs in time.
+- **Words in their own colour.** The modeller can make words on a model as a part of their own, on a second filament.
+- **Print it, then flip it.** For words on the front of a model, the modeller can print the model upright with two
+  small stops, pause, and ask you to lay it on its back between the stops. After you press Resume it prints the words
+  on top: one head swap instead of one per layer.
+
+### Changes and fixes
+
+- Re-slicing and calibration tests now use each head's real nozzle size.
+- A print sliced for a Standard nozzle may run on a High Flow nozzle of the same size, with a note.
+
+### Clean-up
+
+- Code clean-up and more tests for nozzles, fine detail and flip prints.
+
 ## 0.1.0-alpha.50: More from MultiACE and a Nutcracker Kit
 
 ### Highlights

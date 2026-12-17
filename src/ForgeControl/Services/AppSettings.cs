@@ -104,6 +104,8 @@ public sealed class AppSettings
 
     /// <summary>The process each Make window was last sliced with, by make ("Lithophane", "Box"), so it opens on it.</summary>
     public Dictionary<string, string> ProcessPicks { get; set; } = new();
+    /// <summary>Fine-detail picks per project folder ("head|tool,tool"): ticked filaments and the small head.</summary>
+    public Dictionary<string, string> FineDetailPicks { get; set; } = new();
 
     /// <summary>The Gallery's plates were checked once for toolheads that don't match their gcode (0.9.31).</summary>
     public bool PlateToolsChecked { get; set; }

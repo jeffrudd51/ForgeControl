@@ -16,6 +16,15 @@ public sealed class ToolViewModel(string label) : ObservableObject
 
     public string TempText { get => _temp; private set => Set(ref _temp, value); }
     public string TargetText { get => _target; private set => Set(ref _target, value); }
+    Nozzle? _nozzle;
+    /// <summary>The nozzle the printer reports for this head; null until it says.</summary>
+    public Nozzle? Nozzle
+    {
+        get => _nozzle;
+        private set { if (Set(ref _nozzle, value)) OnPropertyChanged(nameof(NozzleText)); }
+    }
+    /// <summary>"0.4", "0.4 HF" or "0.8"; empty when the printer doesn't say.</summary>
+    public string NozzleText => _nozzle?.Text ?? "";
     public bool IsActive { get => _isActive; private set => Set(ref _isActive, value); }
     public bool IsHeating { get => _isHeating; private set => Set(ref _isHeating, value); }
     public bool HasFilament { get => _hasFilament; private set => Set(ref _hasFilament, value); }
@@ -40,6 +49,7 @@ public sealed class ToolViewModel(string label) : ObservableObject
         IsHeating = target > 0;
         TargetText = target > 0 ? $"→ {target:0}°" : "off";
         IsActive = active;
+        Nozzle = Services.Nozzle.Read(extruder);
 
         var exists = J.Bool(J.At(taskConfig?["filament_exist"], index));
         var type = J.Str(J.At(taskConfig?["filament_type"], index)) ?? "";

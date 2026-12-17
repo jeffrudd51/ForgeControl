@@ -17,6 +17,9 @@ public sealed class RunPlate
     public Dictionary<int, int>? Moves { get; set; }
     /// <summary>Print profile picked in its window (re-sliced with it when it starts); null = as sliced.</summary>
     public string? Process { get; set; }
+    /// <summary>Fine-detail filaments ticked in the print window (0-based sliced tools) and their small head.</summary>
+    public List<int>? FineTools { get; set; }
+    public int? FineHead { get; set; }
     public string RemoteFile { get; set; } = "";
     public DateTime? Started { get; set; }
     /// <summary>Place in the queue, across every project: lower goes first. 0 = not set yet (queues from before 0.9.32).</summary>
@@ -256,7 +259,7 @@ public sealed class PlateRuns
     /// </summary>
     static async Task<(string Gcode, ProjectInfo Project)> GcodeForAsync(ProjectInfo project, int plate, PrinterViewModel printer, ReslicePlan? plan,
                                                                           IReadOnlyDictionary<int, int>? moves, IProgress<string>? status,
-                                                                          string? process = null)
+                                                                          string? process = null, IReadOnlyList<int>? fineTools = null, int? fineHead = null)
     {
         var updated = false;
         if (await Reslicer.UpdateFromSavedAsync(project, plate, printer, status) is { } fresh)
@@ -264,16 +267,20 @@ public sealed class PlateRuns
             (project, plan, updated) = (fresh, null, true);
             moves = StillFits(project, plate, printer, moves);
         }
+        moves = GcodeNozzles.Read(project.PlateGcode(plate)).FitMoves(moves, printer);
         plan ??= Reslicer.Plan(project, plate, printer);
         Reslicer.AddPicks(plan, project, plate, printer, moves);
         if (plan.PicksProblem != null) { Log.Warn($"{printer.Name}: {plan.PicksProblem}"); status?.Report(plan.PicksProblem); }
         Reslicer.AddProcess(plan, project, plate, printer, process);
+        if (fineTools is { Count: > 0 } || plan.HasFineDetail)
+            Reslicer.AddFineDetail(plan, project, plate, printer, fineTools ?? plan.FineDetailTools, fineHead ?? plan.FineDetailHead, moves);
+        if (plan.HasFineDetail) moves = plan.Moves;   // includes the detail filaments moved to the small head
         var gcode = await Reslicer.PrepareAsync(project, plate, plan, printer.Name, status);
         // Filaments moved to other toolheads (where the spool you want is): a copy with the heads renumbered.
         if (moves is { Count: > 0 } && GcodeRemap.Permutation(moves) is { } perm)
         {
             status?.Report("Moving filaments to the toolheads you picked…");
-            gcode = await Task.Run(() => GcodeRemap.ApplyCopy(gcode, perm, moves.Keys));
+            gcode = await Task.Run(() => GcodeRemap.ApplyCopy(gcode, perm, moves.Keys, padShortLists: plan.HasFineDetail));
         }
         // A plate just made again (its toolheads may have changed): each head it prints from must hold the right material.
         if (updated || plan.FromNewerSave) CheckSavedSlice(gcode, printer, status);
@@ -285,7 +292,9 @@ public sealed class PlateRuns
     {
         if (moves is not { Count: > 0 }) return null;
         var needed = project.Plates[plate].Filaments.ToDictionary(f => f.Tool);
+        var gn = GcodeNozzles.Read(project.PlateGcode(plate));
         var kept = moves.Where(kv => needed.TryGetValue(kv.Key, out var f) && kv.Value < printer.Tools.Count
+                                     && gn.CanMove(kv.Key, printer, kv.Value)
                                      && FilamentCheck.Compare(printer, new FilamentInfo { Tool = kv.Value, Type = f.Type }).Ok)
                         .ToDictionary(kv => kv.Key, kv => kv.Value);
         return kept.Count == 0 || kept.Values.Distinct().Count() != kept.Count ? null : kept;
@@ -299,9 +308,10 @@ public sealed class PlateRuns
     /// </summary>
     public async Task<string> SendToMultiAceAsync(ProjectInfo project, int plate, PrinterViewModel printer,
                                                   IProgress<string>? status = null, IProgress<double>? upload = null,
-                                                  ReslicePlan? plan = null, string? process = null)
+                                                  ReslicePlan? plan = null, string? process = null,
+                                                  IReadOnlyList<int>? fineTools = null, int? fineHead = null)
     {
-        (var gcode, _) = await GcodeForAsync(project, plate, printer, plan, null, status, process);
+        (var gcode, _) = await GcodeForAsync(project, plate, printer, plan, null, status, process, fineTools, fineHead);
         var name = Path.GetFileName(project.PlateGcode(plate));
         if (await printer.MultiAce.InboxWaitingAsync() is { } waiting)
             status?.Report($"{waiting} was still waiting in MultiACE; this one replaces it…");
@@ -314,9 +324,10 @@ public sealed class PlateRuns
     public async Task<string> PrintOneAsync(ProjectInfo project, int plate, PrinterViewModel printer,
                                             IProgress<string>? status = null, IProgress<double>? upload = null, ReslicePlan? plan = null,
                                             string origin = JobOrigins.Server, IReadOnlyDictionary<int, int>? moves = null,
-                                            string? process = null, string? after = null)
+                                            string? process = null, string? after = null,
+                                            IReadOnlyList<int>? fineTools = null, int? fineHead = null)
     {
-        (var gcode, project) = await GcodeForAsync(project, plate, printer, plan, moves, status, process);
+        (var gcode, project) = await GcodeForAsync(project, plate, printer, plan, moves, status, process, fineTools, fineHead);
         var remote = await PrintService.StartAsync(printer, gcode, status, upload, after: after);
         JobOrigins.Set(printer.Name, origin, remote);
         var run = RunOrNew(project);
@@ -372,7 +383,7 @@ public sealed class PlateRuns
     {
         project ??= ProjectStore.Load(run.Folder) ?? throw new IOException("The project folder can't be read.");
         if (next.Plate >= project.Plates.Count) throw new InvalidOperationException("That plate is no longer in the project.");
-        var (gcode, _) = await GcodeForAsync(project, next.Plate, printer, null, MovesFor(run, next, printer.Name, project), status, next.Process);
+        var (gcode, _) = await GcodeForAsync(project, next.Plate, printer, null, MovesFor(run, next, printer.Name, project), status, next.Process, next.FineTools, next.FineHead);
         var remote = await PrintService.StartAsync(printer, gcode, status);
         JobOrigins.Set(printer.Name, origin, remote);
         (next.Status, next.Printer, next.RemoteFile, next.Started) = ("printing", printer.Name, remote, DateTime.Now);
@@ -384,15 +395,23 @@ public sealed class PlateRuns
     /// The toolhead picks for a plate on a printer: its own (from its window), or the pool's for that printer, kept to
     /// the toolheads this plate prints with (a pick made for other plates of the project doesn't carry over).
     /// </summary>
-    static Dictionary<int, int>? MovesFor(RunInfo run, RunPlate plate, string printer, ProjectInfo project)
+    Dictionary<int, int>? MovesFor(RunInfo run, RunPlate plate, string printer, ProjectInfo project)
     {
-        if (plate.Moves is { Count: > 0 } own) return own;
-        if (plate.For != null && plate.For != printer) return null;
-        if (!run.Moves.TryGetValue(printer, out var pool)) return null;
-        var tools = project.Plates[plate.Plate].Filaments.Select(f => f.Tool).ToHashSet();
-        var mine = pool.Where(kv => tools.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        Dictionary<int, int>? chosen;
+        if (plate.Moves is { Count: > 0 } own) chosen = new(own);
+        else if (plate.For != null && plate.For != printer) return null;
+        else if (!run.Moves.TryGetValue(printer, out var pool)) return null;
+        else
+        {
+            var tools = project.Plates[plate.Plate].Filaments.Select(f => f.Tool).ToHashSet();
+            var mine = pool.Where(kv => tools.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+            chosen = mine.Count > 0 ? mine : null;
+        }
+        if (chosen is not { Count: > 0 }) return null;
+        // Never start a plate with a filament moved to a head of another nozzle.
+        if (_printers.FirstOrDefault(p => p.Name == printer) is { } vm) chosen = GcodeNozzles.Read(project.PlateGcode(plate.Plate)).FitMoves(chosen, vm);
         // Two of this plate's tools sent to one head can't be printed: leave it as sliced.
-        return mine.Count == 0 || mine.Values.Distinct().Count() != mine.Count ? null : mine;
+        return chosen is not { Count: > 0 } || chosen.Values.Distinct().Count() != chosen.Count ? null : chosen;
     }
 
     /// <summary>"Plate 13", or "Plate 13: Left boot" when the plate has a name of its own.</summary>
@@ -403,7 +422,8 @@ public sealed class PlateRuns
     /// toolheads. Nothing starts: the printer's card asks you to clear the bed and start it. Returns how many plates
     /// wait for that printer.
     /// </summary>
-    public int Enqueue(ProjectInfo project, int plate, string printer, IReadOnlyDictionary<int, int>? moves, string? process = null)
+    public int Enqueue(ProjectInfo project, int plate, string printer, IReadOnlyDictionary<int, int>? moves, string? process = null,
+                       IReadOnlyList<int>? fineTools = null, int? fineHead = null)
     {
         var run = RunOrNew(project);
         var rp = run.Plates.FirstOrDefault(x => x.Plate == plate && x.Status == "queued");
@@ -412,6 +432,8 @@ public sealed class PlateRuns
         rp.For = printer;
         rp.Moves = moves is { Count: > 0 } ? new(moves) : null;
         rp.Process = string.IsNullOrWhiteSpace(process) ? null : process;
+        rp.FineTools = fineTools is { Count: > 0 } ? fineTools.Distinct().Order().ToList() : null;
+        rp.FineHead = fineTools is { Count: > 0 } ? fineHead : null;
         Save(run);
         return WaitingFor(printer);
     }

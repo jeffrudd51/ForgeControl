@@ -1285,7 +1285,7 @@ public partial class CalibrationWizardPane : UserControl
         {
             var status = new Progress<string>(s => Say(Note, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
             var job = await Calibration.PrepareAsync(kind, p.Name, Calibration.MachineFor(p), head, p.Tools.Count, FilamentCheck.LoadedFor(p, head).Text,
-                                                     preset, null, range, status, _cts.Token, MaxSpeed, p.SpoolPaFor(head));
+                                                     preset, null, range, status, _cts.Token, MaxSpeed, p.SpoolPaFor(head), NozzleSetup.Of(p));
             if (p.SpoolIdFor(head) is { } spool && p.NozzleKey is { } nozzle) { job.SpoolId = spool; job.NozzleKey = nozzle; Calibration.Save(job); }
             _job = job;
             _making = false;

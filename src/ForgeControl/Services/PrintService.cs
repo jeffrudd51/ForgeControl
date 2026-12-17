@@ -83,6 +83,69 @@ public static class FilamentCheck
         plates.SelectMany(p => p.Filaments).GroupBy(f => f.Tool).Select(g => g.First()).OrderBy(f => f.Tool).ToList();
 }
 
+/// <summary>The nozzle check: which nozzle each used head was sliced for, checked against the printer's real ones.</summary>
+public sealed record NozzleVerdict(string? Refusal, string? Warning);
+
+public static class NozzleCheck
+{
+    static readonly System.Text.RegularExpressions.Regex ToolLine =
+        new(@"^\s*T(\d+)(?:\s|;|$)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>The tools the gcode prints with (its T lines); T0 when it has none.</summary>
+    public static List<int> UsedTools(string gcode)
+    {
+        var used = new SortedSet<int>();
+        foreach (var line in File.ReadLines(gcode))
+        {
+            if (line.Length == 0 || line[0] == ';') continue;
+            if (ToolLine.Match(line) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var t)) used.Add(t);
+        }
+        if (used.Count == 0) used.Add(0);
+        return used.ToList();
+    }
+
+    /// <summary>One plain sentence for a wrong nozzle on a used head.</summary>
+    public static string Sentence(int tool, Nozzle sliced, Nozzle head) =>
+        $"This was sliced for a {sliced.Name} nozzle on T{tool}, but T{tool} has a {head.Name}. Re-slice it, or change the nozzle.";
+
+    /// <summary>
+    /// Refuses a used head with a different size, or High Flow gcode on a Standard head. Unused heads don't count.
+    /// Standard gcode of the same size on a High Flow head is allowed with a note; unknown on either side lets it
+    /// through with a warning line, not a refusal.
+    /// </summary>
+    public static NozzleVerdict Check(string gcode, PrinterViewModel p) => Check(gcode, p.Name, NozzleSetup.Of(p));
+
+    /// <summary>The same check, with the printer's name and nozzles taken already (safe to call off the UI thread).</summary>
+    public static NozzleVerdict Check(string gcode, string printerName, IReadOnlyList<Nozzle?>? nozzles)
+    {
+        if (!File.Exists(gcode)) return new(null, null);
+        var gn = GcodeNozzles.Read(gcode);
+        var used = UsedTools(gcode);
+        if (gn.Count == 0)
+            return new(null, $"The gcode doesn't say which nozzle it was sliced for; check the nozzles on {printerName} before printing.");
+        string? warning = null;
+        foreach (var t in used)
+        {
+            var sliced = gn.ForTool(t);
+            if (sliced == null)
+            {
+                warning ??= $"The gcode doesn't say which nozzle T{t} was sliced for; check T{t} on {printerName} before printing.";
+                continue;
+            }
+            var head = NozzleSetup.At(nozzles, t);
+            if (head == null)
+            {
+                warning ??= $"The nozzle on T{t} of {printerName} is unknown; check it is the {sliced.Text} nozzle the gcode was sliced for.";
+                continue;
+            }
+            if (!sliced.SameSize(head) || (sliced.HighFlow && !head.HighFlow)) return new(Sentence(t, sliced, head), warning);
+            if (!sliced.HighFlow && head.HighFlow)
+                warning ??= $"T{t} has a {head.Name} nozzle and this was sliced for a Standard {sliced.Name}. That's fine; it just won't print any faster.";
+        }
+        return new(null, warning);
+    }
+}
+
 /// <summary>
 /// Prints with the pressure advance the ACE keeps on each spool (per nozzle): the slicer writes the preset's value after
 /// every toolchange (SET_PRESSURE_ADVANCE, for the active toolhead), which would override what the ACE set when the
@@ -174,6 +237,17 @@ public static class PrintService
         if (!File.Exists(localGcode)) throw new FileNotFoundException("The plate's gcode file is missing from the project folder.");
         var name = Path.GetFileName(localGcode);
         var remote = $"{RemoteFolder}/{name}";
+
+        // Never print a gcode on a head with a different nozzle than it was sliced for; unknown lets it through with a warning.
+        // Whole files can be large, so read the gcode off the UI thread (the nozzles are read here first).
+        var nozzles = NozzleSetup.Of(p);
+        var nozzle = await Task.Run(() => NozzleCheck.Check(localGcode, p.Name, nozzles));
+        if (nozzle.Refusal != null) throw new InvalidOperationException(nozzle.Refusal);
+        if (nozzle.Warning != null)
+        {
+            status?.Report(nozzle.Warning);
+            Log.Warn($"{p.Name}: {nozzle.Warning}");
+        }
 
         // Each toolhead prints with the pressure advance the ACE keeps on its spool, where it has one: the slicer's line
         // from the preset (written after every toolchange) would otherwise override it.

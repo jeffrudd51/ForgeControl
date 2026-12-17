@@ -80,8 +80,23 @@ public sealed class ReslicePlan
     public List<FilamentPicks.Pick> Picks = new();
     /// <summary>Another print profile (process) to re-slice with, picked in the print window; null = as sliced.</summary>
     public string? Process;
+    /// <summary>The printer's real nozzles per head to write into the flattened machine preset.</summary>
+    public List<Nozzle?>? Nozzles;
     /// <summary>Why the picked filaments' settings can't be used (no slicer project to re-slice), or null.</summary>
     public string? PicksProblem;
+    /// <summary>Sliced tool → physical head for this print (Print with picks plus the fine-detail moves); affects the nozzles slicing uses.</summary>
+    public Dictionary<int, int>? Moves;
+    /// <summary>Fine-detail filaments: 0-based sliced tool → the small head it prints on.</summary>
+    public Dictionary<int, int> FineDetailMoves = new();
+    public int? FineDetailHead;
+    public Nozzle? FineDetailNozzle;
+    public FineSpan? FineDetailSpan;
+    /// <summary>The layer height over the detail: half the small nozzle's size.</summary>
+    public double FineDetailLayer;
+    /// <summary>The plan line for the fine detail (also kept so it can be replaced when AddFineDetail runs again).</summary>
+    public string? FineDetailLine;
+    public List<int> FineDetailTools => FineDetailMoves.Keys.OrderBy(t => t).ToList();
+    public bool HasFineDetail => FineDetailMoves.Count > 0;
 }
 
 /// <summary>
@@ -98,7 +113,7 @@ public static class Reslicer
     /// <summary>Works out what to do with this plate on this printer.</summary>
     public static ReslicePlan Plan(ProjectInfo project, int plate, PrinterViewModel printer)
     {
-        var plan = new ReslicePlan();
+        var plan = new ReslicePlan { Nozzles = NozzleSetup.Of(printer) };
         var gcode = project.PlateGcode(plate);
         if (!File.Exists(gcode)) { plan.Problem = "The gcode file is missing."; return plan; }
         var s = plan.Sliced = GcodeSettings.Read(gcode);
@@ -245,6 +260,11 @@ public static class Reslicer
                 return await Task.Run(() => ShiftZ(original, plan.ZDelta, printerName));
             default:
                 try { return await ResliceAsync(original, plan, printerName, status); }
+                catch (Exception e) when (plan.HasFineDetail)
+                {
+                    Log.Warn($"{SlicerProfiles.SlicerName} couldn't re-slice {Path.GetFileName(original)} for fine detail", e);
+                    throw new InvalidOperationException($"{SlicerProfiles.SlicerName} couldn't re-slice it for fine detail ({e.Message}) Nothing was sent.");
+                }
                 catch (Exception e) when (plan.Picks.Count > 0)
                 {
                     Log.Warn($"{SlicerProfiles.SlicerName} couldn't re-slice {Path.GetFileName(original)} with {FilamentPicks.Describe(plan.Picks)}", e);
@@ -291,7 +311,7 @@ public static class Reslicer
         var plan = new ReslicePlan
         {
             Action = ReslicePlan.Mode.Reslice, TargetMachine = machine, SourceProject = saved.File, SourcePlate = saved.Plate,
-            Sliced = GcodeSettings.Read(original), FromNewerSave = true,
+            Sliced = GcodeSettings.Read(original), FromNewerSave = true, Nozzles = NozzleSetup.Of(printer),
         };
         string fresh;
         try { fresh = await ResliceAsync(original, plan, printer.Name, status); }
@@ -315,6 +335,7 @@ public static class Reslicer
     {
         plan.Picks.Clear();
         plan.PicksProblem = null;
+        plan.Moves = moves is { Count: > 0 } ? new Dictionary<int, int>(moves) : null;
         var gcode = project.PlateGcode(plate);
         if (!File.Exists(gcode)) return;
         var tools = plate >= 0 && plate < project.Plates.Count ? project.Plates[plate].Filaments.Select(f => f.Tool) : null;
@@ -376,13 +397,123 @@ public static class Reslicer
                        "the Library keeps the plate as it was.";
     }
 
+    /// <summary>
+    /// Fine detail on a smaller nozzle, picked in the print window after <see cref="AddProcess"/>: the ticked
+    /// filaments (0-based sliced tools) print on the small head, with a thin layer height range over their parts.
+    /// Null or empty <paramref name="tools"/> clears it. The plate is re-sliced for the real nozzles, so the move
+    /// check of the old gcode doesn't apply.
+    /// </summary>
+    public static void AddFineDetail(ReslicePlan plan, ProjectInfo project, int plate, PrinterViewModel printer,
+                                     IReadOnlyList<int>? tools, int? head = null, IReadOnlyDictionary<int, int>? moves = null)
+    {
+        // Remove an earlier detail line (AddFineDetail can run again after AddProcess or on a fresh plan).
+        if (plan.FineDetailLine is { Length: > 0 } oldLine && plan.Summary.EndsWith(oldLine, StringComparison.Ordinal))
+            plan.Summary = plan.Summary[..^oldLine.Length].TrimEnd();
+        plan.FineDetailMoves.Clear();
+        plan.FineDetailHead = null;
+        plan.FineDetailNozzle = null;
+        plan.FineDetailSpan = null;
+        plan.FineDetailLayer = 0;
+        plan.FineDetailLine = null;
+        var chosen = (tools ?? Array.Empty<int>()).Where(t => t >= 0).Distinct().OrderBy(t => t).ToList();
+        if (chosen.Count == 0) return;
+        if (plan.Problem != null) return;
+        if (plan.TargetMachine == null || SlicerProfiles.Exe == null)
+        {
+            plan.Problem = $"Fine detail needs {SlicerProfiles.SlicerName} and a printer profile for {printer.Name}. " +
+                           "Pick the profile it was sliced with to print it as it is.";
+            return;
+        }
+        if (plan.SourceProject == null)
+        {
+            var (file, n) = FindProject(project, plate, plan.Sliced);
+            if (file == null)
+            {
+                plan.Problem = $"This plate has no {SlicerProfiles.SlicerName} project to re-slice, so fine detail can't be used. " +
+                               $"Add one with Add {SlicerProfiles.SlicerName} project….";
+                return;
+            }
+            (plan.SourceProject, plan.SourcePlate) = (file, n);
+        }
+        var nozzles = plan.Nozzles ?? NozzleSetup.Of(printer);
+        var known = Enumerable.Range(0, nozzles.Count).Where(i => NozzleSetup.At(nozzles, i) != null)
+            .OrderBy(i => NozzleSetup.At(nozzles, i)!.Size).ThenBy(i => i).ToList();
+        if (known.Count == 0)
+        {
+            plan.Problem = $"{printer.Name} hasn't reported its nozzles yet.";
+            return;
+        }
+        var picked = head is { } h && known.Contains(h) ? h : known[0];
+        var small = NozzleSetup.At(nozzles, picked)!;
+        var smallHeads = known.Where(i => NozzleSetup.At(nozzles, i)!.SameSize(small)).ToList();
+        if (!smallHeads.Contains(picked)) smallHeads.Insert(0, picked);
+
+        // Only a head with a smaller nozzle than the ticked filament's sliced nozzle makes sense.
+        var oldNozzles = GcodeNozzles.Read(project.PlateGcode(plate));
+        var slicedSizes = chosen.Select(t => oldNozzles.ForTool(t)?.Size).Where(s => s is > 0).Select(s => s!.Value).ToList();
+        if (slicedSizes.Count > 0 && slicedSizes.All(s => small.Size >= s - 0.0005))
+        {
+            var was = slicedSizes.Min().ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            plan.Problem = $"T{picked} has a {small.Text} nozzle, which is not smaller than the {was} nozzle this plate was sliced for.";
+            return;
+        }
+        var use = new List<int> { picked };
+        use.AddRange(smallHeads.Where(x => x != picked));
+        if (chosen.Count > use.Count)
+        {
+            plan.Problem = $"Only {use.Count} head{(use.Count == 1 ? " has" : "s have")} a {small.Size.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} nozzle, " +
+                           $"so tick no more than {use.Count} detail filament{(use.Count == 1 ? "" : "s")}.";
+            return;
+        }
+        FineSpan span;
+        try { span = FineDetail.Read(plan.SourceProject!, plan.SourcePlate < 1 ? 1 : plan.SourcePlate, chosen); }
+        catch (Exception e)
+        {
+            plan.Problem = $"Couldn't read where the detail is in the {SlicerProfiles.SlicerName} project: {e.Message}";
+            return;
+        }
+        if (span.Ranges.Count == 0)
+        {
+            plan.Problem = $"Couldn't find the detail's height in the {SlicerProfiles.SlicerName} project.";
+            return;
+        }
+
+        for (var i = 0; i < chosen.Count; i++) plan.FineDetailMoves[chosen[i]] = use[i];
+        plan.FineDetailHead = picked;
+        plan.FineDetailNozzle = small;
+        plan.FineDetailSpan = span;
+        plan.FineDetailLayer = Math.Round(small.Size / 2, 4);
+        var line = FineDetail.PlanLine(picked, small.Size, span.Painted, span.Low, span.High, plan.FineDetailLayer);
+        var baseSummary = plan.Action == ReslicePlan.Mode.Reslice && !plan.Summary.StartsWith("Sliced with this printer", StringComparison.Ordinal)
+            ? plan.Summary.TrimEnd() : "";
+        plan.Summary = baseSummary.Length > 0 ? baseSummary + "\n" + line : line;
+        plan.FineDetailLine = line;
+        plan.Action = ReslicePlan.Mode.Reslice;
+
+        // The detail filaments go to their small heads, as moves, overriding any other move there.
+        var all = moves != null ? new Dictionary<int, int>(moves) : plan.Moves != null ? new Dictionary<int, int>(plan.Moves) : new();
+        foreach (var (t, target) in plan.FineDetailMoves)
+        {
+            all[t] = target;
+            foreach (var other in all.Where(kv => kv.Key != t && kv.Value == target).Select(kv => kv.Key).ToList()) all.Remove(other);
+        }
+        foreach (var dup in all.GroupBy(kv => kv.Value).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1).Select(kv => kv.Key)).ToList()) all.Remove(dup);
+        plan.Moves = all.Count > 0 ? all : null;
+    }
+
     static async Task<string> ResliceAsync(string original, ReslicePlan plan, string printerName, IProgress<string>? status)
     {
         var machine = plan.TargetMachine!;
         // Same project, printer profile, gcode and picked filaments as last time → reuse that slice.
         var pickKey = string.Join(",", plan.Picks.Select(p => $"{p.Tool}={p.Preset}@{Stamp(SlicerProfiles.FileOf("filament", p.Preset))}"));
         var processKey = plan.Process == null ? "" : $"{plan.Process}@{Stamp(SlicerProfiles.FileOf("process", plan.Process))}";
-        var key = Hash(string.Join("|", Stamp(plan.SourceProject), plan.SourcePlate.ToString(), Stamp(SlicerProfiles.FileOf("machine", machine)), Stamp(original), pickKey, processKey));
+        var fineKey = plan.HasFineDetail
+            ? $"{plan.FineDetailLayer:0.###}|{string.Join(",", plan.FineDetailMoves.OrderBy(k => k.Key).Select(k => $"{k.Key}>{k.Value}"))}|" +
+              (plan.FineDetailSpan == null ? "" : $"{(plan.FineDetailSpan.Painted ? "p" : $"{plan.FineDetailSpan.Low:0.###}-{plan.FineDetailSpan.High:0.###}")}|" +
+                string.Join(";", plan.FineDetailSpan.Ranges.Select(r => $"{r.Object}:{r.MinZ:0.###}-{r.MaxZ:0.###}"))) +
+              (plan.Moves is { Count: > 0 } ? "|" + string.Join(",", plan.Moves.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}>{kv.Value}")) : "")
+            : "";
+        var key = Hash(string.Join("|", Stamp(plan.SourceProject), plan.SourcePlate.ToString(), Stamp(SlicerProfiles.FileOf("machine", machine)), Stamp(original), pickKey, processKey, NozzleSetup.Key(plan.Nozzles), fineKey));
         var dir = Path.Combine(CacheRoot, key);
         var result = Path.Combine(dir, OutName(original, printerName));
         if (File.Exists(result)) { status?.Report("Using the earlier re-slice (nothing changed since)."); return result; }
@@ -394,17 +525,27 @@ public static class Reslicer
         {
             SlicerProfiles.Reload();
             var machineFile = Path.Combine(work, "machine.json");
-            await File.WriteAllTextAsync(machineFile, SlicerProfiles.Flatten("machine", machine).ToJsonString());
+            var flatMachine = SlicerProfiles.Flatten("machine", machine);
+            var sliceNozzles = plan.Nozzles;
+            if (plan.HasFineDetail)
+            {
+                // Each filament is sliced for the nozzle of the head it will print on after the moves (detail on the small head).
+                var perm = plan.Moves is { Count: > 0 } ? GcodeRemap.Permutation(plan.Moves) : null;
+                sliceNozzles = FineDetail.SlicingNozzles(plan.Nozzles, perm);
+            }
+            NozzleSetup.Apply(flatMachine, sliceNozzles);
+            await File.WriteAllTextAsync(machineFile, flatMachine.ToJsonString());
             var outDir = Path.Combine(work, "out");
             Directory.CreateDirectory(outDir);
             var source = plan.SourceProject!;
-            if (plan.Picks.Count > 0 || plan.Process != null)
+            if (plan.Picks.Count > 0 || plan.Process != null || plan.HasFineDetail)
             {
                 // A copy of the project with the picked filaments' presets in their places (the others as they are), and
-                // the picked print profile.
-                status?.Report(plan.Process != null ? $"Setting the {plan.Process} print profile…" : $"Setting {FilamentPicks.Describe(plan.Picks)}…");
+                // the picked print profile, the fine-detail process settings and height ranges.
+                status?.Report(plan.HasFineDetail ? "Setting up fine detail…"
+                    : plan.Process != null ? $"Setting the {plan.Process} print profile…" : $"Setting {FilamentPicks.Describe(plan.Picks)}…");
                 source = Path.Combine(work, "picked.3mf");
-                await Task.Run(() => WithPresets(plan.SourceProject!, source, machine, plan.Picks, plan.Process));
+                await Task.Run(() => WithPresets(plan.SourceProject!, source, machine, plan.Picks, plan.Process, plan));
             }
             var args = new List<string> { "--slice", plan.SourcePlate.ToString(), "--load-settings", machineFile, "--outputdir", outDir, source };
 
@@ -427,6 +568,11 @@ public static class Reslicer
 
             status?.Report("Adding the preview picture…");
             await Task.Run(() => CopyWithThumbnail(produced, original, result));
+            if (plan.HasFineDetail && FineDetail.EstimatedTime(produced) is { } est)
+            {
+                var time = est.TotalHours >= 1 ? $"{(int)est.TotalHours}h {est.Minutes:00}m" : $"{Math.Max(1, (int)Math.Round(est.TotalMinutes))}m";
+                status?.Report($"Sliced with fine detail: about {time}.");
+            }
             return result;
         }
         finally
@@ -469,7 +615,7 @@ public static class Reslicer
     /// picked print profile (<paramref name="process"/>) in place of its own when one was picked. Only what was picked
     /// changes: no picks leaves the filaments alone, no process leaves the project's own process settings alone.
     /// </summary>
-    static void WithPresets(string project, string outFile, string machine, List<FilamentPicks.Pick> picks, string? process)
+    static void WithPresets(string project, string outFile, string machine, List<FilamentPicks.Pick> picks, string? process, ReslicePlan? plan = null)
     {
         JsonObject cfg;
         using (var zip = ZipFile.OpenRead(project))
@@ -483,6 +629,19 @@ public static class Reslicer
         }
         ProjectConverter.ApplyPresets(project, outFile, cfg, machine, process ?? cfg["print_settings_id"]?.ToString() ?? "", names,
                                       doProcess: process != null, doFilaments: picks.Count > 0);
+        if (plan is { HasFineDetail: true, FineDetailSpan: { } span })
+        {
+            using var zip = ZipFile.Open(outFile, ZipArchiveMode.Update);
+            var cfgEntry = zip.GetEntry("Metadata/project_settings.config") ?? throw new InvalidDataException("The project has no settings.");
+            JsonObject updated;
+            using (var r = new StreamReader(cfgEntry.Open())) updated = JsonNode.Parse(r.ReadToEnd()) as JsonObject ?? throw new InvalidDataException("The project's settings can't be read.");
+            FineDetail.ApplyProcess(updated, plan.Nozzles);
+            cfgEntry.Delete();
+            using (var w = new StreamWriter(zip.CreateEntry("Metadata/project_settings.config", CompressionLevel.Optimal).Open(), new UTF8Encoding(false)))
+                w.Write(updated.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            FineDetail.ApplyModelSettings(zip, plan.Nozzles);
+            FineDetail.WriteRanges(zip, span.Ranges, plan.FineDetailLayer);
+        }
     }
 
     public static string ExitHint(int code) => code switch

@@ -35,6 +35,15 @@ public partial class GeneratorWindow : Window
     readonly CheckBox _hinged = new() { Content = "Hinged (a filament pin)" };
     readonly CheckBox _frame = new() { Content = "A 4 mm frame around it", IsChecked = true };
     readonly CheckBox _lying = new() { Content = "Lay flat (can't fall over; the picture shows its steps)" };
+    readonly CheckBox _separate = new() { Content = "Words in their own colour", ToolTip = "Make the words a part of their own on filament 2, so they print in the second head's colour." };
+    readonly CheckBox _flip = new()
+    {
+        Content = "Print it upright, then flip it for the words",
+        ToolTip = "Print the model on plate 1, pause, turn it onto its back between two printed stops, and print the words on top on plate 2.",
+    };
+    TextBlock? _flipNote;
+    UIElement? _flipRow, _flipNoteRow;
+    readonly List<UIElement> _secondColourRows = new();
     readonly TextBlock _photoName = new(), _modelName = new();
     readonly TextBlock _backName = new(), _leftName = new(), _rightName = new();
     readonly CheckBox _stand = new() { Content = "On a stand (a plate with a peg in each foot)", IsChecked = true };
@@ -212,8 +221,24 @@ public partial class GeneratorWindow : Window
                 _place.Items.Add(new ComboBoxItem { Content = "On the front", Tag = true });
                 _place.SelectedIndex = 0;
                 Row("Where", _place);
+                _flipNote = new TextBlock
+                {
+                    Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap,
+                    Text = "The print pauses after the model. Lay it on its back between the two stops and press Resume. One head swap instead of one per layer.",
+                };
+                _flipRow = Row("", _flip);
+                _flipNoteRow = Row("", _flipNote);
+                _flipRow.Visibility = _flipNoteRow.Visibility = Visibility.Collapsed;
                 Num("Stands out", "proud", 1, 0.4, 3, 0.2, "0.0");
                 Num("Model height", "size", 60, 10, 250);
+                Row("", _separate);
+                var wordsHeadLabel = Row("Words from", _head2);
+                var wordsPresetLabel = Row("Its preset", _preset2);
+                _secondColourRows.Add(wordsHeadLabel);
+                _secondColourRows.Add(_head2);
+                _secondColourRows.Add(wordsPresetLabel);
+                _secondColourRows.Add(_preset2);
+                foreach (var secondRow in _secondColourRows) secondRow.Visibility = Visibility.Collapsed;
                 break;
             case GeneratorKind.Keyring:
                 _line1.Text = "Keys";
@@ -253,6 +278,29 @@ public partial class GeneratorWindow : Window
         foreach (var c in new[] { _preset, _preset2, _process, _font, _detail, _place, _shape, _standShape }) c.SelectionChanged += (_, _) => Changed();
         foreach (var t in new[] { _line1, _line2, _label, _change, _standName }) t.TextChanged += (_, _) => Changed();
         foreach (var c in new[] { _border, _hinged, _frame, _lying, _stand }) c.Click += (_, _) => Changed();
+        _separate.Click += (_, _) =>
+        {
+            if (_separate.IsChecked == true && HeadOf(_head2) is null)
+            {
+                var other = _head2.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag is int h && h != HeadOf(_head));
+                if (other != null) _head2.SelectedItem = other;
+            }
+            ShowSeparateColourRows();
+            Changed();
+        };
+        _flip.Click += (_, _) =>
+        {
+            EnsureFlipWordsHead();
+            ShowSeparateColourRows();
+            Changed();
+        };
+        _place.SelectionChanged += (_, _) =>
+        {
+            if (!FrontPicked && _flip.IsChecked == true) _flip.IsChecked = false;
+            ShowFlipRows();
+            EnsureFlipWordsHead();
+            ShowSeparateColourRows();
+        };
         _preset.SelectionChanged += (_, _) => ShowPresetStatus();
         _version.SelectionChanged += (_, _) => { if (!_busy) Changed(); };
         if (kind == GeneratorKind.Photo)
@@ -268,7 +316,7 @@ public partial class GeneratorWindow : Window
 
     // ---- fields ---------------------------------------------------------------------------------
 
-    void Row(string label, FrameworkElement control)
+    TextBlock Row(string label, FrameworkElement control)
     {
         var r = Fields.RowDefinitions.Count;
         Fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -279,6 +327,43 @@ public partial class GeneratorWindow : Window
         Grid.SetColumn(control, 1);
         Fields.Children.Add(t);
         Fields.Children.Add(control);
+        return t;
+    }
+
+    bool FrontPicked => _kind == GeneratorKind.Words && (_place.SelectedItem as ComboBoxItem)?.Tag is true;
+    bool FlipWanted => _kind == GeneratorKind.Words && FrontPicked && _flip.IsChecked == true;
+
+    void ShowFlipRows()
+    {
+        if (_kind != GeneratorKind.Words || _flipRow == null || _flipNoteRow == null) return;
+        var front = FrontPicked;
+        _flipRow.Visibility = front ? Visibility.Visible : Visibility.Collapsed;
+        _flipNoteRow.Visibility = front && _flip.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>When the flip is ticked, pick another toolhead for the words, a smaller nozzle first.</summary>
+    void EnsureFlipWordsHead()
+    {
+        if (!FlipWanted) return;
+        var modelHead = HeadOf(_head);
+        if (HeadOf(_head2) is int cur && cur != modelHead) return;
+        var p = Printer;
+        var other = _head2.Items.Cast<ComboBoxItem>().Where(i => i.Tag is int h && h != modelHead)
+            .OrderBy(i =>
+            {
+                var h = (int)i.Tag!;
+                var n = p != null && h < p.Tools.Count ? p.Tools[h].Nozzle : null;
+                var mn = p != null && modelHead is int mh && mh < p.Tools.Count ? p.Tools[mh].Nozzle : null;
+                return n != null && mn != null && n.Size < mn.Size - 1e-6 ? 0 : 1;
+            })
+            .ThenBy(i => (int)i.Tag!).FirstOrDefault();
+        if (other != null) _head2.SelectedItem = other;
+    }
+
+    void ShowSeparateColourRows()
+    {
+        var show = _kind == GeneratorKind.Words && (_separate.IsChecked == true || FlipWanted);
+        foreach (var row in _secondColourRows) row.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>A button that picks a file, and the name of the file picked.</summary>
@@ -383,7 +468,12 @@ public partial class GeneratorWindow : Window
     PrinterViewModel? Printer => (_printer.SelectedItem as ComboBoxItem)?.Tag as PrinterViewModel;
     static int? HeadOf(ComboBox c) => c.SelectedItem is ComboBoxItem { Tag: int h } ? h : null;
     static string? PresetOf(ComboBox c) => (c.SelectedItem as ComboBoxItem)?.Tag as string;
-    bool TwoColors => _kind is GeneratorKind.NamePlate or GeneratorKind.Box && HeadOf(_head2) is int h2 && h2 != HeadOf(_head);
+    bool TwoColors => _kind switch
+    {
+        GeneratorKind.NamePlate or GeneratorKind.Box => HeadOf(_head2) is int h2 && h2 != HeadOf(_head),
+        GeneratorKind.Words => (_separate.IsChecked == true || FlipWanted) && HeadOf(_head2) is int hw && hw != HeadOf(_head),
+        _ => false,
+    };
     Version? PickedVersion => (_version.SelectedItem as ComboBoxItem)?.Tag as Version;
     bool HighDetail => (_detail.SelectedItem as ComboBoxItem)?.Tag is not false;
 
@@ -402,6 +492,12 @@ public partial class GeneratorWindow : Window
         }
         _head.SelectedIndex = 0;
         _head2.SelectedIndex = 0;
+        if (_kind == GeneratorKind.Words && (_separate.IsChecked == true || FlipWanted))
+        {
+            EnsureFlipWordsHead();
+            if (HeadOf(_head2) is null || HeadOf(_head2) == HeadOf(_head))
+                _head2.SelectedItem = _head2.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag is int h && h != HeadOf(_head)) ?? _head2.SelectedItem;
+        }
     }
 
     static ComboBoxItem HeadItem(int h, LoadedFilament l)
@@ -496,6 +592,7 @@ public partial class GeneratorWindow : Window
         MakeButton.Visibility = Visibility.Visible;
         _redraw.Stop();
         _redraw.Start();
+        ShowFlipRows();
         ShowSizeNote();
     }
 
@@ -551,7 +648,9 @@ public partial class GeneratorWindow : Window
         }
         var x = -(w / 2);
         var y = front ? (b.MinZ + b.MaxZ) / 2 - h / 2 : (b.MinY + b.MaxY) / 2 - h / 2;
-        return TextOnModel.Place(model, text, FontName, cap, front, x, y, N("proud"));
+        var separate = _kind == GeneratorKind.Words && _separate.IsChecked == true;
+        if (separate && !TwoColors) throw new InvalidOperationException("Pick a second toolhead and its preset for the words.");
+        return TextOnModel.Place(model, text, FontName, cap, front, x, y, N("proud"), separate);
     }
 
     static (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) Bounds(Mesh m)
@@ -656,12 +755,20 @@ public partial class GeneratorWindow : Window
         _generatorNote = "";
         try
         {
-            var parts = _kind == GeneratorKind.Photo ? await PhotoParts() : Parts();
+            var flip = FlipWanted;
+            var parts = _kind == GeneratorKind.Photo ? await PhotoParts() : flip ? new List<GeneratedPart>() : Parts();
             var fils = new List<string> { preset };
             var heads = new List<int> { head };
             List<string>? colourHex = null;
             _colourJob = _kind == GeneratorKind.Photo && _colourParts.IsChecked == true && _splitColours.Count > 1;
-            if (_colourJob)
+            if (flip)
+            {
+                if (PresetOf(_preset2) is not { Length: > 0 } wordsPreset || HeadOf(_head2) is not int wordsHead || wordsHead == head)
+                    throw new InvalidOperationException("Pick another toolhead and its preset for the words (for the flip).");
+                fils.Add(wordsPreset);
+                heads.Add(wordsHead);
+            }
+            else if (_colourJob)
             {
                 // S16: one filament per colour, shown in the picture's colour, like a downloaded multi-colour project.
                 // Nothing has to be loaded yet: Print opens the print window, where the spools are matched to the colours,
@@ -692,11 +799,21 @@ public partial class GeneratorWindow : Window
             };
             var title = TitleFor();
             var status = new Progress<string>(s => Show(Note, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
-            _made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
-                                                p.Tools.Count, tweak, status, CancellationToken.None, PartColors(), colourHex);
+            if (flip)
+            {
+                _made = await FlipPrint.SliceAsync(title, WordsModel(), _line1.Text, FontName, N("cap"), N("proud"),
+                    Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads, NozzleSetup.Of(p),
+                    status, CancellationToken.None, PartColors(), colourHex);
+            }
+            else
+            {
+                _made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
+                                                    p.Tools.Count, tweak, status, CancellationToken.None, PartColors(), colourHex);
+            }
             var supports = _kind == GeneratorKind.Photo && parts.Count > 0 ? " " + Overhang.Line(parts[0].Mesh) : "";
             var generatorNote = _generatorNote.Length > 0 ? " " + _generatorNote : "";
-            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}{generatorNote}", Colors2.Green);
+            var pauseNote = _made.PauseMinutes > 0 ? $" Pauses at about {Math.Max(1, Math.Round(_made.PauseMinutes)):0} min to flip." : "";
+            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}{generatorNote}{pauseNote}", Colors2.Green);
             MakeButton.Visibility = Visibility.Collapsed;
             PrintButton.Content = _colourJob ? "Choose spools and print…" : $"Print on {p.Name}";
             if (_colourJob) ShowPng(Generators.Preview(parts, PartColors()), "The colour parts, in the picture's colours");

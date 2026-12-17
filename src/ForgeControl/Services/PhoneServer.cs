@@ -245,9 +245,10 @@ public static class PhoneServer
         static FilamentInfo On(FilamentInfo f, int head) => new() { Tool = head, Color = f.Color, WeightG = f.WeightG, Type = f.Type, Name = f.Name };
         int Target(FilamentInfo f) => moves.TryGetValue(f.Tool, out var h) ? h : f.Tool;
         bool Taken(FilamentInfo f, int h) => needed.Any(o => o != f && Target(o) == h);
-        // A 5th+ colour (T4…) has no head of its own: a free head holding that material, as the Print window picks.
+        // A 5th+ colour (T4…) has no head of its own: a free head holding that material and nozzle, as the Print window picks.
+        var gn = GcodeNozzles.Read(project.PlateGcode(r.Plate));
         foreach (var f in needed.Where(f => f.Tool >= heads))
-            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
+            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && gn.CanMove(f.Tool, p, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
                 moves[f.Tool] = free;
         // A spool that may not last the plate (or is too close to call), as the Print window warns.
         var shortOn = Views.PrintProjectWindow.ShortSpools(p, needed, moves);
