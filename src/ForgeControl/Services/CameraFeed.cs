@@ -18,11 +18,27 @@ public sealed class CameraFeed
     public const string BuiltIn = "webcam", Usb = "webcam2";
 
     /// <summary>The shared feed for one of a printer's cameras (<see cref="BuiltIn"/> or <see cref="Usb"/>).</summary>
-    public static CameraFeed For(string host, int webPort, string name, string path = BuiltIn)
+    public static CameraFeed For(string host, int webPort, string name, string path = BuiltIn, string kind = PrinterKind.U1)
     {
         var key = $"{host}:{webPort}/{path}";
-        if (!Shared.TryGetValue(key, out var f)) Shared[key] = f = new CameraFeed(host, webPort, path == BuiltIn ? name : name + " USB", path);
+        if (!Shared.TryGetValue(key, out var f)) Shared[key] = f = new CameraFeed(host, webPort, path == BuiltIn ? name : name + " USB", path, kind);
         return f;
+    }
+
+    /// <summary>The MJPEG stream URL: the U1's /webcam/stream.mjpg, or Rinkhals' mjpg-streamer /webcam/?action=stream.</summary>
+    public static Uri StreamUrl(string host, int webPort, string path = BuiltIn, string kind = PrinterKind.U1)
+    {
+        if (PrinterKind.IsKobra(kind))
+            return new Uri($"http://{host}{(webPort == 80 ? "" : ":" + webPort)}/webcam/?action=stream");
+        return new Uri($"http://{host}:{webPort}/{path}/stream.mjpg");
+    }
+
+    /// <summary>A still picture URL for a notification: the U1's snapshot.jpg, or Rinkhals' mjpg-streamer snapshot.</summary>
+    public static Uri SnapshotUrl(string host, int webPort, string kind = PrinterKind.U1, string? camera = null)
+    {
+        if (PrinterKind.IsKobra(kind))
+            return new Uri($"http://{host}{(webPort == 80 ? "" : ":" + webPort)}/webcam/?action=snapshot");
+        return new Uri(camera == null ? $"http://{host}:{webPort}/webcam/snapshot.jpg" : $"http://{host}:{webPort}/{camera}/snapshot.jpg");
     }
 
     /// <summary>Which camera this is: <see cref="BuiltIn"/> or <see cref="Usb"/>.</summary>
@@ -35,6 +51,8 @@ public sealed class CameraFeed
     }
 
     readonly string _host, _name, _path;
+    readonly string _kind;
+    readonly bool _webRtc;
     readonly int _webPort;
     readonly MjpegStream _mjpeg;
     readonly Dictionary<object, int> _viewers = new();
@@ -74,10 +92,12 @@ public sealed class CameraFeed
     /// <summary>"WebRTC" while the smooth H.264 stream is showing, else "MJPEG".</summary>
     public string Mode => _rtcLive ? "WebRTC" : "MJPEG";
 
-    CameraFeed(string host, int webPort, string name, string path)
+    CameraFeed(string host, int webPort, string name, string path, string kind)
     {
         _host = host; _webPort = webPort; _name = name; _path = path;
-        _mjpeg = MjpegStream.For(new Uri($"http://{host}:{webPort}/{path}/stream.mjpg"));
+        _kind = PrinterKind.Normalize(kind);
+        _webRtc = PrinterKind.IsU1(_kind);
+        _mjpeg = MjpegStream.For(StreamUrl(host, webPort, path, _kind));
         _mjpeg.FrameReady += f => { if (!_rtcLive && _viewers.Count > 0) Emit(f); };
         _mjpeg.LiveChanged += _ => UpdateLive();
     }
@@ -137,7 +157,7 @@ public sealed class CameraFeed
 
     void ApplySetting()
     {
-        if (App.Settings.CameraWebRtc) { _failures = 0; _swapOff = false; _swapFails = 0; _retry?.Stop(); _retry = null; StartRtc(); }
+        if (_webRtc && App.Settings.CameraWebRtc) { _failures = 0; _swapOff = false; _swapFails = 0; _retry?.Stop(); _retry = null; StartRtc(); }
         else if (_rtc != null)
         {
             StopRtc();
@@ -148,7 +168,7 @@ public sealed class CameraFeed
 
     void StartRtc()
     {
-        if (_rtc != null || _retry != null || _viewers.Count == 0 || !App.Settings.CameraWebRtc) return;
+        if (!_webRtc || _rtc != null || _retry != null || _viewers.Count == 0 || !App.Settings.CameraWebRtc) return;
         var s = new WebRtcSession(_host, _webPort, _path) { Half = UseHalf };
         _rtc = s;
         _sessionStart = Environment.TickCount64;
@@ -354,7 +374,7 @@ public sealed class CameraFeed
     /// <summary>"WebRTC H.264 · buffer 40 ms · 0.4% of packets missing, all recovered · 0 skips" (or MJPEG).</summary>
     public string Detail => _rtcLive ? _detail
         : _hold ? "WebRTC H.264 · reconnecting"
-        : "MJPEG" + (App.Settings.CameraWebRtc ? " (while WebRTC connects or retries)" : "");
+        : "MJPEG" + (_webRtc && App.Settings.CameraWebRtc ? " (while WebRTC connects or retries)" : "");
 
     void NoteStats(long now)
     {

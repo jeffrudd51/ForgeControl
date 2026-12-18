@@ -100,6 +100,8 @@
             <TextBlock Text="2.  Filament" Style="{StaticResource Group}"/>
             <TextBlock TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,10"
                        Text="The toolheads this plate prints on and what's loaded in their slots. The material has to match; the color is up to you. Another toolhead with the same material can print it instead: pick it under Print with."/>
+            <TextBlock x:Name="KobraNote" TextWrapping="Wrap" Foreground="#FFF2A900" Margin="0,0,0,10" Visibility="Collapsed"
+                       Text="This printer gets single-colour prints only for now: colour changes aren't set up yet."/>
             <StackPanel x:Name="FilamentRows"/>
 
             <!-- Sliced for this printer, or re-sliced / Z-shifted for it -->

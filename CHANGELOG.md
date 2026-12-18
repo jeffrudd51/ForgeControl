@@ -3,6 +3,24 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.52: Anycubic Kobra Printers, First Steps
+
+### Highlights
+
+- **Anycubic Kobra printers.** In ⚙ Settings → Printers & Library, a printer can now be an Anycubic Kobra running Rinkhals as
+  well as a Snapmaker U1 with MultiACE. A Kobra shows on its card with its status, temperatures and camera, and can
+  print single-colour plates for now. Colour prints with the ACE come next.
+- **Save a printer report.** The printer window can save one text file of what the printer reports, without its
+  address, serial numbers or passwords, to help get a new printer working.
+
+### Changes and fixes
+
+- Features a printer doesn't have are hidden on its card and in its windows, instead of failing when used.
+
+### Clean-up
+
+- Code clean-up and more tests for printer types and the printer report.
+
 ## 0.1.0-alpha.51: Mixed Nozzles and Flip Prints
 
 ### Highlights

@@ -50,6 +50,7 @@
                     </StackPanel>
                 </Button>
                 <Button DockPanel.Dock="Right" Click="Screen_Click" Padding="10,3" Margin="0,0,10,0" VerticalAlignment="Center"
+                        Visibility="{Binding IsU1, Converter={StaticResource BoolToVis}}"
                         ToolTip="The printer's touch screen, live in your browser" AutomationProperties.Name="Printer screen">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE7F4;" Margin="0,2,6,0"/>

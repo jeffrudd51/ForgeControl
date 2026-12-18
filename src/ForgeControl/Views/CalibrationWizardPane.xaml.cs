@@ -158,6 +158,7 @@ public partial class CalibrationWizardPane : UserControl
     string? Problem()
     {
         if (Printer is not { } p) return "Pick a printer.";
+        if (!p.Features.Calibration) return "This printer doesn't offer that.";
         if (!FilamentSide) return null;
         if (Preset is not { } preset) return "Pick the slicer preset for this spool.";
         var loaded = FilamentCheck.LoadedFor(p, Head);

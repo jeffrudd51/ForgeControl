@@ -241,7 +241,9 @@ public static class PrintService
         // Never print a gcode on a head with a different nozzle than it was sliced for; unknown lets it through with a warning.
         // Whole files can be large, so read the gcode off the UI thread (the nozzles are read here first).
         var nozzles = NozzleSetup.Of(p);
-        var nozzle = await Task.Run(() => NozzleCheck.Check(localGcode, p.Name, nozzles));
+        var nozzle = p.Features.NozzleCheck
+            ? await Task.Run(() => NozzleCheck.Check(localGcode, p.Name, nozzles))
+            : new NozzleVerdict(null, null);
         if (nozzle.Refusal != null) throw new InvalidOperationException(nozzle.Refusal);
         if (nozzle.Warning != null)
         {

@@ -14,7 +14,7 @@
     <AssemblyName>ForgeControl</AssemblyName>
     <Product>ForgeControl</Product>
     <AssemblyTitle>ForgeControl</AssemblyTitle>
-    <Version>0.1.0-alpha.51</Version>
+    <Version>0.1.0-alpha.52</Version>
     <!-- The version as written above, without a "+commit" suffix (Installer.Version, GitHub's releases) -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -23,6 +23,10 @@
     <!-- H264Decoder converts video pictures with pointers -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ForgeControl.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- WinForms and WPF both have Application, MessageBox, etc.; keep WPF's as the default -->

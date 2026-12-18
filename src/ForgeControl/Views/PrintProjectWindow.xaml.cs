@@ -188,6 +188,7 @@ public partial class PrintProjectWindow : Window
         }
 
         FilamentSection.Visibility = _printer != null ? Visibility.Visible : Visibility.Collapsed;
+        KobraNote.Visibility = _printer?.IsKobra == true ? Visibility.Visible : Visibility.Collapsed;
         // Unload or eject when it finishes: only a printer whose MultiACE can eject.
         AfterRow.Visibility = _printer is { CanEject: true } ? Visibility.Visible : Visibility.Collapsed;
         // The rows first: they settle the picks (a 5th+ colour goes on a free head), which the plan then shows.
@@ -204,8 +205,8 @@ public partial class PrintProjectWindow : Window
         var planOk = _plan is { Problem: null } && !_updatingPlate;
         PrintButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { CanStartPrint: true } && BedClear.IsChecked == true;
         QueueButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer != null;
-        MultiAceSendButton.Visibility = _printer?.Ace != null ? Visibility.Visible : Visibility.Collapsed;
-        MultiAceSendButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { Ace: not null, IsOnline: true };
+        MultiAceSendButton.Visibility = _printer is { Features.MultiAce: true, Ace: not null } ? Visibility.Visible : Visibility.Collapsed;
+        MultiAceSendButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { Features.MultiAce: true, Ace: not null, IsOnline: true };
         if (!_busy && !_started)
         {
             StatusText.Text = !gcodeOk ? "The gcode file is missing from this project's folder."
@@ -308,6 +309,8 @@ public partial class PrintProjectWindow : Window
                 || (forcedMove?.Invoke(t, h) != true && !FilamentCheck.Compare(p, On(f, h)).Ok))
                 moves.Remove(t);
         // The slicer numbers tools by filament: T4… (a 5th+ color) has no head of its own. It goes on a free head with that material and nozzle.
+        // Only a printer with MultiACE (the U1) maps extra colors onto spare heads; a Kobra gets single-colour prints in Job 16.
+        if (p.Features.MultiAce)
         foreach (var f in needed.Where(f => f.Tool >= heads && !moves.ContainsKey(f.Tool)))
             if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && NozzleOk(f.Tool, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
                 moves[f.Tool] = free;
@@ -364,6 +367,7 @@ public partial class PrintProjectWindow : Window
     {
         try
         {
+            if (!p.Features.Calibration) return null;
             var loaded = FilamentCheck.LoadedFor(p, head);
             if (loaded.Empty || FilamentPicks.PresetFor(loaded) is not { } preset) return null;
             System.Text.Json.Nodes.JsonObject? flat = null;
@@ -692,6 +696,12 @@ public partial class PrintProjectWindow : Window
         var key = $"{p.Name}|{_process}|{fineKey}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
         if (key == _planKey || _updatingPlate) return;
         _planKey = key;
+        if (p.IsKobra && Needed().Count > 1)
+        {
+            _plan = new ReslicePlan { Problem = "This printer gets single-colour prints only for now: colour changes aren't set up yet." };
+            ShowPlan();
+            return;
+        }
         if (_remote != null) { _ = FetchPlanAsync(p, key); return; }
         // Changed in the slicer since this plate was sliced: make it again first, so its filaments and picks are current.
         if (Reslicer.SavedSince(_project, _plateIndex) != null && SlicerProfiles.MachineFor(p.Host) != null) { _ = UpdatePlateAsync(p); return; }

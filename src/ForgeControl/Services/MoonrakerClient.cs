@@ -37,6 +37,8 @@ public sealed class MoonrakerClient : IAsyncDisposable
 
     /// <summary>Merged printer objects, e.g. State["print_stats"]["state"]. UI thread only.</summary>
     public Dictionary<string, JsonObject> State { get; } = new();
+    /// <summary>The objects the printer listed (printer.objects.list), once the link is up; null until known.</summary>
+    public IReadOnlySet<string>? KnownObjects { get; private set; }
     public LinkState Link { get; private set; } = LinkState.Connecting;
     public string KlippyState { get; private set; } = "";
 
@@ -104,10 +106,21 @@ public sealed class MoonrakerClient : IAsyncDisposable
 
     async Task SubscribeAsync()
     {
+        // What this printer has, so a Kobra without the U1's objects subscribes only to what exists. Read again on
+        // every subscribe (also after a Klipper restart), so the list is never one from before a firmware change.
+        try
+        {
+            var listed = await CallAsync("printer.objects.list");
+            if (listed?["objects"] is JsonArray a)
+                KnownObjects = a.Select(o => o?.ToString() ?? "").Where(o => o.Length > 0).ToHashSet(StringComparer.Ordinal);
+        }
+        catch { /* keep the last list, or none: then every usual object is asked for, as before */ }
         var objs = new JsonObject();
-        foreach (var o in SubscribedObjects) objs[o] = null;
+        foreach (var o in SubscribedObjects)
+            if (KnownObjects == null || KnownObjects.Contains(o)) objs[o] = null;
         // The bed mesh the printer measured (for the first-layer test); just these fields, not its stored profiles.
-        objs["bed_mesh"] = new JsonArray("probed_matrix", "mesh_min", "mesh_max", "profile_name");
+        if (KnownObjects == null || KnownObjects.Contains("bed_mesh"))
+            objs["bed_mesh"] = new JsonArray("probed_matrix", "mesh_min", "mesh_max", "profile_name");
         var result = await CallAsync("printer.objects.subscribe", new JsonObject { ["objects"] = objs });
         var status = result?["status"] as JsonObject;
         _ui.Post(_ =>
@@ -250,6 +263,15 @@ public sealed class MoonrakerClient : IAsyncDisposable
     {
         var escaped = string.Join('/', relativePath.Split('/').Select(Uri.EscapeDataString));
         return new Uri(HttpBase, "server/files/gcodes/" + escaped);
+    }
+
+    /// <summary>Tests only: feed a made-up link, state and object list without a printer on the network.</summary>
+    internal void InjectForTests(LinkState link, Dictionary<string, JsonObject> state, IEnumerable<string>? objects = null)
+    {
+        Link = link;
+        KnownObjects = objects?.ToHashSet(StringComparer.Ordinal);
+        State.Clear();
+        foreach (var (name, obj) in state) State[name] = (JsonObject)obj.DeepClone();
     }
 
     void FailPending()

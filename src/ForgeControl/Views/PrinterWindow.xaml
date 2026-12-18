@@ -33,6 +33,15 @@
             <Border DockPanel.Dock="Right" Background="{Binding StatusBrush}" CornerRadius="11" Padding="10,3" VerticalAlignment="Center">
                 <TextBlock Text="{Binding StatusText}" Foreground="White" FontWeight="SemiBold" FontSize="12"/>
             </Border>
+            <!-- One text file for the tester: server/printer info, objects and the last console lines (no addresses, serials or tokens) -->
+            <Button x:Name="SaveReportButton" DockPanel.Dock="Right" Padding="12,5" Margin="0,0,8,0" VerticalAlignment="Center"
+                    Click="SaveReport_Click" ToolTip="Save one text file for the tester: printer info, objects and the last console lines (no addresses, serials or tokens)"
+                    AutomationProperties.Name="Save a printer report">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE74E;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Save a printer report"/>
+                </StackPanel>
+            </Button>
             <!-- The printer's own pages, in the browser -->
             <Button x:Name="FirmwareConfigButton" DockPanel.Dock="Right" Padding="12,5" Margin="0,0,12,0" VerticalAlignment="Center"
                     Click="FirmwareConfig_Click" ToolTip="The extended firmware's settings page, in your browser"

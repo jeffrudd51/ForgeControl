@@ -20,8 +20,24 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     PrinterConfig _config;
 
     /// <summary>Same printer, settings edited (e.g. its photo folder): keep the connection, use the new settings.</summary>
-    public void UpdateConfig(PrinterConfig c) => _config = c;
+    public void UpdateConfig(PrinterConfig c)
+    {
+        _config = c;
+        Features = PrinterFeatures.From(c.Kind, _mr.KnownObjects);
+        OnPropertyChanged(nameof(Kind));
+        OnPropertyChanged(nameof(KindLabel));
+        OnPropertyChanged(nameof(IsU1));
+        OnPropertyChanged(nameof(IsKobra));
+    }
     public PrinterConfig Config => _config;
+
+    /// <summary>What this printer offers, from its kind and its live object list.</summary>
+    public PrinterFeatures Features { get => _features; private set { if (_features == value) return; _features = value; OnPropertyChanged(nameof(Features)); } }
+    PrinterFeatures _features;
+    public string Kind => _config.Kind;
+    public string KindLabel => PrinterKind.Label(_config.Kind);
+    public bool IsU1 => PrinterKind.IsU1(_config.Kind);
+    public bool IsKobra => PrinterKind.IsKobra(_config.Kind);
     StagedJob? _job;           // the print being staged right now
     StagedJob? _pending;       // finished, waiting for Save / Don't save
     string _thumbFile = "";
@@ -80,6 +96,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         Host = config.Host;
         _webPort = config.WebPort;
         _config = config;
+        _features = PrinterFeatures.From(config.Kind, null);
         MultiAce = new MultiAceApi(config.Host, config.WebPort);
         SaveCommand = new RelayCommand(RequestSave);
         DiscardCommand = new RelayCommand(DiscardPending);
@@ -91,11 +108,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         _mr.GcodeResponse += OnRunoutMessage;
 
         // Shared with any other card (or pop-out) for the same printer: one connection per camera.
-        _cam = CameraFeed.For(config.Host, config.WebPort, config.Name);
+        _cam = CameraFeed.For(config.Host, config.WebPort, config.Name, CameraFeed.BuiltIn, config.Kind);
         _cam.FrameReady += OnFrame;
         _cam.LiveChanged += OnLive;
 
-        for (var i = 0; i < 4; i++) Tools.Add(new ToolViewModel($"T{i}"));
+        // A Kobra is a one-head printer (until Job 17 reports its ACE gates); a U1 has T0–T3.
+        for (var i = 0; i < (PrinterKind.IsKobra(config.Kind) ? 1 : 4); i++) Tools.Add(new ToolViewModel($"T{i}"));
 
         PauseCommand = new RelayCommand(() =>
         {
@@ -115,8 +133,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         _aceTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _aceTimer.Tick += async (_, _) =>
         {
-            await RefreshAceAsync();
-            if (++_usbTicks % 12 == 1) await CheckUsbCameraAsync();   // about once a minute
+            if (Features.MultiAce) await RefreshAceAsync();
+            if (IsU1 && ++_usbTicks % 12 == 1) await CheckUsbCameraAsync();   // about once a minute
         };
         _aceTimer.Start();
     }
@@ -142,7 +160,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     async Task CheckUsbCameraAsync()
     {
-        if (!IsOnline) { HasUsbCamera = false; return; }
+        if (!IsOnline || !IsU1) { HasUsbCamera = false; return; }
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
@@ -157,12 +175,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Shows the USB camera when it's picked and answering, else the printer's own.</summary>
     void ApplyCameraChoice()
     {
-        var want = _config.UsbCamera && HasUsbCamera ? CameraFeed.Usb : CameraFeed.BuiltIn;
+        var want = IsU1 && _config.UsbCamera && HasUsbCamera ? CameraFeed.Usb : CameraFeed.BuiltIn;
         if (_cam.Path == want) return;
         _cam.RemoveViewer(this);
         _cam.FrameReady -= OnFrame;
         _cam.LiveChanged -= OnLive;
-        _cam = CameraFeed.For(Host, _webPort, Name, want);
+        _cam = CameraFeed.For(Host, _webPort, Name, want, _config.Kind);
         _cam.FrameReady += OnFrame;
         _cam.LiveChanged += OnLive;
         CameraFrame = null;
@@ -177,6 +195,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Re-reads MultiACE's live object straight from the printer (spools, head_source, dryer).</summary>
     public async Task RefreshAceAsync()
     {
+        if (!Features.MultiAce) return;
         try { await _mr.ReloadAsync("ace"); } catch { /* offline: the next tick tries again */ }
     }
 
@@ -282,6 +301,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         var state = J.Str(ps?["state"]) ?? "";
         var online = _mr.Link == LinkState.Online;
         IsOnline = online;
+        if (online && _mr.KnownObjects is { Count: > 0 } known)
+            Features = PrinterFeatures.From(_config.Kind, known);
         JobState = online ? state : "";
 
         (StatusText, StatusBrush) = _mr.Link switch
@@ -360,8 +381,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
             Tools[i].Update(Obj(name), online && activeExtruder == name, taskConfig, i);
         }
 
-        // ACE units
-        var ace = Obj("ace");
+        // ACE units (only a printer that has MultiACE)
+        var ace = Features.MultiAce ? Obj("ace") : null;
         var aces = ace?["aces"] as JsonArray;
         var n = aces?.Count ?? 0;
         while (AceUnits.Count < n) AceUnits.Add(new AceUnitViewModel(this, AceUnits.Count));
@@ -414,7 +435,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         // After a firmware update: each time the link comes back, ask whether the printer really restarted.
         if (online && _aceRestarting && _mr.LinkSince > _aceRestartAsked && _mr.LinkSince != _aceLinkSeen)
         { _aceLinkSeen = _mr.LinkSince; _ = CheckAceRestartedAsync(); }
-        if (online && DateTime.Now - _aceChecked > TimeSpan.FromHours(12)) CheckAceUpdate();
+        if (online && Features.MultiAce && DateTime.Now - _aceChecked > TimeSpan.FromHours(12)) CheckAceUpdate();
         DetectEvents(online, state, file, jobName);
         Changed?.Invoke();
     }
@@ -469,7 +490,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Checks for a newer MultiACE: shortly after the printer connects, then every 12 hours.</summary>
     async void CheckAceUpdate()
     {
-        if (!IsOnline || Ace == null || _aceUpdating || DateTime.Now - _aceChecked < TimeSpan.FromHours(12)) return;
+        if (!Features.MultiAce || !IsOnline || Ace == null || _aceUpdating || DateTime.Now - _aceChecked < TimeSpan.FromHours(12)) return;
         _aceChecked = DateTime.Now;
         try
         {
@@ -492,6 +513,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     async void UpdateMultiAce()
     {
+        if (!Features.MultiAce) { ErrorText = "This printer doesn't offer that."; return; }
         if (_aceUpdating) return;
         if (_aceUpdateNote != null && !_aceRestarting) { _aceUpdateNote = null; NotifyAceUpdate(); if (_aceLatest == null) return; }
         if (_aceRestarting) { _ = CheckAceRestartedAsync(); return; }
@@ -526,6 +548,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public async Task<string?> StartAceUpdateAsync()
     {
+        if (!Features.MultiAce) return "This printer doesn't offer that.";
         if (_aceUpdating) return $"{Name} is already updating.";
         if (_aceRestarting) return $"{Name} is restarting after an update.";
         if (!IsOnline) return $"{Name} is offline.";
@@ -796,6 +819,9 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     public void RaiseAlert(AlertKind kind, string title, string body) => Raise(kind, title, body);
 
+    /// <summary>Tests only: run Update() on the injected Moonraker state without a printer on the network.</summary>
+    internal void RefreshForTests() => Update();
+
     void DiscardStaging(string file)
     {
         var job = _job ?? Staging.All().FirstOrDefault(j => j.Info.Printer == Name && j.Info.Status == "printing" && j.Info.File == file);
@@ -915,6 +941,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Locks or unlocks a slot against eject. The printer keeps it; the next status shows it.</summary>
     public async Task SetEjectLockAsync(int ace, int slot, bool locked)
     {
+        if (!Features.MultiAce) throw new InvalidOperationException("This printer doesn't offer that.");
         await GcodeAsync($"ACE_SET_EJECT_LOCK ACE={ace} SLOT={slot} LOCK={(locked ? 1 : 0)}", 30);
         Log.Info($"{Name}: ACE {ace + 1} slot {slot + 1} {(locked ? "locked against" : "unlocked for")} eject");
     }
@@ -923,16 +950,26 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public bool CanMoveFilament => IsOnline && PrintState is not ("printing" or "paused");
 
     /// <summary>Winds a spool out of its slot (a head it feeds is unloaded first).</summary>
-    public void EnqueueEject(int ace, int slot) =>
+    public void EnqueueEject(int ace, int slot)
+    {
+        if (!Features.MultiAce) { ErrorText = "This printer doesn't offer that."; return; }
         EnqueueMove(AceUnits.Count > 1 ? $"Eject ACE {ace + 1} slot {slot + 1}" : $"Eject slot {slot + 1}", $"ACE_EJECT ACE={ace} SLOT={slot}");
+    }
 
     /// <summary>Unload every toolhead back to the ACE. No question asked: it's easy to undo, and waits in the queue
     /// where it can still be cancelled.</summary>
-    public void UnloadAll() => EnqueueMove("Unload all toolheads", "ACE_UNLOAD_ALL_HEADS");
+    public void UnloadAll()
+    {
+        if (!Features.MultiAce) { ErrorText = "This printer doesn't offer that."; return; }
+        EnqueueMove("Unload all toolheads", "ACE_UNLOAD_ALL_HEADS");
+    }
 
     /// <summary>Wind every spool out of one ACE (heads it feeds are unloaded first; locked slots stay).</summary>
-    public void EjectAll(int ace) =>
+    public void EjectAll(int ace)
+    {
+        if (!Features.MultiAce) { ErrorText = "This printer doesn't offer that."; return; }
         EnqueueMove(AceUnits.Count > 1 ? $"Eject all from ACE {ace + 1}" : "Eject all spools", $"ACE_EJECT_ALL ACE={ace}");
+    }
 
     /// <summary>Takes a waiting move out of the queue, or a failed one off the list.</summary>
     public void CancelMove(MoveJob m)
@@ -1042,8 +1079,11 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         SpoolFor(head) is JsonObject sp && NozzleKey is { } k && sp["pa_matrix"] is JsonObject pa && J.Num(pa[k]) is { } v && v > 0 ? v : null;
 
     /// <summary>Stores a pressure-advance value on a spool, so MultiACE uses it whenever that spool loads.</summary>
-    public Task SetSpoolPressureAdvanceAsync(string spoolId, string nozzleKey, double value) =>
-        GcodeAsync(FormattableString.Invariant($"ACE_SPOOL_PA ID={spoolId} KEY={nozzleKey} VALUE={value:0.####}"));
+    public Task SetSpoolPressureAdvanceAsync(string spoolId, string nozzleKey, double value)
+    {
+        if (!Features.MultiAce) throw new InvalidOperationException("This printer doesn't offer that.");
+        return GcodeAsync(FormattableString.Invariant($"ACE_SPOOL_PA ID={spoolId} KEY={nozzleKey} VALUE={value:0.####}"));
+    }
 
     // ---- Chamber light ---------------------------------------------------------------------
 
@@ -1155,6 +1195,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public async Task ResetToolMapAsync()
     {
+        if (IsKobra) return;   // SET_PRINT_EXTRUDER_MAP is a U1 macro
         var table = Obj("print_task_config")?["extruder_map_table"] as JsonArray;
         for (var i = 0; i < 4; i++)
         {
@@ -1220,11 +1261,18 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         _mr.CallAsync("printer.gcode.script", new JsonObject { ["script"] = script }, timeoutSeconds);
 
     /// <summary>Loads a slot into a toolhead (queued, one move at a time).</summary>
-    public void EnqueueLoad(int ace, int slot, int head) =>
+    public void EnqueueLoad(int ace, int slot, int head)
+    {
+        if (!Features.MultiAce) { ErrorText = "This printer doesn't offer that."; return; }
         EnqueueMove($"Load slot {slot + 1} into T{head}", $"ACE_LOAD_HEAD HEAD={head} ACE={ace}" + (J.Str(Ace?["mode"]) == "head" ? $" SLOT={slot}" : ""));
+    }
 
     /// <summary>Unloads a toolhead back to its slot (queued).</summary>
-    public void EnqueueUnload(int head) => EnqueueMove($"Unload T{head}", $"ACE_UNLOAD_HEAD HEAD={head}");
+    public void EnqueueUnload(int head)
+    {
+        if (!Features.MultiAce) { ErrorText = "This printer doesn't offer that."; return; }
+        EnqueueMove($"Unload T{head}", $"ACE_UNLOAD_HEAD HEAD={head}");
+    }
 
     /// <summary>
     /// Sets what's in an ACE slot by hand (MultiACE's slot override), keeps a spool bound to the slot in step, and waits
@@ -1232,6 +1280,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public async Task SaveSlotAsync(int ace, int slot, string material, string brand, string subtype, string color)
     {
+        if (!Features.MultiAce) throw new InvalidOperationException("This printer doesn't offer that.");
         material = material.Trim().ToUpperInvariant();
         brand = brand.Trim() is { Length: > 0 } b ? b : "Generic";
         subtype = subtype.Trim();
@@ -1261,6 +1310,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>MultiACE's saved hand-set slots ("ace_slot" → material, brand, subtype, color).</summary>
     public async Task<JsonObject?> SlotOverridesAsync()
     {
+        if (!Features.MultiAce) return null;
         try
         {
             var url = new Uri(_mr.HttpBase, "server/files/config/extended/multiace/slot_overrides.json");
@@ -1467,7 +1517,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            var url = camera == null ? $"http://{Host}:{_webPort}/webcam/snapshot.jpg" : WebUrl(camera + "/snapshot.jpg");
+            var url = CameraFeed.SnapshotUrl(Host, _webPort, _config.Kind, camera).ToString();
             return await MoonrakerClient.Http.GetByteArrayAsync(url, cts.Token);
         }
         catch { return null; }

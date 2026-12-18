@@ -47,7 +47,7 @@ public partial class PrinterCard : UserControl
 
     void ShowCalibration()
     {
-        if (Vm is not { IsOnline: true } p) { CalibRow.Visibility = Visibility.Collapsed; return; }
+        if (Vm is not { IsOnline: true } p || !p.Features.Calibration) { CalibRow.Visibility = Visibility.Collapsed; return; }
         try { _calib = CalibrationStatus.For(p, App.Settings.IsClient); }
         catch (Exception ex) { Log.Warn($"{p.Name}: calibration status", ex); CalibRow.Visibility = Visibility.Collapsed; return; }
         // Only when something's left, and not over a print: a calibrated or busy printer's camera stays clear.
@@ -62,7 +62,7 @@ public partial class PrinterCard : UserControl
     void Calib_Click(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        if (Vm is not { } p) return;
+        if (Vm is not { } p || !p.Features.Calibration) return;
         var c = _calib;
         if (c is { Head: { } h }) CalibrationWizardPane.Open(p, h);
         else CalibrationWizardPane.Open(p, printerMode: c?.PrinterSide == true);

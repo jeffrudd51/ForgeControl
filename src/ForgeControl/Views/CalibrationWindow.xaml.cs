@@ -157,6 +157,7 @@ public partial class CalibrationWindow : Window
     string? Problem(bool forPrint)
     {
         if (Printer is not { } p) return "Pick a printer.";
+        if (!p.Features.Calibration) return "This printer doesn't offer that.";
         if (Preset is not { } preset) return "Pick the slicer preset for this spool.";
         var loaded = FilamentCheck.LoadedFor(p, Head);
         if (loaded.Empty) return $"T{Head} has no filament loaded. Load the spool you want to test first.";

@@ -10,6 +10,9 @@ public sealed class PrinterConfig
     public int MoonrakerPort { get; set; } = 7125;
     public int WebPort { get; set; } = 80;
 
+    /// <summary>"u1" (Snapmaker U1, the default) or "kobra" (Anycubic Kobra on Rinkhals).</summary>
+    public string Kind { get; set; } = PrinterKind.U1;
+
     /// <summary>Show the USB camera plugged into this printer instead of its own (when one answers).</summary>
     public bool UsbCamera { get; set; }
 
@@ -312,6 +315,7 @@ public sealed class AppSettings
             if (s == null) { error = "empty"; return false; }
             s.Notifications ??= new();
             s.Printers ??= new();
+            foreach (var p in s.Printers) p.Kind = PrinterKind.Normalize(p.Kind);
             s.Clients ??= new(); s.PopupPc ??= new(); s.JobOrigins ??= new(); s.PrinterRenames ??= new(); s.PrinterNamesAgreed ??= new(); s.ToolheadsAligned ??= new();
             if (!s.GallerySortChosen && s.GallerySort is "newest" or "oldest") s.GallerySort = "number";
             settings = s;

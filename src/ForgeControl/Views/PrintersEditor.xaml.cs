@@ -12,12 +12,23 @@ namespace ForgeControl.Views;
 /// <summary>Add, rename, re-address and remove printers (name + IP), with a Test button per printer.</summary>
 public partial class PrintersEditor : UserControl
 {
+    public sealed record KindOption(string Value, string Label);
+
+    public static readonly IReadOnlyList<KindOption> Kinds =
+    [
+        new(PrinterKind.U1, "Snapmaker U1 (MultiACE)"),
+        new(PrinterKind.Kobra, "Anycubic Kobra (Rinkhals)"),
+    ];
+
     public sealed class Row : ObservableObject
     {
-        string _name = "", _host = "", _status = "";
+        string _name = "", _host = "", _status = "", _kind = PrinterKind.U1;
         Brush _statusBrush = Colors2.Gray;
         public string Name { get => _name; set => Set(ref _name, value); }
         public string Host { get => _host; set => Set(ref _host, value); }
+        public string Kind { get => _kind; set { if (Set(ref _kind, PrinterKind.Normalize(value))) OnPropertyChanged(nameof(IsKobra)); } }
+        public bool IsKobra => PrinterKind.IsKobra(Kind);
+        public IReadOnlyList<KindOption> KindOptions => Kinds;
         public string Status { get => _status; set => Set(ref _status, value); }
         public Brush StatusBrush { get => _statusBrush; set => Set(ref _statusBrush, value); }
         public PrinterConfig? Original { get; init; }
@@ -35,7 +46,7 @@ public partial class PrintersEditor : UserControl
     public void Load(IEnumerable<PrinterConfig> printers)
     {
         _rows.Clear();
-        foreach (var p in printers) _rows.Add(new Row { Name = p.Name, Host = p.Host, Original = p });
+        foreach (var p in printers) _rows.Add(new Row { Name = p.Name, Host = p.Host, Kind = PrinterKind.Normalize(p.Kind), Original = p });
         if (_rows.Count == 0) _rows.Add(new Row());
     }
 
@@ -55,12 +66,15 @@ public partial class PrintersEditor : UserControl
                 return (list, $"Two printers are called \"{name}\". Names must be different.");
 
             var keep = r.Original;
+            var kind = PrinterKind.Normalize(r.Kind);
             list.Add(new PrinterConfig
             {
                 Name = name,
                 Host = host,
-                MoonrakerPort = keep?.MoonrakerPort ?? 7125,
-                WebPort = keep?.WebPort ?? 80,
+                Kind = kind,
+                // A Kobra on Rinkhals keeps Moonraker on 7125 and its web page on 80.
+                MoonrakerPort = PrinterKind.IsKobra(kind) ? 7125 : keep?.MoonrakerPort ?? 7125,
+                WebPort = PrinterKind.IsKobra(kind) ? 80 : keep?.WebPort ?? 80,
                 PhotoFolder = keep?.PhotoFolder,
             });
         }
@@ -86,13 +100,17 @@ public partial class PrintersEditor : UserControl
             var info = JsonNode.Parse(await Http.GetStringAsync($"http://{host}:7125/server/info"))?["result"];
             var klippy = info?["klippy_state"]?.ToString() ?? "?";
             var hasAce = false;
+            var hasMmu = false;
             try
             {
                 var objs = JsonNode.Parse(await Http.GetStringAsync($"http://{host}:7125/printer/objects/list"))?["result"]?["objects"] as JsonArray;
                 hasAce = objs?.Any(o => o?.ToString() == "ace") == true;
+                hasMmu = objs?.Any(o => o?.ToString() == "mmu") == true;
             }
             catch { }
-            r.Status = $"✓ Found it. Klipper is {klippy}" + (hasAce ? ", MultiACE is installed." : ".");
+            r.Status = $"✓ Found it. Klipper is {klippy}" + (r.IsKobra
+                ? hasMmu ? ", Rinkhals with an MMU (ACE)." : ", Rinkhals."
+                : hasAce ? ", MultiACE is installed." : ".");
             r.StatusBrush = klippy == "ready" ? Colors2.Green : Colors2.Amber;
         }
         catch

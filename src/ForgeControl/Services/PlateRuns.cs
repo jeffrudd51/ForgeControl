@@ -277,7 +277,8 @@ public sealed class PlateRuns
         if (plan.HasFineDetail) moves = plan.Moves;   // includes the detail filaments moved to the small head
         var gcode = await Reslicer.PrepareAsync(project, plate, plan, printer.Name, status);
         // Filaments moved to other toolheads (where the spool you want is): a copy with the heads renumbered.
-        if (moves is { Count: > 0 } && GcodeRemap.Permutation(moves) is { } perm)
+        // Only a printer with MultiACE has spare heads to move filaments to; a Kobra keeps its single head.
+        if (moves is { Count: > 0 } && printer.Features.MultiAce && GcodeRemap.Permutation(moves) is { } perm)
         {
             status?.Report("Moving filaments to the toolheads you picked…");
             gcode = await Task.Run(() => GcodeRemap.ApplyCopy(gcode, perm, moves.Keys, padShortLists: plan.HasFineDetail));

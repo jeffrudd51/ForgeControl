@@ -46,6 +46,24 @@ public partial class PrinterWindow : Window
     void MultiAce_Click(object sender, RoutedEventArgs e) => OpenPage("multiace/", "MultiACE");
     void FirmwareConfig_Click(object sender, RoutedEventArgs e) => OpenPage("firmware-config/", "Firmware Config");
 
+    async void SaveReport_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save a printer report",
+            Filter = "Text file (*.txt)|*.txt",
+            FileName = $"printer-report-{_p.Kind}-{DateTime.Now:yyyyMMdd-HHmm}.txt",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            Status($"Saving the report for {_p.Name}…");
+            await PrinterReport.SaveAsync(_p, dlg.FileName);
+            Status($"Saved the printer report to {dlg.FileName}");
+        }
+        catch (Exception ex) { Status("Couldn't save the report: " + ex.Message, true); }
+    }
+
     void OpenPage(string path, string what)
     {
         try
@@ -156,8 +174,13 @@ public partial class PrinterWindow : Window
     void RefreshLive()
     {
         var busy = _p.PrintState is "printing" or "paused";
-        MultiAceButton.Visibility = _p.Ace != null ? Visibility.Visible : Visibility.Collapsed;   // only printers with an ACE run MultiACE
+        // U1-only pages and tabs follow the printer's features; a Kobra never offers them.
+        FirmwareConfigButton.Visibility = _p.IsU1 ? Visibility.Visible : Visibility.Collapsed;
+        MultiAceButton.Visibility = _p.Features.MultiAce && _p.Ace != null ? Visibility.Visible : Visibility.Collapsed;
         AceTab.Visibility = MultiAceButton.Visibility;
+        FilesTab.Visibility = _p.Features.Files ? Visibility.Visible : Visibility.Collapsed;
+        HistoryTab.Visibility = _p.Features.History ? Visibility.Visible : Visibility.Collapsed;
+        ConsoleTab.Visibility = _p.Features.Console ? Visibility.Visible : Visibility.Collapsed;
         foreach (var h in HeaterList.ItemsSource.OfType<HeaterRow>()) h.Update(_p.Status(h.Object));
         TempsLocked.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         HeaterList.IsEnabled = !busy && _p.IsOnline;

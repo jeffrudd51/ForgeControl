@@ -393,7 +393,7 @@ public static class HubClient
     public static readonly Dictionary<string, string> SentByMe = new();
 
     public static List<PrinterConfig> ToConfigs(IEnumerable<HubPrinter> list) =>
-        list.Select(p => new PrinterConfig { Name = p.Name, Host = p.Host, MoonrakerPort = p.MoonrakerPort, WebPort = p.WebPort, UsbCamera = p.UsbCamera }).ToList();
+        list.Select(p => new PrinterConfig { Name = p.Name, Host = p.Host, MoonrakerPort = p.MoonrakerPort, WebPort = p.WebPort, UsbCamera = p.UsbCamera, Kind = p.Kind }).ToList();
 
     /// <summary>
     /// Client: this PC's printers made the same as the server's — same printers, same order, same addresses. Names
@@ -407,7 +407,7 @@ public static class HubClient
             return new PrinterConfig
             {
                 Name = m?.Name ?? h.Name, Host = h.Host, MoonrakerPort = h.MoonrakerPort, WebPort = h.WebPort,
-                UsbCamera = m?.UsbCamera ?? h.UsbCamera, PhotoFolder = m?.PhotoFolder,
+                UsbCamera = m?.UsbCamera ?? h.UsbCamera, PhotoFolder = m?.PhotoFolder, Kind = h.Kind,
             };
         }).ToList();
 
@@ -423,6 +423,7 @@ public static class HubClient
         a.Count == b.Count && a.Zip(b).All(x => x.First.Name == x.Second.Name
             && string.Equals(x.First.Host, x.Second.Host, StringComparison.OrdinalIgnoreCase)
             && x.First.MoonrakerPort == x.Second.MoonrakerPort && x.First.WebPort == x.Second.WebPort
+            && x.First.Kind == x.Second.Kind
             && x.First.UsbCamera == x.Second.UsbCamera && x.First.PhotoFolder == x.Second.PhotoFolder);
 
     public static async Task<List<HubPrinter>> PrintersAsync()
