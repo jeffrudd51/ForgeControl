@@ -16,13 +16,22 @@ namespace ForgeControl.Services;
 public static class ColourSplit
 {
     public const int MostParts = 12;
+    /// <summary>An insert under this many mmÂ³ is too small to handle: it prints in its neighbour's colour.</summary>
+    public const double CrumbVolume = 3;
+    /// <summary>A part with less of a painted download than this joins its neighbour (2% for a picture): a goose keeps its beak and feet.</summary>
+    public const double PaintedShare = 0.002;
+    /// <summary>A painted download can have more colours than a picture's model: 24 parts is the limit there.</summary>
+    public const int MostPaintedParts = 24;
     public const double PegSize = 3.0;
     /// <summary>Below 100 mm tall a figure gets the smaller peg, where a 4 mm circle is enough.</summary>
     public const double SmallPegSize = 2.0;
     public const double PegHeight = 100;
 
-    /// <summary>Colours: how many the picture may use. Smallest: a part thinner than this merges into its neighbour.</summary>
-    public sealed record Settings(int Colors = 4, double Smallest = 4, double Step = 0, int MaxParts = MostParts);
+    /// <summary>Colours: how many the picture may use. Smallest: a part thinner than this merges into its neighbour.
+    /// Step: how fine the grid is (0 = by size). MaxParts: 12 for pictures, 24 for painted downloads.
+    /// FitSurface: measure the outer skin against the original model and move its vertices onto it when it's soft.
+    /// Painted: the owner chose the colours, so a small part or a patch on the back is kept, not taken for a stray.</summary>
+    public sealed record Settings(int Colors = 4, double Smallest = 4, double Step = 0, int MaxParts = MostParts, bool FitSurface = false, bool Painted = false);
 
     /// <summary>One part to print: its own colour, its regions of the surface, and how it joins the others.</summary>
     public sealed class Part
@@ -35,7 +44,9 @@ public static class ColourSplit
         public string? PegFor, SocketFor, GlueWith;
         public double Volume;
         public V Size;
+        /// <summary>The middle of its mass, which is not the middle of its box: use Lo and Hi for where it reaches.</summary>
         public V Centre;
+        public V Lo, Hi;
         public bool Alive = true;
     }
 
@@ -63,6 +74,12 @@ public static class ColourSplit
         public List<Part> Parts = [];
         public List<JointInfo> Joints = [];
         public List<string> Warnings = [];
+        /// <summary>Patches joined into a neighbour because they were thin, small or over the part limit:
+        /// (from colour, into colour) → how many patches.</summary>
+        public Dictionary<(int From, int Into), int> Joined = new();
+        /// <summary>What the outer-skin fit found: points measured, over 0.1 mm before and after, vertices moved.</summary>
+        public double SkinOverBefore = -1, SkinOverAfter = -1;
+        public int SkinPoints, SkinMoved;
         public int Colours;
         public double Step;
         /// <summary>The model's height, its peg size and wall, and the height at which every join would get a peg.</summary>
@@ -84,7 +101,8 @@ public static class ColourSplit
         internal List<V> PlaneAt = [];
         internal List<V> PlaneNormal = [];
         internal List<double> PlaneDepth = [];
-        readonly Dictionary<int, float[]> _boundaries = [];
+        internal List<double> PlaneRadius = [];
+        readonly System.Collections.Concurrent.ConcurrentDictionary<int, float[]> _boundaries = new();
 
         internal long Index(int i, int j, int k) => ((long)k * Ny + j) * Nx + i;
 
@@ -114,8 +132,9 @@ public static class ColourSplit
         public double PartField(int part, V p)
         {
             // One part is the whole model: nothing is cut, so nothing shrinks.
-            if (Parts.Count == 1) return SolidAt(p);
-            var f = Math.Max(SolidAt(p), Boundary(part, p) + Join.Gap);
+            double solid = SolidAt(p);
+            if (Parts.Count == 1) return solid;
+            var f = Math.Max(solid, Boundary(part, p) + Join.Gap);
             var insert = InsertRegion[part];
             if (insert >= 0)
             {
@@ -129,8 +148,9 @@ public static class ColourSplit
                 var r = InsertRegion[other];
                 if (r < 0 || Parts[other].Parent != part) continue;
                 var h = (p - PlaneAt[r]).Dot(PlaneNormal[r]);
-                var pocket = Math.Max(Math.Max(SolidAt(p) - Join.Gap, Boundary(other, p) - Join.Gap), -(h + PlaneDepth[r]));
-                f = Math.Max(f, -pocket);
+                var pocket = Math.Max(solid - Join.Gap, -(h + PlaneDepth[r]));
+                if (-pocket <= f) continue;   // too far from this pocket for it to matter
+                f = Math.Max(f, -Math.Max(pocket, Boundary(other, p) - Join.Gap));
             }
             foreach (var j in Joints)
             {
@@ -159,9 +179,7 @@ public static class ColourSplit
             var p = Parts[part];
             var grow = Joints.Any(j => j.A == part || j.B == part) ? PegSizeMm + 1 : 0;
             var pad = 2 * Step + grow;
-            var lo = p.Centre - p.Size * 0.5;
-            var hi = p.Centre + p.Size * 0.5;
-            return (lo - new V(pad, pad, pad), hi + new V(pad, pad, pad));
+            return (p.Lo - new V(pad, pad, pad), p.Hi + new V(pad, pad, pad));
         }
 
         /// <summary>The distance from a point to the nearest point of another part, negative inside this one.</summary>
@@ -171,6 +189,8 @@ public static class ColourSplit
         {
             // The mesher samples a part's field on many threads, and a part's field needs the boundary of the part
             // and of every insert in it: build each one once, under a lock, and keep them all.
+            // Reading one that is there takes no lock: the mesher asks millions of times.
+            if (_boundaries.TryGetValue(part, out var ready)) return ready;
             lock (_boundaries)
             {
             if (_boundaries.TryGetValue(part, out var found)) return found;
@@ -309,9 +329,11 @@ public static class ColourSplit
         if (slot.Length != mesh.Triangles.Count) throw new ArgumentException("One colour per triangle.");
         if (colours < 2) throw new InvalidOperationException("A split needs at least 2 colours.");
         var clock = Stopwatch.StartNew();
-        var smooth = DropStrays(mesh, SmoothSlots(mesh, slot, 2));
+        var smooth = SmoothSlots(mesh, slot, 2);
+        if (!settings.Painted) smooth = DropStrays(mesh, smooth);
         var (triRegion, regions) = Surface(mesh, smooth);
-        if (regions.Count > 600) throw new InvalidOperationException($"The painting has {regions.Count} separate colour patches: too many to cut into parts. Paint it more simply first.");
+        Trace?.Invoke($"surface {regions.Count} patches {clock.Elapsed.TotalSeconds:0.0} s");
+        if (regions.Count > 600) throw new InvalidOperationException($"The painting has {regions.Count} separate colour patches: it's too finely painted to split. Print it as it is.");
 
         var plan = new Plan { Mesh = mesh, Colours = colours, Warnings = [] };
         // A small figure gets a smaller peg: 3 mm with a 1.4 mm wall from 100 mm tall, 2 mm with a 1.0 mm wall below.
@@ -326,6 +348,7 @@ public static class ColourSplit
         var shape = new MeshShape(mesh, "model", new V((min.X + max.X) / 2, (min.Y + max.Y) / 2, min.Z), 0, 1, null);
         plan.Shape = shape;
 
+        Trace?.Invoke($"tree {clock.Elapsed.TotalSeconds:0.0} s");
         // The grid: fine enough for a 0.15 mm gap and a 3 mm peg, quick enough for a big model.
         var size = max - min;
         var h = settings.Step > 0 ? settings.Step : Math.Clamp(size.Max / 140, 0.4, 1.0);
@@ -345,19 +368,63 @@ public static class ColourSplit
         var (nx, ny, nz, lo, step) = (plan.Nx, plan.Ny, plan.Nz, plan.Lo, h);
         var label = plan.Label;
         var solid = plan.Solid;
+        // A point deep inside a round body is about as far from thousands of triangles, so its search is slow. Every
+        // fourth node is searched exactly; a node those prove to be well away from the surface is on their side of it,
+        // and takes the nearest of their triangles. Near the surface, and where two colours meet, every node is searched.
+        const int Every = 4;
+        int mx = (nx - 1) / Every + 2, my = (ny - 1) / Every + 2, mz = (nz - 1) / Every + 2;
+        var coarse = new (double D, int Tri)[mx * my * mz];
+        Parallel.For(0, mz * my, new ParallelOptions { CancellationToken = ct }, row =>
+        {
+            for (var i = 0; i < mx; i++)
+            {
+                var d = shape.Signed(lo + new V(i * Every * step, row % my * Every * step, row / my * Every * step), out var tri);
+                coarse[row * mx + i] = (d, tri);
+            }
+        });
         Parallel.For(0, nz, new ParallelOptions { CancellationToken = ct }, k =>
         {
+            Span<int> near = stackalloc int[8];
             for (var j = 0; j < ny; j++)
             for (var i = 0; i < nx; i++)
             {
                 var p = lo + new V(i * step, j * step, k * step);
-                var d = shape.Signed(p, out var tri);
                 var at = ((long)k * ny + j) * nx + i;
+                var clear = 0.0;
+                var side = 1;
+                var oneColour = true;
+                for (var c = 0; c < 8; c++)
+                {
+                    int ci = i / Every + (c & 1), cj = j / Every + ((c >> 1) & 1), ck = k / Every + (c >> 2);
+                    var (cd, ctri) = coarse[(ck * my + cj) * mx + ci];
+                    near[c] = ctri;
+                    oneColour &= ctri >= 0 && near[0] >= 0 && triRegion[ctri] == triRegion[near[0]];
+                    double ox = ci * Every - i, oy = cj * Every - j, oz = ck * Every - k;
+                    // The distance can't change by more than the way between the two points.
+                    var left = Math.Abs(cd) - step * Math.Sqrt(ox * ox + oy * oy + oz * oz);
+                    if (left > clear) { clear = left; side = cd < 0 ? -1 : 1; }
+                }
+                double d;
+                int tri;
+                // Where they disagree on the colour, the cut between two parts runs through here: that is exact too.
+                if (clear > 2 * step && (oneColour || side > 0))
+                {
+                    (d, tri) = (double.MaxValue, -1);
+                    for (var c = 0; c < 8; c++)
+                    {
+                        if (near[c] < 0 || near[..c].Contains(near[c])) continue;
+                        var to = shape.To(p, near[c]);
+                        if (to < d) (d, tri) = (to, near[c]);
+                    }
+                    d *= side;
+                }
+                else d = shape.Signed(p, out tri);
                 solid[at] = (float)d;
                 label[at] = tri >= 0 ? triRegion[tri] : 0;
             }
         });
         ct.ThrowIfCancellationRequested();
+        Trace?.Invoke($"grid {plan.Nx}x{plan.Ny}x{plan.Nz} at {h:0.00} mm, {shape.Nodes / Math.Max(1, shape.Queries)} nodes a point, {shape.WindingNodes} winding {clock.Elapsed.TotalSeconds:0.0} s");
         SmoothLabels(plan, 2);
 
         var volume = new double[regions.Count];
@@ -412,6 +479,7 @@ public static class ColourSplit
             plan.PlaneAt.Add(regions[r].Centre);
             plan.PlaneNormal.Add(regions[r].Normal);
             plan.PlaneDepth.Add(Math.Clamp(regions[r].Width, 0.8, 2.0));
+            plan.PlaneRadius.Add(Math.Max(regions[r].Width, 2.0) + plan.Step * 2);
         }
         // An insert keeps only the layer in front of its flat back: below it the parent has the pocket's floor.
         for (var at = 0; at < count; at++)
@@ -453,9 +521,11 @@ public static class ColourSplit
         for (var r = 0; r < regions.Count; r++) regionPart[r] = parts.IndexOf(byRegion[Part(r)]);
         Apply(plan, regionPart, regions, regionPlane, insertParent);
 
+        Trace?.Invoke($"applied {plan.Parts.Count} {clock.Elapsed.TotalSeconds:0.0} s");
         Merge(plan, settings);
         Compact(plan);
         Name(plan);
+        Trace?.Invoke($"merged {clock.Elapsed.TotalSeconds:0.0} s");
         BuildJoins(plan, triRegion);
         Log.Info($"Colour split: {plan.Parts.Count(p => p.Alive)} parts in {clock.Elapsed.TotalSeconds:0.0} s, {regions.Count} colour regions, {plan.Step:0.00} mm grid");
         return plan;
@@ -682,7 +752,8 @@ public static class ColourSplit
         for (var p = 0; p < parts.Count; p++)
         {
             parts[p].Volume = volume[p];
-            parts[p].Size = volume[p] > 0 ? hi[p] - lo[p] : new V(0, 0, 0);
+            if (volume[p] > 0) (parts[p].Lo, parts[p].Hi) = (lo[p], hi[p]);
+            parts[p].Size = parts[p].Hi - parts[p].Lo;
             parts[p].Centre = volume[p] > 0 ? sum[p] * (1 / (volume[p] / cell)) : new V(0, 0, 0);
         }
         // An insert is a part with one region of its own, and it knows the part it sits in.
@@ -704,6 +775,7 @@ public static class ColourSplit
     {
         var parts = plan.Parts;
         var shared = Shared(plan);
+        var intoOf = Enumerable.Repeat(-1, parts.Count).ToArray();
         Dictionary<int, double> NeighboursOf(int part) =>
             shared.TryGetValue(part, out var one) ? one : [];
 
@@ -719,14 +791,41 @@ public static class ColourSplit
         void MergeInto(int from, int into)
         {
             foreach (var r in parts[from].Regions) parts[into].Regions.Add(r);
+            // The bigger part now reaches as far as both did.
+            var (a, b) = (parts[into], parts[from]);
+            if (b.Volume > 0)
+            {
+                (a.Lo, a.Hi) = a.Volume > 0
+                    ? (new V(Math.Min(a.Lo.X, b.Lo.X), Math.Min(a.Lo.Y, b.Lo.Y), Math.Min(a.Lo.Z, b.Lo.Z)),
+                       new V(Math.Max(a.Hi.X, b.Hi.X), Math.Max(a.Hi.Y, b.Hi.Y), Math.Max(a.Hi.Z, b.Hi.Z)))
+                    : (b.Lo, b.Hi);
+                a.Size = a.Hi - a.Lo;
+                a.Centre = (a.Centre * a.Volume + b.Centre * b.Volume) * (1 / (a.Volume + b.Volume));
+            }
             parts[into].Volume += parts[from].Volume;
             parts[from].Alive = false;
             parts[from].Regions.Clear();
-            if (parts[into].Insert) parts[into].Insert = false;
+            if (parts[into].Insert)
+            {
+                // No longer a thin inlay: its flat back would cut away what it has just taken in.
+                parts[into].Insert = false;
+                parts[into].Parent = -1;
+                plan.InsertRegion[into] = -1;
+            }
             for (var at = 0; at < plan.NodePart.Length; at++) if (plan.NodePart[at] == from) plan.NodePart[at] = into;
             for (var i = 0; i < parts.Count; i++) if (parts[i].Parent == from) parts[i].Parent = into;
             plan.InsertRegion[from] = -1;
-            shared = Shared(plan);
+            intoOf[from] = into;
+            // What touched the small part now touches the part it went into.
+            if (shared.Remove(from, out var touched))
+                foreach (var (other, area) in touched)
+                {
+                    shared[other].Remove(from);
+                    if (other == into) continue;
+                    if (!shared.TryGetValue(into, out var mine)) shared[into] = mine = [];
+                    mine[other] = mine.GetValueOrDefault(other) + area;
+                    shared[other][into] = shared[other].GetValueOrDefault(into) + area;
+                }
         }
         var biggest = Enumerable.Range(0, parts.Count).OrderByDescending(p => parts[p].Volume).First();
         for (var changed = true; changed;)
@@ -735,9 +834,11 @@ public static class ColourSplit
             for (var p = 0; p < parts.Count; p++)
             {
                 var part = parts[p];
-                if (!part.Alive || part.Insert || p == biggest) continue;
+                if (!part.Alive || p == biggest) continue;
+                // An insert this small is a crumb: the gap round it leaves nothing to print or pick up.
+                if (part.Insert && part.Volume >= Math.Max(CrumbVolume, 27 * plan.Step * plan.Step * plan.Step)) continue;
                 var thin = Math.Min(part.Size.X, Math.Min(part.Size.Y, part.Size.Z)) < settings.Smallest;
-                if (part.Volume >= plan.TotalVolume * 0.02 && !thin) continue;
+                if (part.Volume >= plan.TotalVolume * (settings.Painted ? PaintedShare : 0.02) && !thin) continue;
                 var (into, _) = BiggestNeighbour(p);
                 if (into < 0) continue;
                 MergeInto(p, into);
@@ -749,12 +850,23 @@ public static class ColourSplit
             // The biggest part is never merged away: it is what the others join to.
             var biggestNow = Enumerable.Range(0, parts.Count).Where(p => parts[p].Alive).OrderByDescending(p => parts[p].Volume).First();
             var candidates = Enumerable.Range(0, parts.Count).Where(p => parts[p].Alive && p != biggestNow).ToList();
-            var small = candidates.Where(p => !parts[p].Insert).OrderBy(p => parts[p].Volume).FirstOrDefault(-1);
-            if (small < 0) small = candidates.OrderBy(p => parts[p].Volume).FirstOrDefault(-1);
+            // The smallest goes first, insert or not: a snowy roof matters more than one of many small dots.
+            var small = candidates.OrderBy(p => parts[p].Volume).FirstOrDefault(-1);
             if (small < 0) break;
             var (into, _) = BiggestNeighbour(small);
             if (into < 0) break;
             MergeInto(small, into);
+        }
+        // Count what was joined, by its colour and the colour it prints in now (following any chain of merges).
+        for (var p = 0; p < parts.Count; p++)
+        {
+            if (intoOf[p] < 0) continue;
+            var end = intoOf[p];
+            while (intoOf[end] >= 0 && intoOf[end] != end) end = intoOf[end];
+            var from = parts[p].Colour;
+            var into = parts[end].Colour;
+            if (from == into) continue;
+            plan.Joined[(from, into)] = plan.Joined.GetValueOrDefault((from, into)) + 1;
         }
     }
 
@@ -977,7 +1089,8 @@ public static class ColourSplit
 
     public sealed record Made(string Folder, List<MadePart> Parts, List<(int Colour, List<string> Names)> Plates, List<string> Warnings,
                               string AssembledPng, string PartsPng, List<(int Colour, string Png)> PlatePngs, double Seconds, double Volume, V Size,
-                              double PegSizeMm = PegSize, double? PegHeightMm = null);
+                              double PegSizeMm = PegSize, double? PegHeightMm = null,
+                              double SkinOverBefore = 0, double SkinOverAfter = 0, int SkinPoints = 0, int SkinMoved = 0);
 
     /// <summary>
     /// Cuts the model into colour parts, lays each one flat, and saves an STL per part, the assembled picture, the parts
@@ -996,12 +1109,29 @@ public static class ColourSplit
         var made = new List<MadePart>();
         var inPlace = new List<(SMesh Mesh, (byte R, byte G, byte B) Color)>();
         var flat = new List<(SMesh Mesh, (byte R, byte G, byte B) Color, int Part)>();
+        long skinPoints = 0, skinOverBefore = 0, skinOverAfter = 0;
+        var skinMoved = 0;
         for (var p = 0; p < plan.Parts.Count; p++)
         {
             ct.ThrowIfCancellationRequested();
             var part = plan.Parts[p];
             var (lo, hi) = plan.Bounds(p);
-            var pm = MeshField(x => plan.PartField(p, x), lo, hi, plan.Step, 2.2, ct);
+            SMesh pm;
+            try { pm = MeshField(x => plan.PartField(p, x), lo, hi, plan.Step, 2.2, ct); }
+            catch (InvalidOperationException) when (part.Insert)
+            {
+                // One inlay too thin to make must not cost the whole split.
+                plan.Warnings.Add($"The {part.Name} is too thin to make, so it is left out: its small pocket stays empty.");
+                continue;
+            }
+            if (settings.FitSurface)
+            {
+                var fit = FitSkin(plan, p, pm);
+                skinPoints += fit.Points;
+                skinOverBefore += fit.OverBefore;
+                skinOverAfter += fit.OverAfter;
+                skinMoved += fit.Moved;
+            }
             Trace?.Invoke($"  {part.Name} meshed {clock.Elapsed.TotalSeconds:0.0} s");
             var tint = palette[Math.Clamp(part.Colour - 1, 0, palette.Count - 1)];
             var colour = (tint.R, tint.G, tint.B);
@@ -1037,10 +1167,141 @@ public static class ColourSplit
             plates.Add((colour, mine.Select(f => plan.Parts[f.Part].Name).ToList()));
         }
         var size = mesh.Max - mesh.Min;
+        var warnings = plan.Warnings.ToList();
+        // The parts together are the model, less the gaps between them: anything much smaller means a piece is missing.
+        var kept = inPlace.Sum(x => Math.Abs(x.Mesh.Volume));
+        if (kept < plan.TotalVolume * 0.9)
+            warnings.Add(string.Format(CultureInfo.InvariantCulture, "The parts hold only {0:0}% of the model: look at the assembled picture for a missing piece before printing.", 100 * kept / plan.TotalVolume));
+        foreach (var ((from, into), count) in plan.Joined.OrderBy(k => k.Key.From).ThenBy(k => k.Key.Into))
+        {
+            var fromName = ColourName(palette[Math.Clamp(from - 1, 0, palette.Count - 1)]);
+            var intoName = ColourName(palette[Math.Clamp(into - 1, 0, palette.Count - 1)]);
+            warnings.Add(JoinedSentence(count, fromName, intoName));
+        }
+        plan.SkinPoints = (int)skinPoints;
+        plan.SkinMoved = skinMoved;
+        plan.SkinOverBefore = skinPoints > 0 ? (double)skinOverBefore / skinPoints : 0;
+        plan.SkinOverAfter = skinPoints > 0 ? (double)skinOverAfter / skinPoints : 0;
+        if (settings.FitSurface)
+            Log.Info($"Colour split {safe}: outer skin {plan.SkinOverBefore:P0} over 0.1 mm before, {plan.SkinOverAfter:P0} after; {skinMoved} of {skinPoints} vertices moved");
         Log.Info($"Cut {safe} into {made.Count} colour parts in {clock.Elapsed.TotalSeconds:0.0} s");
-        return new Made(folder, made, plates, plan.Warnings, assembled, partsPng, platePngs,
+        return new Made(folder, made, plates, warnings, assembled, partsPng, platePngs,
             clock.Elapsed.TotalSeconds, plan.TotalVolume, size, plan.PegSizeMm,
-            plan.PegHeightMm is { } need ? Math.Ceiling(need / 5) * 5 : null);
+            plan.PegHeightMm is { } need ? Math.Ceiling(need / 5) * 5 : null,
+            plan.SkinOverBefore, plan.SkinOverAfter, plan.SkinPoints, plan.SkinMoved);
+    }
+
+    /// <summary>"3 small orange patches print in black." A colour that was joined into another must not vanish quietly.</summary>
+    public static string JoinedSentence(int count, string fromColour, string intoColour) =>
+        $"{count} small {fromColour} {(count == 1 ? "patch prints" : "patches print")} in {intoColour}.";
+
+    /// <summary>The lines that say a colour was joined into another (from <see cref="JoinedSentence"/>), for the window.</summary>
+    public static List<string> JoinedLines(IEnumerable<string> warnings) =>
+        warnings.Where(w => System.Text.RegularExpressions.Regex.IsMatch(w, @"\bpatch(es print| prints) in ")).Distinct().ToList();
+
+    /// <summary>The nearest simple name for a colour (for the joined-colour sentence).</summary>
+    public static string ColourName(Rgb c)
+    {
+        (string Name, int R, int G, int B)[] names =
+        [
+            ("black", 0, 0, 0), ("white", 255, 255, 255), ("grey", 128, 128, 128), ("red", 220, 40, 40),
+            ("orange", 240, 130, 30), ("yellow", 245, 220, 50), ("green", 40, 160, 60), ("blue", 40, 90, 220),
+            ("purple", 130, 60, 180), ("pink", 240, 150, 180), ("brown", 130, 80, 40),
+        ];
+        var best = names[0];
+        var bestD = int.MaxValue;
+        foreach (var n in names)
+        {
+            var dr = c.R - n.R; var dg = c.G - n.G; var db = c.B - n.B;
+            var d = dr * dr + dg * dg + db * db;
+            if (d < bestD) { bestD = d; best = n; }
+        }
+        return best.Name;
+    }
+
+    /// <summary>
+    /// The outer skin's fit to the original model: measure the vertices that belong to the model's own outer surface
+    /// (not a cut face, pocket, peg or socket). When most are over 0.1 mm off, move them onto the nearest point of the
+    /// original surface, at most one grid step; put them back if a triangle turns over.
+    /// </summary>
+    static (int Points, int OverBefore, int OverAfter, int Moved) FitSkin(Plan plan, int part, SMesh pm)
+    {
+        var skin = new List<int>();
+        var isSkin = new bool[pm.Vertices.Count];
+        Parallel.For(0, isSkin.Length, i => isSkin[i] = IsSkin(plan, part, pm.Vertices[i]));
+        for (var i = 0; i < isSkin.Length; i++) if (isSkin[i]) skin.Add(i);
+        if (skin.Count == 0) return (0, 0, 0, 0);
+        int Over(List<int> which)
+        {
+            var n = 0;
+            Parallel.ForEach(which, i =>
+            {
+                plan.Shape.Nearest(pm.Vertices[i], out var d);
+                if (d > 0.1) Interlocked.Increment(ref n);
+            });
+            return n;
+        }
+        var before = Over(skin);
+        if (before * 2 <= skin.Count) return (skin.Count, before, before, 0);
+        var original = pm.Vertices.ToArray();
+        var moved = 0;
+        foreach (var i in skin)
+        {
+            var v = pm.Vertices[i];
+            var nearest = plan.Shape.Nearest(v, out var d);
+            if (d > 1e-6)
+            {
+                var delta = nearest - v;
+                pm.Vertices[i] = delta.Length <= plan.Step + 1e-6 ? nearest : v + delta.Normal * plan.Step;
+                moved++;
+            }
+        }
+        // Moving vertices can't open the part, but it can turn a small triangle over: put those corners back until none is.
+        for (var pass = 0; pass < 20 && moved > 0; pass++)
+        {
+            var back = new HashSet<int>();
+            foreach (var (a, b, c) in pm.Triangles)
+            {
+                var was = (original[b] - original[a]).Cross(original[c] - original[a]);
+                var now = (pm.Vertices[b] - pm.Vertices[a]).Cross(pm.Vertices[c] - pm.Vertices[a]);
+                if (was.Dot(now) >= 0) continue;
+                foreach (var i in new[] { a, b, c })
+                    if ((pm.Vertices[i] - original[i]).Length > 0) back.Add(i);
+            }
+            if (back.Count == 0) break;
+            foreach (var i in back) pm.Vertices[i] = original[i];
+            moved -= back.Count;
+        }
+        var after = moved > 0 ? Over(skin) : before;
+        return (skin.Count, before, after, moved);
+    }
+
+    static bool IsSkin(Plan plan, int part, V v)
+    {
+        var step = plan.Step;
+        if (Math.Abs(plan.Distance(v)) > 0.85 * step) return false;
+        // Boundary is negative inside the part; on a cut face it is -Gap, so this skips the faces near cuts.
+        if (plan.Boundary(part, v) + Join.Gap > -0.35 * step) return false;
+        foreach (var j in plan.Joints)
+        {
+            if (j.A != part && j.B != part) continue;
+            var rel = v - j.Join.At;
+            var h = rel.Dot(j.Join.Axis);
+            var radial = (rel - j.Join.Axis * h).Length;
+            if (Math.Abs(h) <= j.Join.Size + 1.0 + step && radial <= j.Join.Size / 2 + 1.0 + step) return false;
+        }
+        for (var r = 0; r < plan.InsertRegion.Length; r++)
+        {
+            var ir = plan.InsertRegion[r];
+            if (ir < 0) continue;
+            if (r != part && plan.Parts[r].Parent != part && plan.Parts[part].Parent != r) continue;
+            var rel = v - plan.PlaneAt[ir];
+            var h = rel.Dot(plan.PlaneNormal[ir]);
+            if (h > plan.PlaneDepth[ir] + step || h < -(plan.PlaneDepth[ir] + step)) continue;
+            var radial = (rel - plan.PlaneNormal[ir] * h).Length;
+            if (radial <= plan.PlaneRadius[ir] + step) return false;
+        }
+        return true;
     }
 
     static List<(SMesh Mesh, (byte R, byte G, byte B) Color)> Row(List<(SMesh Mesh, (byte R, byte G, byte B) Color, int Part)> parts, double gap)

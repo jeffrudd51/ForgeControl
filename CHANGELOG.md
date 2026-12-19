@@ -3,6 +3,27 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.54: Split Painted Models by Color
+
+### Highlights
+
+- **Split by colour.** The Convert window can now cut a painted model into parts of one color, each on a plate of its
+  own color, so it prints with far less waste. Pegs join the parts where there is room, and the rest are glued.
+- **See it before you use it.** Pictures show the model put together and the parts laid flat. Use the parts, or keep the
+  model painted. A big model can take up to about 15 minutes.
+- **Ask Claude to split one.** Claude can now split a painted 3MF as well as a model made from a picture.
+
+### Changes and fixes
+
+- The split works on one closed, painted model of up to 2 million triangles, and makes up to 24 parts. It tells you when
+  small details had to change color.
+- **Fixed:** Splitting a model made from a picture keeps the whole model, including shapes that lean to one side.
+- **Fixed:** Very small or thin color details no longer stop a split.
+
+### Clean-up
+
+- Faster color splitting, and more tests for it.
+
 ## 0.1.0-alpha.53: Kobra Filament Slots and Safer Prints
 
 ### Highlights

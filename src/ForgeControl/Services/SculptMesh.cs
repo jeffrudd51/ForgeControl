@@ -194,6 +194,24 @@ public static partial class Sculpt
             return (inside ? -d : d) * _scale;
         }
 
+        /// <summary>How far a point is from one triangle of the mesh this was made from, in world mm (never negative).</summary>
+        internal double To(V p, int triangle)
+        {
+            var q = _origin + (_turn?.ToLocal(p - _at) ?? p - _at) * (1 / _scale);
+            return Math.Sqrt(PointTriangle(q, _a[triangle], _b[triangle], _c[triangle], out _, out _, out _)) * _scale;
+        }
+
+        /// <summary>The nearest point on the model's outer surface to <paramref name="p"/>, in world mm, and its distance.</summary>
+        public V Nearest(V p, out double distance)
+        {
+            var q = _origin + (_turn?.ToLocal(p - _at) ?? p - _at) * (1 / _scale);
+            var d2 = Closest(q, double.PositiveInfinity, out var tri, out var bu, out var bv, out var bw);
+            if (tri < 0) { distance = double.PositiveInfinity; return p; }
+            var local = _a[tri] * bu + _b[tri] * bv + _c[tri] * bw;
+            distance = Math.Sqrt(d2) * _scale;
+            return ToWorld(local);
+        }
+
         /// <summary>The angle at <paramref name="at"/> in the triangle.</summary>
         static double Angle(V at, V b, V c) => Math.Acos(Math.Clamp((b - at).Normal.Dot((c - at).Normal), -1, 1));
 

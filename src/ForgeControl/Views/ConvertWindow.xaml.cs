@@ -37,6 +37,10 @@ public partial class ConvertWindow : Window
     ConvertSource? _src;
     readonly List<ColourRow> _rows = new();
     CancellationTokenSource? _cts;
+    PaintedModel.Summary? _paintedLook;
+    PaintedModel.Painted? _paintedSplit;
+    ColourSplit.Made? _paintedMade;
+    string? _paintedFolder;
 
     public static void Open(Window owner, string file, ProjectInfo? addTo = null, string? remoteAddTo = null) =>
         new ConvertWindow(file, addTo, remoteAddTo) { Owner = owner }.Show();
@@ -94,6 +98,7 @@ public partial class ConvertWindow : Window
                 ? $"{src.Colours.Count} colours: a U1 prints up to 4 on a plate, so plates that use more than 4 will be marked."
                 : "";
             await CheckSizeAsync();
+            await CheckPaintedAsync();
         }
         catch (Exception e)
         {
@@ -102,6 +107,219 @@ public partial class ConvertWindow : Window
             StatusText.Foreground = Colors2.Red;
         }
     }
+
+    /// <summary>Shows the painted panel when the project has a painted object: its colours, or why it can't be split.</summary>
+    async Task CheckPaintedAsync()
+    {
+        if (_src == null) return;
+        try
+        {
+            var look = await Task.Run(() => PaintedModel.Look(_src.File));
+            _paintedLook = look;
+            _paintedMade = null;
+            _paintedSplit = null;
+            _paintedFolder = null;
+            if (!look.HasPaint) { PaintedPanel.Visibility = Visibility.Collapsed; return; }
+            PaintedPanel.Visibility = Visibility.Visible;
+            PaintedPreview.Visibility = Visibility.Collapsed;
+            PaintedReason.Visibility = Visibility.Collapsed;
+            PaintedText.Visibility = Visibility.Visible;
+            UsePartsButton.Visibility = KeepPaintedButton.Visibility = Visibility.Collapsed;
+            if (look.CanSplit)
+            {
+                PaintedTitle.Text = $"Painted in {look.Colours} colours";
+                SplitColourButton.Visibility = Visibility.Visible;
+                SplitColourButton.IsEnabled = true;
+            }
+            else
+            {
+                PaintedTitle.Text = "Painted model";
+                PaintedText.Visibility = Visibility.Collapsed;
+                PaintedReason.Text = look.Reason ?? PaintedModel.NotPaintedSentence;
+                PaintedReason.Visibility = Visibility.Visible;
+                SplitColourButton.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"Couldn't look at the paint in {Path.GetFileName(_src.File)}", e);
+            PaintedPanel.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    async void SplitColour_Click(object sender, RoutedEventArgs e)
+    {
+        if (_src == null || _paintedLook is not { CanSplit: true, ObjectId: { } objectId }) return;
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        SplitColourButton.IsEnabled = ConvertButton.IsEnabled = false;
+        Progress.Visibility = Visibility.Visible;
+        Progress.IsIndeterminate = true;
+        StatusText.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        StatusText.Text = "Splitting the colours into parts… a big model can take several minutes.";
+        PaintedReason.Visibility = Visibility.Collapsed;
+        var file = _src.File;
+        var name = NameFor(file);
+        try
+        {
+            var dir = Path.Combine(ProjectConverter.WorkRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-colour");
+            Directory.CreateDirectory(dir);
+            var (made, painted) = await Task.Run(() =>
+            {
+                var p = PaintedModel.Read(file, objectId, PaintedModel.MaxTriangles, token);
+                // A painted download keeps more detail: a 0.25 mm grid (grown when needed) and up to 24 parts.
+                var settings = new ColourSplit.Settings(p.Colours.Count, 4, 0.25, ColourSplit.MostPaintedParts, FitSurface: true, Painted: true);
+                var m = ColourSplit.Make(name, p.Mesh, p.Slot, p.Colours, settings, dir, token);
+                return (m, p);
+            }, token);
+            _paintedMade = made;
+            _paintedSplit = painted;
+            _paintedFolder = dir;
+            AssembledImage.Source = PreviewImage(made.AssembledPng);
+            PartsImage.Source = PreviewImage(made.PartsPng);
+            PaintedPreview.Visibility = Visibility.Visible;
+            PaintedText.Visibility = Visibility.Collapsed;
+            SplitColourButton.Visibility = Visibility.Collapsed;
+            UsePartsButton.Visibility = KeepPaintedButton.Visibility = Visibility.Visible;
+            UsePartsButton.IsEnabled = KeepPaintedButton.IsEnabled = true;
+            var notes = ColourSplit.JoinedLines(made.Warnings);
+            if (painted.Unreadable > 0)
+                notes.Add($"{painted.Unreadable} painted spot{(painted.Unreadable == 1 ? "" : "s")} couldn't be read and print{(painted.Unreadable == 1 ? "s" : "")} in the model's main colour.");
+            if (notes.Count > 0)
+            {
+                PaintedReason.Text = string.Join(" ", notes);
+                PaintedReason.Visibility = Visibility.Visible;
+            }
+            StatusText.Text = "Look at the pictures: use the parts, or keep it painted.";
+            Log.Info($"Colour split for {Path.GetFileName(file)}: {made.Parts.Count} parts on {made.Plates.Count} plates in {made.Seconds:0} s, outer skin over 0.1 mm {made.SkinOverBefore:P0} before and {made.SkinOverAfter:P0} after, {made.SkinMoved} vertices moved");
+        }
+        catch (OperationCanceledException) { StatusText.Text = "Stopped."; }
+        catch (Exception ex)
+        {
+            PaintedTitle.Text = "Can't split by colour";
+            PaintedText.Visibility = Visibility.Collapsed;
+            PaintedReason.Text = ex.Message;
+            PaintedReason.Visibility = Visibility.Visible;
+            SplitColourButton.Visibility = Visibility.Collapsed;
+            StatusText.Text = "Can't split by colour: " + ex.Message;
+            Log.Warn($"Splitting the colours of {Path.GetFileName(file)} failed", ex);
+        }
+        finally
+        {
+            _cts = null;
+            Progress.Visibility = Visibility.Collapsed;
+            Progress.IsIndeterminate = true;
+            SplitColourButton.IsEnabled = true;
+            ConvertButton.IsEnabled = true;
+        }
+    }
+
+    async void UseParts_Click(object sender, RoutedEventArgs e)
+    {
+        if (_src == null || _paintedMade is not { } made || _paintedSplit is not { } painted
+            || PrinterBox.SelectedItem is not string machine || ProcessBox.SelectedItem is not string process) return;
+        UsePartsButton.IsEnabled = KeepPaintedButton.IsEnabled = SplitColourButton.IsEnabled = false;
+        ConvertButton.IsEnabled = PrinterBox.IsEnabled = ProcessBox.IsEnabled = Colours.IsEnabled = false;
+        Progress.Visibility = Visibility.Visible;
+        Progress.IsIndeterminate = true;
+        StatusText.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        StatusText.Text = "Making the project with one plate per colour…";
+        var oldRows = _rows.ToList();
+        var dir = _paintedFolder ?? Path.Combine(ProjectConverter.WorkRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-colour");
+        var name = NameFor(_src.File);
+        try
+        {
+            var presets = new List<string>();
+            var hexes = new List<string>();
+            var fallback = ProjectConverter.Filaments().FirstOrDefault() ?? "";
+            for (var k = 0; k < painted.Colours.Count; k++)
+            {
+                var idx = painted.SourceFilaments[k] - 1;
+                var preset = idx >= 0 && idx < oldRows.Count ? oldRows[idx].Preset : "";
+                if (preset.Length == 0) preset = fallback;
+                presets.Add(preset);
+                hexes.Add(painted.Colours[k].Hex);
+            }
+            var plates = made.Plates.Select(plate => (plate.Colour,
+                (IReadOnlyList<string>)made.Parts.Where(x => plate.Names.Contains(x.Name)).Select(x => x.Stl).ToList())).ToList();
+            var project = await ClaudeSlicer.ColourPlatesAsync(machine, name, plates, presets, hexes, dir);
+            var info = ProjectConverter.Inspect(project);
+            var newRows = new List<ColourRow>();
+            foreach (var c in info.Colours)
+            {
+                // Colour k of the new project is the painted model's filament SourceFilaments[k]: by place, because two
+                // filaments can share a colour and still be different materials.
+                var from = c.Index < painted.SourceFilaments.Count ? painted.SourceFilaments[c.Index] - 1 : 0;
+                var old = from >= 0 && from < oldRows.Count ? oldRows[from] : oldRows.FirstOrDefault();
+                if (old == null) continue;
+                newRows.Add(new ColourRow { Colour = c, Choices = old.Choices, Preset = old.Preset });
+            }
+            _rows.Clear();
+            _rows.AddRange(newRows);
+            Colours.ItemsSource = null;
+            Colours.ItemsSource = _rows;
+            _src = info;
+            Plates.ItemsSource = Thumbs(project, info.PlateNames);
+            var joined = ColourSplit.JoinedLines(made.Warnings);
+            StatusText.Text = "Each colour is its own part on its own plate. Check the pieces before printing." +
+                              (joined.Count > 0 ? " " + string.Join(" ", joined) : "");
+            PaintedPanel.Visibility = Visibility.Collapsed;
+            _paintedLook = null;
+            _paintedMade = null;
+            _paintedSplit = null;
+            _paintedFolder = null;
+            await CheckSizeAsync();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Couldn't make the colour project: " + ex.Message;
+            StatusText.Foreground = Colors2.Red;
+            Log.Warn($"Making the colour plates of {Path.GetFileName(_src.File)} failed", ex);
+            UsePartsButton.IsEnabled = KeepPaintedButton.IsEnabled = SplitColourButton.IsEnabled = true;
+        }
+        finally
+        {
+            Progress.Visibility = Visibility.Collapsed;
+            Progress.IsIndeterminate = true;
+            ConvertButton.IsEnabled = PrinterBox.IsEnabled = ProcessBox.IsEnabled = Colours.IsEnabled = true;
+            SplitColourButton.IsEnabled = true;
+        }
+    }
+
+    void KeepPainted_Click(object sender, RoutedEventArgs e)
+    {
+        _paintedMade = null;
+        _paintedSplit = null;
+        _paintedFolder = null;
+        PaintedPreview.Visibility = Visibility.Collapsed;
+        UsePartsButton.Visibility = KeepPaintedButton.Visibility = Visibility.Collapsed;
+        PaintedText.Visibility = Visibility.Visible;
+        PaintedReason.Visibility = Visibility.Collapsed;
+        SplitColourButton.Visibility = Visibility.Visible;
+        SplitColourButton.IsEnabled = true;
+        StatusText.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        StatusText.Text = "Kept as painted.";
+    }
+
+    static ImageSource? PreviewImage(string path)
+    {
+        try
+        {
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            b.UriSource = new Uri(path);
+            b.DecodePixelWidth = 360;
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch { return null; }
+    }
+
+    static string NameFor(string file) =>
+        NameCleaner.Clean(Regex.Replace(Path.GetFileNameWithoutExtension(file), @"[_ -]*snapmaker[-_ ]orca$", "", RegexOptions.IgnoreCase)
+                          .Replace('+', ' ').Trim());
 
     /// <summary>Shows the too-big panel when a model is bigger than the printer's build area (hides it when all fit).</summary>
     async Task CheckSizeAsync()
@@ -222,7 +440,7 @@ public partial class ConvertWindow : Window
     {
         if (_src == null || PrinterBox.SelectedItem is not string machine || ProcessBox.SelectedItem is not string process) return;
         _cts = new CancellationTokenSource();
-        ConvertButton.IsEnabled = PrinterBox.IsEnabled = ProcessBox.IsEnabled = Colours.IsEnabled = false;
+        ConvertButton.IsEnabled = PrinterBox.IsEnabled = ProcessBox.IsEnabled = Colours.IsEnabled = PaintedPanel.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = false;
         Progress.Maximum = 1;
@@ -271,7 +489,7 @@ public partial class ConvertWindow : Window
             tick.Stop();
             Progress.Visibility = Visibility.Collapsed;
             Progress.IsIndeterminate = true;   // Split to fit uses it too, with no steps to count
-            if (IsLoaded) ConvertButton.IsEnabled = PrinterBox.IsEnabled = ProcessBox.IsEnabled = Colours.IsEnabled = true;
+            if (IsLoaded) ConvertButton.IsEnabled = PrinterBox.IsEnabled = ProcessBox.IsEnabled = Colours.IsEnabled = PaintedPanel.IsEnabled = true;
         }
     }
 

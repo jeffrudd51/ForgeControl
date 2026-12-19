@@ -172,10 +172,10 @@ public static class ClaudeTools
                 ["tries"] = Num("Make 1 to 3 models from different seeds and keep the one whose front view matches the picture's outline best (default 1; each try takes 1–3 minutes)"),
             },
             "picture", "name", "height_mm"),
-        Tool("split_by_color", "Cut a model made from a picture into separate parts that each print in one filament, the way the big kits are made: no hand painting. The picture's colours become the parts, a small colour (an eye, a nose, a stripe) becomes an insert in a pocket, the inside is divided by the nearest colour, a 0.15 mm gap lets the parts fit, and a keyed peg under each shared face holds them together. Every part is laid flat and put on a plate of its own colour (one plate, one filament), and a project is made. Takes a minute or two. Answers with the parts, the plates, the joins and the warnings, plus pictures of the assembled model, the parts laid flat and each plate.",
+        Tool("split_by_color", "Cut a model painted in several colours into separate parts that each print in one filament, the way the big kits are made: no hand painting. Takes a model made from a picture (its colours come from the picture noted beside it) or a painted 3MF downloaded from MakerWorld or elsewhere (its paint_color / mmu_segmentation, read through the slicer's paint code). A small colour (an eye, a nose, a stripe) becomes an insert in a pocket, the inside is divided by the nearest colour, a 0.15 mm gap lets the parts fit, and a keyed peg under each shared face holds them together. Every part is laid flat and put on a plate of its own colour (one plate, one filament), and a project is made. Takes a minute or two for a model from a picture, up to about fifteen for a big painted download. Answers with the parts, the plates, the joins and the warnings, plus pictures of the assembled model, the parts laid flat and each plate.",
             new JsonObject
             {
-                ["model"] = Str("The model's path, or its file name as model_from_picture gave it (it must have its picture noted beside it, so it has colours)"),
+                ["model"] = Str("The model's path or file name: a model made from a picture (it must have its picture noted beside it), or a painted 3MF (one object, closed, painted in more than one filament)"),
                 ["colors"] = Num("Most filament colours to use, 2 to 6 (default 4)"),
                 ["smallest_mm"] = Num("A part thinner than this merges into its neighbour, 2 to 10 mm (default 4)"),
                 ["name"] = Str("A file name for the parts, e.g. \"fox parts\" (default: the model's name and \"parts\")"),
@@ -372,6 +372,60 @@ public static class ClaudeTools
         }
         Log.Info($"Claude {(kitFile != null ? "made kit" : "sculpted")} {Path.GetFileName(r.Stl)} ({model.Shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.Parts.Count)} part(s), {pieces.Count} colour piece(s)) in {made.Elapsed.TotalSeconds:0.0} s");
         return Sculpt.Describe(r);
+    }
+
+    /// <summary>split_by_color for a painted 3MF (not a model made from a picture).</summary>
+    static async Task<string> SplitPaintedAsync(string from, string objectId, JsonObject a, string named, string designs)
+    {
+        var inv = Inv;
+        var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? named + " parts") is { Length: > 0 } sn ? sn : named + " parts";
+        var smallest = a["smallest_mm"] is null ? 4 : N(a, "smallest_mm");
+        if (smallest is < 2 or > 10) throw new InvalidOperationException("smallest_mm is 2 to 10 mm.");
+        var painted = await Task.Run(() => PaintedModel.Read(from, objectId));
+        var palette = painted.Colours;
+        // A painted download keeps more detail: a 0.25 mm grid (grown when needed) and up to 24 parts.
+        var settings = new ColourSplit.Settings(palette.Count, smallest, 0.25, ColourSplit.MostPaintedParts, FitSurface: true, Painted: true);
+        var made = await Task.Run(() => ColourSplit.Make(safe, painted.Mesh, painted.Slot, palette, settings, designs));
+        var lines = new List<string> { ColourSplit.Describe(made, palette) };
+        if (painted.Unreadable > 0)
+            lines.Add(string.Format(inv, "{0} triangle{1} had an unreadable paint code and printed in the part's own filament.", painted.Unreadable, painted.Unreadable == 1 ? "" : "s"));
+        var printer = ModelPrinter(a);
+        var loaded = LoadedSpools(printer);
+        for (var p = 0; p < palette.Count; p++)
+        {
+            var spool = loaded.FirstOrDefault(l => l.Color is { } c && PictureColors.Difference(palette[p], c) < 30);
+            lines.Add(spool.Color is { } sc
+                ? $"Filament {p + 1} ({palette[p].Hex}) matches a loaded spool: {spool.Text}."
+                : $"Filament {p + 1} ({palette[p].Hex}) has no loaded spool close to it: load one, or every plate of that colour needs it.");
+        }
+        string? project = null;
+        if (printer != null)
+        {
+            var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
+            var presets = new List<string>();
+            var colours = new List<string>();
+            for (var p = 0; p < palette.Count; p++)
+            {
+                var spool = loaded.FirstOrDefault(l => l.Color is { } c && PictureColors.Difference(palette[p], c) < 30);
+                presets.Add(spool.Preset ?? pla ?? "");
+                colours.Add(palette[p].Hex);
+            }
+            if (presets.Any(f => f.Length == 0)) lines.Add("No project made: no filament preset to use for a colour.");
+            else
+                try
+                {
+                    var plates = made.Plates.Select(plate => (plate.Colour, (IReadOnlyList<string>)made.Parts.Where(x => plate.Names.Contains(x.Name)).Select(x => x.Stl).ToList())).ToList();
+                    project = await ClaudeSlicer.ColourPlatesAsync(printer, safe, plates, presets, colours, designs);
+                }
+                catch (Exception e)
+                {
+                    lines.Add($"No project made ({e.Message}). The parts and their pictures are ready on their own.");
+                    Log.Warn("Claude split: no plate project", e);
+                }
+        }
+        if (project != null) lines.Add($"Project with one plate per colour (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STLs.");
+        Log.Info($"Claude split {Path.GetFileName(from)} into {made.Parts.Count} colour parts from its paint ({made.Seconds:0} s)");
+        return string.Join("\n", lines);
     }
 
     static async Task<string> RunAsync(string name, JsonObject a)
@@ -674,8 +728,22 @@ public static class ClaudeTools
                 var designs = Path.Combine(ClaudeWorkspace.Folder, "designs");
                 var plain = Path.GetFileNameWithoutExtension(asked);
                 var named = ProjectStore.SafeName(plain) is { Length: > 0 } fixedName ? fixedName : plain;
-                var from = File.Exists(asked) ? asked : Path.Combine(designs, named + ".stl");
+                var from = File.Exists(asked) ? asked
+                    : Path.Combine(designs, named + (asked.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase) ? ".3mf" : ".stl"));
+                if (!File.Exists(from) && !from.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase))
+                {
+                    var alt = Path.Combine(designs, named + ".3mf");
+                    if (File.Exists(alt)) from = alt;
+                }
                 if (!File.Exists(from)) throw new InvalidOperationException($"There's no model at {from}.");
+                if (from.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase))
+                {
+                    var look = await Task.Run(() => PaintedModel.Look(from));
+                    if (!look.HasPaint) throw new InvalidOperationException(PaintedModel.NotPaintedSentence);
+                    if (look.Objects != 1 || look.Reason != null)
+                        throw new InvalidOperationException(look.Reason ?? PaintedModel.SeveralPartsSentence);
+                    return await SplitPaintedAsync(from, look.ObjectId!, a, named, designs);
+                }
                 var most = a["colors"] is null ? 4 : (int)N(a, "colors");
                 if (most is < 2 or > 6) throw new InvalidOperationException("colors is 2 to 6.");
                 var smallest = a["smallest_mm"] is null ? 4 : N(a, "smallest_mm");

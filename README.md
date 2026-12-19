@@ -260,6 +260,8 @@ your own presets:
   designer's when all your chosen filaments have a temperature for it, else your printer's (Textured PEI Plate). The
   usual import window follows: name it, look the plates over, **Create project**. The converted U1 project is kept in
   the project's `model` folder, so **Open in Forge Slicer** works for tweaks.
+- **Painted models:** **Split by colour** in the Convert window cuts a painted model into parts of one colour, each on
+  a plate of its own colour. Pegs join the parts where there is room, and the rest are glued.
 - **Too big for the bed:** the Convert window names any model bigger than the U1's build area. **Split to fit** cuts
   it into pieces that fit, with pin holes across each cut, and puts the extra pieces on new plates (print the pins
   plate too and glue them in). It works on single-part, single-colour models; for anything else, use Forge Slicer's

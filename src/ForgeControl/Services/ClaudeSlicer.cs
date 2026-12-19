@@ -282,7 +282,15 @@ public static class ClaudeSlicer
         SlicerProfiles.Reload();
         var machineName = SlicerProfiles.MachineFor(printer)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
-        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colours, folder, ct, NozzleSetup.Of(printer));
+        return await ColourPlatesAsync(machineName, name, plates, filamentPresets, colours, folder, ct, NozzleSetup.Of(printer));
+    }
+
+    /// <summary>Colour parts on their own plates for a printer preset named directly (as <see cref="PaintedProjectAsync"/> has).</summary>
+    public static async Task<string> ColourPlatesAsync(string machineName, string name, IReadOnlyList<(int Colour, IReadOnlyList<string> Stls)> plates,
+                                                       IReadOnlyList<string> filamentPresets, IReadOnlyList<string> colours, string folder, CancellationToken ct = default,
+                                                       IReadOnlyList<Nozzle?>? nozzles = null)
+    {
+        var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colours, folder, ct, nozzles);
         await Task.Run(() =>
         {
             var list = new JsonObject

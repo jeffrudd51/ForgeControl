@@ -43,7 +43,10 @@ public static class MeshSplit
     static (int U, int W) InPlane(int axis) => axis switch { 0 => (1, 2), 1 => (2, 0), _ => (0, 1) };
 
     /// <summary>The same mesh with identical vertices merged (3MF meshes from STLs often repeat them), degenerate triangles dropped.</summary>
-    public static TriMesh Weld(TriMesh m)
+    public static TriMesh Weld(TriMesh m) => Weld(m, out _);
+
+    /// <summary>As <see cref="Weld(TriMesh)"/>, and <paramref name="kept"/> is the index in <paramref name="m"/> of each triangle kept.</summary>
+    public static TriMesh Weld(TriMesh m, out int[] kept)
     {
         var map = new Dictionary<(long, long, long), int>();
         var o = new TriMesh();
@@ -55,11 +58,14 @@ public static class MeshSplit
             if (!map.TryGetValue(key, out var j)) map[key] = j = o.Add(v[0], v[1], v[2]);
             idx[i] = j;
         }
-        foreach (var t in m.T)
+        var keep = new List<int>(m.T.Count);
+        for (var t = 0; t < m.T.Count; t++)
         {
-            int a = idx[t[0]], b = idx[t[1]], c = idx[t[2]];
-            if (a != b && b != c && a != c) o.T.Add(new[] { a, b, c });
+            var tri = m.T[t];
+            int a = idx[tri[0]], b = idx[tri[1]], c = idx[tri[2]];
+            if (a != b && b != c && a != c) { o.T.Add(new[] { a, b, c }); keep.Add(t); }
         }
+        kept = keep.ToArray();
         return o;
     }
 
@@ -107,6 +113,22 @@ public static class MeshSplit
         foreach (var (a, b) in edges)
             if (!edges.Contains((b, a))) return false;
         return true;
+    }
+
+    /// <summary>No holes: every edge is used as often one way as the other. Unlike <see cref="IsClosed"/> this lets two
+    /// surfaces touch along an edge (four triangles on it), which many downloaded models do and which isn't a hole.</summary>
+    public static bool HasNoHoles(TriMesh m)
+    {
+        if (m.T.Count == 0) return false;
+        var edges = new Dictionary<(int, int), int>(m.T.Count * 3 / 2);
+        foreach (var t in m.T)
+            for (var k = 0; k < 3; k++)
+            {
+                int a = t[k], b = t[(k + 1) % 3];
+                var key = a < b ? (a, b) : (b, a);
+                edges[key] = edges.GetValueOrDefault(key) + (a < b ? 1 : -1);
+            }
+        return edges.Values.All(n => n == 0);
     }
 
     /// <summary>

@@ -34,6 +34,82 @@ public class ColourSplitTests
     }
 
     [Fact]
+    public void The_grid_knows_inside_from_outside_everywhere_and_is_exact_near_the_surface()
+    {
+        var mesh = Capsule(0.6, 40, 14);
+        var plan = ColourSplit.Create(mesh, Paint(mesh, p => p.Z < 20 ? 0 : 1), 2, new ColourSplit.Settings(2));
+        for (var k = 0; k < plan.Nz; k++)
+        for (var j = 0; j < plan.Ny; j++)
+        for (var i = 0; i < plan.Nx; i++)
+        {
+            var exact = plan.Distance(plan.Lo + new Sculpt.V(i, j, k) * plan.Step);
+            var grid = plan.Solid[plan.Index(i, j, k)];
+            Assert.Equal(exact < 0, grid < 0);
+            Assert.InRange(Math.Abs(grid) - Math.Abs(exact), -1e-4, Math.Abs(exact) < 2 * plan.Step ? 1e-4 : plan.Step);
+        }
+    }
+
+    [Fact]
+    public void Over_the_part_limit_the_small_dots_go_before_a_big_part()
+    {
+        // A ball with its top in a second colour, and six dots of that colour round its middle.
+        var mesh = Sphere(20, 0.7);
+        var slot = Paint(mesh, p => p.Z > 30 || Enumerable.Range(0, 6).Any(d =>
+            (p - new Sculpt.V(20 * Math.Cos(d * Math.PI / 3), 20 * Math.Sin(d * Math.PI / 3), 20)).Length < 2.5) ? 1 : 0);
+        var plan = ColourSplit.Create(mesh, slot, 2, new ColourSplit.Settings(2, 4, 0.6, MaxParts: 3, Painted: true));
+        Assert.Equal(3, plan.Parts.Count);
+        Assert.Equal(1, plan.Parts[plan.PartAt(new Sculpt.V(0, 0, 38))].Colour);
+    }
+
+    [Fact]
+    public void A_small_part_stays_when_the_owner_painted_it()
+    {
+        // The very top of a ball, under 2% of it: a model from a picture gives it up, a painted download keeps it.
+        var mesh = Sphere(20, 0.7);
+        var slot = Paint(mesh, p => p.Z > 39.4 ? 1 : 0);
+        Assert.Single(ColourSplit.Create(mesh, slot, 2, new ColourSplit.Settings(2, 4, 0.6)).Parts);
+        Assert.Equal(2, ColourSplit.Create(mesh, slot, 2, new ColourSplit.Settings(2, 4, 0.6, Painted: true)).Parts.Count);
+    }
+
+    [Fact]
+    public void An_insert_that_takes_in_its_neighbour_becomes_a_whole_part()
+    {
+        // A dot inside a disc, on top of a ball: over the limit, the dot joins the disc, which was an insert itself.
+        var mesh = Sphere(20, 0.5);
+        double R(Sculpt.V p) => p.Z < 20 ? 99 : Math.Sqrt(p.X * p.X + p.Y * p.Y);
+        var slot = Paint(mesh, p => R(p) < 1.8 ? 2 : R(p) < 3.6 ? 1 : 0);
+        var plan = ColourSplit.Create(mesh, slot, 3, new ColourSplit.Settings(3, 4, 0.4, MaxParts: 2, Painted: true));
+        Assert.Equal(2, plan.Parts.Count);
+        Assert.Contains((2, 1), plan.Joined.Keys);
+        for (var p = 0; p < plan.Parts.Count; p++)
+        {
+            Assert.Equal(plan.Parts[p].Insert, plan.InsertRegion[p] >= 0);
+            var made = BuildPart(plan, p);
+            Assert.True(made.Volume > plan.Parts[p].Volume * 0.6, $"{plan.Parts[p].Name}: {made.Volume:0} of {plan.Parts[p].Volume:0} mmÂ³");
+        }
+    }
+
+    [Fact]
+    public void A_lopsided_model_keeps_its_far_end_also_when_the_tip_is_joined_into_its_neighbour()
+    {
+        // A ball with a long arm: the middle of its mass is far from the middle of its box.
+        var mesh = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""
+            [{"type":"sphere","center":[0,0,20],"radius":20},{"type":"capsule","from":[0,10,30],"to":[0,60,60],"radius":4}]
+            """)!, 0, false, 0.8));
+        // The arm's tip has the bottom's colour and is too small for a part of its own, so it joins the arm.
+        var slot = Paint(mesh, p => p.Y > 54 || p.Z < 20 ? 0 : 1);
+        var plan = ColourSplit.Create(mesh, slot, 2, new ColourSplit.Settings(2));
+        Assert.Equal(2, plan.Parts.Count);
+        Assert.Equal(1, plan.Joined.Values.Sum());
+
+        var made = Enumerable.Range(0, plan.Parts.Count).Select(p => BuildPart(plan, p)).ToList();
+        Assert.InRange(made.Max(m => m.Max.Y), mesh.Max.Y - 0.5, mesh.Max.Y + 0.5);
+        Assert.InRange(made.Max(m => m.Max.Z), mesh.Max.Z - 0.5, mesh.Max.Z + 0.5);
+        Assert.InRange(made.Min(m => m.Min.Z), mesh.Min.Z - 0.5, mesh.Min.Z + 0.5);
+        Assert.InRange(made.Sum(m => m.Volume), mesh.Volume * 0.95, mesh.Volume * 1.01);
+    }
+
+    [Fact]
     public void A_capsule_painted_in_two_colours_comes_apart_with_a_peg_and_a_gap()
     {
         var mesh = Capsule();

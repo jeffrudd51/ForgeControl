@@ -44,24 +44,37 @@ public static class SplitToFit
 
     // ---- reading -----------------------------------------------------------------------------------
 
-    sealed class Obj
+    internal sealed class Obj
     {
         public string Id = "";
         public bool HasMesh;
         public bool Painted;
         public readonly List<double[]> V = new();
         public readonly List<int[]> T = new();
+        /// <summary>The paint code of each triangle, in the same order as <see cref="T"/>: null when it isn't painted.</summary>
+        public readonly List<string?> Paint = new();
         public readonly List<(string? Path, string Id, double[] M)> Comps = new();
     }
 
-    sealed class ModelFile
+    internal sealed class ModelFile
     {
         public string Unit = "millimeter";
         public readonly Dictionary<string, Obj> Objects = new();
         public readonly List<(string Id, double[] M)> Items = new();
     }
 
-    static ModelFile Read(ZipArchive zip, string path, bool triangles)
+    /// <summary>From a 3MF's unit name to millimetres (1 for a model already in mm).</summary>
+    internal static double UnitScale(string unit) => unit switch
+    {
+        "micron" => 0.001,
+        "centimeter" => 10,
+        "inch" => 25.4,
+        "foot" => 304.8,
+        "meter" => 1000,
+        _ => 1,
+    };
+
+    internal static ModelFile Read(ZipArchive zip, string path, bool triangles)
     {
         var entry = zip.GetEntry(path.TrimStart('/')) ?? throw new InvalidDataException($"The project is missing {path}.");
         using var s = entry.Open();
@@ -79,8 +92,19 @@ public static class SplitToFit
                 case "vertex": cur?.V.Add(new[] { D(r.GetAttribute("x")), D(r.GetAttribute("y")), D(r.GetAttribute("z")) }); break;
                 case "triangle":
                     if (cur == null) break;
-                    if (!string.IsNullOrEmpty(r.GetAttribute("paint_color")) || !string.IsNullOrEmpty(r.GetAttribute("slic3rpe:mmu_segmentation"))) cur.Painted = true;
-                    if (triangles) cur.T.Add(new[] { I(r.GetAttribute("v1")), I(r.GetAttribute("v2")), I(r.GetAttribute("v3")) });
+                    string? code = null;
+                    for (var a = 0; a < r.AttributeCount && code == null; a++)
+                    {
+                        r.MoveToAttribute(a);
+                        if (r.LocalName is "paint_color" or "mmu_segmentation") code = r.Value;
+                    }
+                    r.MoveToElement();
+                    if (!string.IsNullOrEmpty(code)) cur.Painted = true;
+                    if (triangles)
+                    {
+                        cur.T.Add(new[] { I(r.GetAttribute("v1")), I(r.GetAttribute("v2")), I(r.GetAttribute("v3")) });
+                        cur.Paint.Add(string.IsNullOrEmpty(code) ? null : code);
+                    }
                     break;
                 case "component":
                     cur?.Comps.Add((r.GetAttribute("path", ProductionNs), r.GetAttribute("objectid") ?? "", M(r.GetAttribute("transform"))));
@@ -95,7 +119,7 @@ public static class SplitToFit
     }
 
     /// <summary>A 3MF transform ("m00 m01 m02 m10 m11 m12 m20 m21 m22 tx ty tz"; row vectors: p' = p·M + t).</summary>
-    static double[] M(string? s)
+    internal static double[] M(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return Identity;
         var v = s.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -104,7 +128,7 @@ public static class SplitToFit
     }
 
     /// <summary>First <paramref name="a"/>, then <paramref name="b"/>.</summary>
-    static double[] Then(double[] a, double[] b)
+    internal static double[] Then(double[] a, double[] b)
     {
         var r = new double[12];
         for (var i = 0; i < 3; i++)
@@ -114,17 +138,17 @@ public static class SplitToFit
         return r;
     }
 
-    static double[] Apply(double[] m, double[] p) => new[]
+    internal static double[] Apply(double[] m, double[] p) => new[]
     {
         p[0] * m[0] + p[1] * m[3] + p[2] * m[6] + m[9],
         p[0] * m[1] + p[1] * m[4] + p[2] * m[7] + m[10],
         p[0] * m[2] + p[1] * m[5] + p[2] * m[8] + m[11],
     };
 
-    static double Det(double[] m) =>
+    internal static double Det(double[] m) =>
         m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
 
-    sealed class Loader(ZipArchive zip, bool triangles, bool cornersOnly = false)
+    internal sealed class Loader(ZipArchive zip, bool triangles, bool cornersOnly = false)
     {
         readonly Dictionary<string, ModelFile> _files = new(StringComparer.OrdinalIgnoreCase);
         public ModelFile File(string path)
@@ -170,10 +194,10 @@ public static class SplitToFit
     static List<string> PlateBlocks(string settings) =>
         Regex.Matches(settings, @"<plate>.*?</plate>", RegexOptions.Singleline).Select(m => m.Value).ToList();
 
-    static string? ObjectBlock(string settings, string id) =>
+    internal static string? ObjectBlock(string settings, string id) =>
         Regex.Match(settings, $@"<object id=""{id}""[^>]*>.*?</object>", RegexOptions.Singleline) is { Success: true } m ? m.Value : null;
 
-    static string NameOf(string settings, string id) =>
+    internal static string NameOf(string settings, string id) =>
         ObjectBlock(settings, id) is { } b && Regex.Match(b, @"<metadata key=""name"" value=""([^""]*)""") is { Success: true } n
             ? WebUtility(n.Groups[1].Value) : $"Object {id}";
 

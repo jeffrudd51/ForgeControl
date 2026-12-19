@@ -39,6 +39,32 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+            <!-- A painted model: split its colours into parts, one plate per colour. -->
+            <Border x:Name="PaintedPanel" Visibility="Collapsed" Margin="0,6,0,0" Padding="12,10" CornerRadius="6"
+                    Background="#26F2A900" BorderBrush="#66F2A900" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock x:Name="PaintedTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="PaintedText" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Text="Each colour becomes its own part on its own plate, with pegs to join them. Less waste, some gluing."/>
+                    <TextBlock x:Name="PaintedReason" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button x:Name="SplitColourButton" Content="Split by colour" Padding="14,4" Click="SplitColour_Click"
+                                ToolTip="Cut the painted model into one part per colour, each on its own plate, with pegs to join them"/>
+                        <Button x:Name="UsePartsButton" Content="Use the parts" Padding="14,4" Margin="8,0,0,0" Click="UseParts_Click" Visibility="Collapsed"/>
+                        <Button x:Name="KeepPaintedButton" Content="Keep it painted" Padding="14,4" Margin="8,0,0,0" Click="KeepPainted_Click" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <StackPanel x:Name="PaintedPreview" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+                        <StackPanel Margin="0,0,10,0">
+                            <Image x:Name="AssembledImage" Height="150" Stretch="Uniform"/>
+                            <TextBlock Text="Assembled" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <Image x:Name="PartsImage" Height="150" Stretch="Uniform"/>
+                            <TextBlock Text="Parts laid flat" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
