@@ -34,6 +34,16 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>What this printer offers, from its kind and its live object list.</summary>
     public PrinterFeatures Features { get => _features; private set { if (_features == value) return; _features = value; OnPropertyChanged(nameof(Features)); } }
     PrinterFeatures _features;
+    /// <summary>A Kobra's ACE gates from Rinkhals' mmu object; null on a U1 (MultiACE's ace object is used instead).</summary>
+    public MmuState? Mmu { get; private set; }
+    /// <summary>A Kobra's machine preset name ("Anycubic Kobra S1 0.4 nozzle"), from its reported settings; null if unknown.</summary>
+    public string? KobraMachine => IsKobra
+        ? SlicerProfiles.KobraMachine(_mr.DeviceType, J.Str(Obj("virtual_sdcard")?["printer_settings_id"]), Tools.FirstOrDefault()?.Nozzle?.Size)
+        : null;
+    /// <summary>The model a Kobra reports ("Anycubic Kobra S1"), or null.</summary>
+    public string? KobraModel => IsKobra
+        ? SlicerProfiles.KobraModel(_mr.DeviceType, J.Str(Obj("virtual_sdcard")?["printer_settings_id"]))
+        : null;
     public string Kind => _config.Kind;
     public string KindLabel => PrinterKind.Label(_config.Kind);
     public bool IsU1 => PrinterKind.IsU1(_config.Kind);
@@ -282,6 +292,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public bool CanCancel { get => _canCancel; private set => Set(ref _canCancel, value); }
     public bool Busy { get => _busy; private set => Set(ref _busy, value); }
     public string ErrorText { get => _error; private set => Set(ref _error, value); }
+    /// <summary>One plain sentence for an action this printer doesn't have (e.g. a U1 macro on a Kobra).</summary>
+    public void SayNotOffered() => ErrorText = "This printer doesn't offer that.";
 
     /// <summary>Raw state of the current job ("printing", "paused", …) for the window summary.</summary>
     public string JobState { get; private set; } = "";
@@ -378,49 +390,91 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         for (var i = 0; i < Tools.Count; i++)
         {
             var name = i == 0 ? "extruder" : $"extruder{i}";
-            Tools[i].Update(Obj(name), online && activeExtruder == name, taskConfig, i);
+            Tools[i].Update(Obj(name), online && activeExtruder == name, taskConfig, i, !IsKobra);
         }
 
-        // ACE units (only a printer that has MultiACE)
+        // ACE units: MultiACE's ace object on a U1, or Rinkhals' Happy Hare mmu object on a Kobra.
         var ace = Features.MultiAce ? Obj("ace") : null;
-        var aces = ace?["aces"] as JsonArray;
-        var n = aces?.Count ?? 0;
-        while (AceUnits.Count < n) AceUnits.Add(new AceUnitViewModel(this, AceUnits.Count));
-        while (AceUnits.Count > n) AceUnits.RemoveAt(AceUnits.Count - 1);
-        for (var u = 0; u < n; u++)
-            if (aces![u] is JsonObject unit)
-            {
-                var ui = u;
-                AceUnits[u].Update(unit, u, n, ace!["head_source"] as JsonObject, slot => SpoolAt($"{ui}_{slot}"));
-            }
+        if (Features.MultiAce)
+        {
+            Mmu = null;
+            var aces = ace?["aces"] as JsonArray;
+            var n = aces?.Count ?? 0;
+            while (AceUnits.Count < n) AceUnits.Add(new AceUnitViewModel(this, AceUnits.Count));
+            while (AceUnits.Count > n) AceUnits.RemoveAt(AceUnits.Count - 1);
+            for (var u = 0; u < n; u++)
+                if (aces![u] is JsonObject unit)
+                {
+                    var ui = u;
+                    AceUnits[u].Update(unit, u, n, ace!["head_source"] as JsonObject, slot => SpoolAt($"{ui}_{slot}"));
+                }
 
-        // One tile per toolhead, showing the ACE slot that feeds it. Slots feeding no head (a second ACE)
-        // are listed separately.
-        var attached = new HashSet<AceSlotViewModel>();
-        var headSource = ace?["head_source"] as JsonObject;
-        var multi = J.Str(ace?["mode"]) == "multi";
-        for (var i = 0; i < Tools.Count; i++)
-        {
-            int a = 0, s = i;
-            var failed = false;
-            if (headSource?[i.ToString()] is JsonObject src)
+            // One tile per toolhead, showing the ACE slot that feeds it. Slots feeding no head (a second ACE)
+            // are listed separately.
+            var attached = new HashSet<AceSlotViewModel>();
+            var headSource = ace?["head_source"] as JsonObject;
+            var multi = J.Str(ace?["mode"]) == "multi";
+            for (var i = 0; i < Tools.Count; i++)
             {
-                a = (int)(J.Num(src["ace_index"]) ?? 0);
-                s = (int)(J.Num(src["slot"]) ?? i);
-                failed = J.Bool(src["load_failed"]);
+                int a = 0, s = i;
+                var failed = false;
+                if (headSource?[i.ToString()] is JsonObject src)
+                {
+                    a = (int)(J.Num(src["ace_index"]) ?? 0);
+                    s = (int)(J.Num(src["slot"]) ?? i);
+                    failed = J.Bool(src["load_failed"]);
+                }
+                else if (!multi) { Tools[i].AttachSlot(null, n > 1); continue; }
+                var slot = a < AceUnits.Count && s < AceUnits[a].Slots.Count ? AceUnits[a].Slots[s] : null;
+                Tools[i].AttachSlot(slot, n > 1, failed);
+                if (slot != null) attached.Add(slot);
             }
-            else if (!multi) { Tools[i].AttachSlot(null, n > 1); continue; }
-            var slot = a < AceUnits.Count && s < AceUnits[a].Slots.Count ? AceUnits[a].Slots[s] : null;
-            Tools[i].AttachSlot(slot, n > 1, failed);
-            if (slot != null) attached.Add(slot);
+            var extra = AceUnits.SelectMany(u => u.Slots).Where(sl => !attached.Contains(sl)).ToList();
+            if (!extra.SequenceEqual(ExtraSlots))
+            {
+                ExtraSlots.Clear();
+                foreach (var sl in extra) ExtraSlots.Add(sl);
+            }
+            HasExtraSlots = ExtraSlots.Count > 0;
         }
-        var extra = AceUnits.SelectMany(u => u.Slots).Where(sl => !attached.Contains(sl)).ToList();
-        if (!extra.SequenceEqual(ExtraSlots))
+        else if (IsKobra && Features.Ace && Obj("mmu") is JsonObject mmuObj && MmuState.Read(mmuObj) is { } mmu)
         {
-            ExtraSlots.Clear();
-            foreach (var sl in extra) ExtraSlots.Add(sl);
+            Mmu = mmu;
+            var units = mmu.Units;
+            while (AceUnits.Count < units) AceUnits.Add(new AceUnitViewModel(this, AceUnits.Count));
+            while (AceUnits.Count > units) AceUnits.RemoveAt(AceUnits.Count - 1);
+            for (var u = 0; u < units; u++) AceUnits[u].UpdateMmu(mmu, u, units);
+
+            // The tools that point at a gate (ttg_map) show its slot; the rest are listed separately, read-only.
+            var attached = new HashSet<AceSlotViewModel>();
+            for (var i = 0; i < Tools.Count; i++)
+            {
+                AceSlotViewModel? slot = null;
+                if (mmu.GateForTool(i) is int g)
+                {
+                    var unit = g / 4;
+                    var index = g % 4;
+                    if (unit < AceUnits.Count && index < AceUnits[unit].Slots.Count) slot = AceUnits[unit].Slots[index];
+                }
+                Tools[i].AttachSlot(slot, units > 1);
+                if (slot != null) attached.Add(slot);
+            }
+            var extra = AceUnits.SelectMany(u => u.Slots).Where(sl => !attached.Contains(sl)).ToList();
+            if (!extra.SequenceEqual(ExtraSlots))
+            {
+                ExtraSlots.Clear();
+                foreach (var sl in extra) ExtraSlots.Add(sl);
+            }
+            HasExtraSlots = ExtraSlots.Count > 0;
         }
-        HasExtraSlots = ExtraSlots.Count > 0;
+        else
+        {
+            Mmu = null;
+            while (AceUnits.Count > 0) AceUnits.RemoveAt(AceUnits.Count - 1);
+            for (var i = 0; i < Tools.Count; i++) Tools[i].AttachSlot(null, false);
+            if (ExtraSlots.Count > 0) ExtraSlots.Clear();
+            HasExtraSlots = false;
+        }
 
         // Chamber light: on when any channel is lit.
         var led = (Obj("led cavity_led")?["color_data"] as JsonArray)?.FirstOrDefault() as JsonArray;

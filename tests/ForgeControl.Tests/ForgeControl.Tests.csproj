@@ -19,4 +19,9 @@
     <ProjectReference Include="..\..\src\ForgeControl\ForgeControl.csproj" />
   </ItemGroup>
 
+  <!-- Recorded printer files from the tester (no addresses, serials or tokens): Job 17's tests read them. -->
+  <ItemGroup>
+    <Content Include="Data\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

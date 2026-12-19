@@ -48,6 +48,27 @@ public static class PlateImporter
     public static bool LooksForeign(ImportedPlate p) =>
         p.PrinterModel.Length > 0 && !p.PrinterModel.Contains("U1", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The warning line for a plate sliced for another printer than the one picked in the Print window, or null when it
+    /// suits it. A U1 keeps its old wording; a Kobra names itself instead of "Snapmaker U1".
+    /// </summary>
+    public static string? ForeignWarning(string plateModel, bool kobra, string? kobraModel)
+    {
+        if (plateModel.Length == 0) return null;
+        if (kobra)
+        {
+            var name = string.IsNullOrWhiteSpace(kobraModel) ? "Anycubic Kobra" : kobraModel!;
+            if (string.Equals(plateModel.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) return null;   // not "S1 Max" on an S1
+            return $"\n⚠ Sliced for {Article(plateModel)}, not {Article(name)}.";
+        }
+        return plateModel.Contains("U1", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"\n⚠ Sliced for a {plateModel}, not a Snapmaker U1.";
+    }
+
+    static string Article(string name) =>
+        (name.Length > 0 && "AEIOUaeiou".Contains(name[0]) ? "an " : "a ") + name;
+
     // ---- .gcode.3mf ------------------------------------------------------------------------
 
     static string Stem(string path)

@@ -1,0 +1,1 @@
+﻿{"result": {"config_file": "rinkhals_gklib.cfg", "cpu_info": "1 core ARMv7 Processor rev 5 (v7l)", "device_type": "Anycubic Kobra S1", "group_id": 0, "hostname": "", "klipper_path": "", "log_file": "/tmp/gklib.log", "print_size": "250*250*250mm", "process_id": 900, "python_path": "", "software_version": "", "state": "ready", "state_message": "Printer is ready", "user_id": 0}}

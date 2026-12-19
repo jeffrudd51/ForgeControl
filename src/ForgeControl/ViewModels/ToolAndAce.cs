@@ -41,7 +41,7 @@ public sealed class ToolViewModel(string label) : ObservableObject
     /// <summary>The filament the printer reports for this head (its own record, without an ACE).</summary>
     public LoadedFilament PrinterFilament { get; private set; } = new(-1, 0, true, "", "Empty", null);
 
-    public void Update(JsonObject? extruder, bool active, JsonObject? taskConfig, int index)
+    public void Update(JsonObject? extruder, bool active, JsonObject? taskConfig, int index, bool highFlowAllowed = true)
     {
         var temp = J.Num(extruder?["temperature"]);
         var target = J.Num(extruder?["target"]) ?? 0;
@@ -49,7 +49,10 @@ public sealed class ToolViewModel(string label) : ObservableObject
         IsHeating = target > 0;
         TargetText = target > 0 ? $"→ {target:0}°" : "off";
         IsActive = active;
-        Nozzle = Services.Nozzle.Read(extruder);
+        var nozzle = Services.Nozzle.Read(extruder);
+        // A Kobra's nozzle is never High Flow.
+        if (!highFlowAllowed && nozzle is { HighFlow: true }) nozzle = nozzle with { HighFlow = false };
+        Nozzle = nozzle;
 
         var exists = J.Bool(J.At(taskConfig?["filament_exist"], index));
         var type = J.Str(J.At(taskConfig?["filament_type"], index)) ?? "";
@@ -105,7 +108,11 @@ public sealed class AceUnitViewModel : ObservableObject
     {
         Owner = owner;
         Index = index;
-        DryerCommand = new RelayCommand(() => Views.DryerWindow.Open(Owner, Index));
+        DryerCommand = new RelayCommand(() =>
+        {
+            if (!Owner.Features.MultiAce) { Owner.SayNotOffered(); return; }
+            Views.DryerWindow.Open(Owner, Index);
+        });
         UnloadAllCommand = new RelayCommand(() => Owner.UnloadAll());
         EjectAllCommand = new RelayCommand(() => Owner.EjectAll(Index));
     }
@@ -120,9 +127,21 @@ public sealed class AceUnitViewModel : ObservableObject
     public bool CanEject { get => _canEject; private set => Set(ref _canEject, value); }
     /// <summary>Unload all is for the whole printer: shown once, with the first ACE.</summary>
     public bool IsFirst => Index == 0;
+    /// <summary>Dryer, Unload all and Eject all are MultiACE's: a Kobra's slots are read-only.</summary>
+    public bool ShowControls => Owner.Features.MultiAce;
+    public bool ShowUnloadAll => Owner.Features.MultiAce && IsFirst;
+    public bool ShowEjectAll => Owner.Features.MultiAce && CanEject;
+    void NotifyShown()
+    {
+        OnPropertyChanged(nameof(ShowControls));
+        OnPropertyChanged(nameof(ShowUnloadAll));
+        OnPropertyChanged(nameof(ShowEjectAll));
+    }
 
-    string _title = "ACE", _climate = "", _dryer = "", _error = "", _aceTemp = "", _humidity = "";
+    string _title = "ACE", _climate = "", _dryer = "", _error = "", _aceTemp = "", _humidity = "", _ttg = "";
     public string Title { get => _title; private set => Set(ref _title, value); }
+    /// <summary>A Kobra: the ttg_map lines for this unit's slots ("T0 → ACE 1 slot 1").</summary>
+    public string TtgText { get => _ttg; private set => Set(ref _ttg, value); }
     public string ClimateText { get => _climate; private set => Set(ref _climate, value); }
     /// <summary>"ACE 49°" (or "ACE 2 49°" with several units).</summary>
     public string TempText { get => _aceTemp; private set => Set(ref _aceTemp, value); }
@@ -132,12 +151,35 @@ public sealed class AceUnitViewModel : ObservableObject
     public string ErrorText { get => _error; private set => Set(ref _error, value); }
     public ObservableCollection<AceSlotViewModel> Slots { get; } = new();
 
+    /// <summary>Fills this unit of 4 gates from a Kobra's mmu object (read-only).</summary>
+    public void UpdateMmu(MmuState mmu, int unitIndex, int unitCount)
+    {
+        Title = unitCount > 1 ? $"ACE {unitIndex + 1}" : "ACE";
+        TempText = Title;
+        ClimateText = "";
+        HumidityText = "";
+        DryerText = "";
+        ErrorText = "";
+        CanMove = false;
+        CanEject = false;
+        TtgText = mmu.TtgTextForUnit(unitIndex, Owner.Tools.Count);
+        var first = unitIndex * 4;
+        var count = Math.Clamp(mmu.NumGates - first, 0, 4);
+        while (Slots.Count < count) Slots.Add(new AceSlotViewModel(Owner, Index, Slots.Count));
+        while (Slots.Count > count) Slots.RemoveAt(Slots.Count - 1);
+        for (var i = 0; i < count; i++)
+            Slots[i].UpdateMmu(mmu.Gates[first + i], mmu.FeedsText(first + i, Owner.Tools.Count), unitCount > 1);
+        NotifyShown();
+    }
+
     public void Update(JsonObject unit, int unitIndex, int unitCount, JsonObject? headSource, Func<int, JsonObject?>? spoolFor = null)
     {
         var model = J.Str(unit["model"]) ?? "ACE";
         Title = unitCount > 1 ? $"{model} #{unitIndex + 1}" : model;
-        CanMove = Owner.CanMoveFilament;
+        CanMove = Owner.CanMoveFilament && Owner.Features.MultiAce;
         CanEject = Owner.CanEject;
+        TtgText = "";
+        NotifyShown();
 
         var connected = J.Bool(unit["connected"]);
         ErrorText = connected ? "" : "Not connected" + (J.Str(unit["connect_error"]) is { Length: > 0 } e ? $": {e}" : "");
@@ -191,7 +233,8 @@ public sealed class AceUnitViewModel : ObservableObject
 
 public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int index) : ObservableObject
 {
-    public string Label { get; } = $"Slot {index + 1}";
+    string _label = $"Slot {index + 1}";
+    public string Label => _label;
     public PrinterViewModel Owner { get; } = owner;
     public int AceIndex { get; } = aceIndex;
     public int SlotIndex { get; } = index;
@@ -233,6 +276,7 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
 
     public void Update(JsonObject? slot, double? gate, JsonObject? recorded, List<int> feeds, JsonObject? spool = null)
     {
+        SetLabel($"Slot {SlotIndex + 1}");
         var grams = PrinterViewModel.GramsLeft(spool);
         // A tracked spool's own record first (it has the type, which OpenSpool tags can't carry), then what MultiACE uses
         // (head_source: a hand-set entry wins over the RFID tag), else the ACE's own slot data.
@@ -279,5 +323,30 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
         ColorBrush = IsEmpty ? null : color;
         (Type, Brand, Subtype) = (IsEmpty ? "" : material, IsEmpty ? "" : brand, IsEmpty ? "" : sub);
         FeedsText = feeds.Count == 0 ? "" : "→ " + string.Join(", ", feeds.Order().Select(h => $"T{h}"));
+    }
+
+    void SetLabel(string label)
+    {
+        if (_label == label) return;
+        _label = label;
+        OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(Caption));
+    }
+
+    /// <summary>Fills this slot from a Kobra's mmu gate (read-only: no load, unload, lock or hand-set info).</summary>
+    public void UpdateMmu(MmuGate gate, string feedsText, bool severalUnits)
+    {
+        SetLabel(severalUnits ? $"ACE {AceIndex + 1} · slot {SlotIndex + 1}" : $"Slot {SlotIndex + 1}");
+        IsEmpty = gate.Empty;
+        Unknown = gate.Unknown;
+        Material = gate.Empty ? "Empty" : gate.UnknownStatus ? "Unknown" : gate.Unknown ? "Unknown filament" : gate.Display;
+        Detail = gate.Empty || gate.Unknown || gate.Vendor.Length == 0 ? "" : gate.Vendor;
+        (Type, Brand, Subtype) = gate.Empty || gate.Unknown ? ("", "", "") : (gate.Material, gate.Vendor, gate.Sub);
+        ColorBrush = gate.Empty || gate.Unknown ? null : Colors2.FromHex(gate.ColorHex);
+        FeedsText = feedsText;
+        GramsLeft = null;
+        Locked = false;
+        IsLow = false;
+        OnPropertyChanged(nameof(GramsText));
     }
 }

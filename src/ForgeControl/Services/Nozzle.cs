@@ -4,13 +4,13 @@ using ForgeControl.ViewModels;
 
 namespace ForgeControl.Services;
 
-/// <summary>One toolhead's nozzle: its diameter and whether it is a High Flow nozzle.</summary>
-public sealed record Nozzle(double Size, bool HighFlow)
+/// <summary>One toolhead's nozzle: its diameter, whether it is a High Flow nozzle, and whether it is hardened steel.</summary>
+public sealed record Nozzle(double Size, bool HighFlow, bool Hardened = false)
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    /// <summary>"0.4", "0.4 HF" or "0.8".</summary>
-    public string Text => Size.ToString("0.##", Inv) + (HighFlow ? " HF" : "");
+    /// <summary>"0.4", "0.4 HF", "0.4 HS" or "0.8".</summary>
+    public string Text => Size.ToString("0.##", Inv) + (HighFlow ? " HF" : Hardened ? " HS" : "");
 
     /// <summary>The same nozzle with its type, for a sentence: "0.4", "High Flow 0.4".</summary>
     public string Name => (HighFlow ? "High Flow " : "") + Size.ToString("0.##", Inv);
@@ -26,12 +26,19 @@ public sealed record Nozzle(double Size, bool HighFlow)
 
     public bool Same(Nozzle? other) => SameSize(other) && HighFlow == other!.HighFlow;
 
-    /// <summary>Reads the nozzle from a printer's extruder object; null until the printer reports its size.</summary>
+    /// <summary>
+    /// Reads the nozzle from a printer's extruder object; null until the printer reports its size. GoKlipper on a Kobra
+    /// writes <c>Nozzle_diameter</c> and <c>Nozzle_material</c> with a capital N; both spellings are read.
+    /// </summary>
     public static Nozzle? Read(JsonObject? extruder)
     {
-        if (extruder == null || !TrySize(extruder["nozzle_diameter"], out var size)) return null;
-        var type = (extruder["nozzle_volume_type"]?.ToString() ?? "").Trim().Trim('"');
-        return new Nozzle(size, string.Equals(type, "high_flow", StringComparison.OrdinalIgnoreCase));
+        if (extruder == null || !TrySize(extruder["nozzle_diameter"] ?? extruder["Nozzle_diameter"], out var size)) return null;
+        var type = (extruder["nozzle_volume_type"] ?? extruder["Nozzle_volume_type"] ?? extruder["nozzle_type"])?.ToString() ?? "";
+        type = type.Trim().Trim('"');
+        var material = (extruder["nozzle_material"] ?? extruder["Nozzle_material"])?.ToString() ?? "";
+        material = material.Trim().Trim('"');
+        var hardened = material.Contains("hardened", StringComparison.OrdinalIgnoreCase) || string.Equals(material, "HS", StringComparison.OrdinalIgnoreCase);
+        return new Nozzle(size, string.Equals(type, "high_flow", StringComparison.OrdinalIgnoreCase), hardened);
     }
 
     static bool TrySize(JsonNode? node, out double size)

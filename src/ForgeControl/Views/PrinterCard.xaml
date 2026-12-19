@@ -222,6 +222,7 @@
                                 <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                         <Button Command="{Binding DryerCommand}" Padding="9,3" Margin="6,0,0,0" FontSize="12"
+                                                Visibility="{Binding ShowControls, Converter={StaticResource BoolToVis}}"
                                                 ToolTip="{Binding Title, StringFormat='{}{0}: dryer and auto-dry'}" AutomationProperties.Name="Dryer">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE9CA;" Margin="0,1,5,0"/>
@@ -229,7 +230,7 @@
                                             </StackPanel>
                                         </Button>
                                         <Button Command="{Binding UnloadAllCommand}" Padding="9,3" Margin="6,0,0,0" FontSize="12"
-                                                IsEnabled="{Binding CanMove}" Visibility="{Binding IsFirst, Converter={StaticResource BoolToVis}}"
+                                                IsEnabled="{Binding CanMove}" Visibility="{Binding ShowUnloadAll, Converter={StaticResource BoolToVis}}"
                                                 ToolTip="Unload every toolhead back to the ACE" AutomationProperties.Name="Unload all">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE74B;" Margin="0,1,5,0"/>
@@ -237,7 +238,7 @@
                                             </StackPanel>
                                         </Button>
                                         <Button Command="{Binding EjectAllCommand}" Padding="9,3" Margin="6,0,0,0" FontSize="12"
-                                                IsEnabled="{Binding CanMove}" Visibility="{Binding CanEject, Converter={StaticResource BoolToVis}}"
+                                                IsEnabled="{Binding CanMove}" Visibility="{Binding ShowEjectAll, Converter={StaticResource BoolToVis}}"
                                                 ToolTip="{Binding Title, StringFormat='{}Wind every spool out of {0} (toolheads it feeds are unloaded first)'}"
                                                 AutomationProperties.Name="Eject all">
                                             <StackPanel Orientation="Horizontal">
@@ -257,6 +258,8 @@
                                     <TextBlock Text="{Binding DataContext.ChamberText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="13" Margin="0,3,16,3"
                                                Visibility="{Binding IsFirst, Converter={StaticResource BoolToVis}}"/>
                                     <TextBlock Text="{Binding TempText}" FontSize="13" Margin="0,3,16,3"/>
+                                    <TextBlock Text="{Binding TtgText}" FontSize="13" Margin="0,3,16,3"
+                                               Visibility="{Binding TtgText, Converter={StaticResource TextToVis}}"/>
                                     <TextBlock Text="{Binding HumidityText}" FontSize="13" Margin="0,3,16,3"
                                                Visibility="{Binding HumidityText, Converter={StaticResource TextToVis}}"/>
                                     <TextBlock Text="{Binding ErrorText}" Foreground="#FFE5484D" FontSize="12" Margin="0,3,12,3"
@@ -371,6 +374,8 @@
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Material}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding Caption}" Style="{StaticResource Caption}"/>
+                                        <TextBlock Text="{Binding FeedsText}" Style="{StaticResource Caption}"
+                                                   Visibility="{Binding FeedsText, Converter={StaticResource TextToVis}}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Button>

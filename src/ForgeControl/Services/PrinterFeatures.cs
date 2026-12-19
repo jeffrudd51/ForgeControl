@@ -29,7 +29,7 @@ public sealed record PrinterFeatures(bool MultiAce, bool Ace, bool WebRtcCamera,
             Ace: !u1 && set.Contains("mmu"),
             WebRtcCamera: u1,
             Calibration: u1,
-            NozzleCheck: u1,
+            NozzleCheck: true,   // Job 17: a Kobra checks the plate's nozzle too (the S1 stops a 0.2 file on a 0.4)
             Console: true,
             Macros: true,
             Files: true,

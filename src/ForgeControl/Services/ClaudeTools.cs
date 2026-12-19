@@ -319,7 +319,7 @@ public static class ClaudeTools
         string? note = null;
         if (colors.Count > 1 || model.HasParts || model.Picture != null)
         {
-            printer = a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
+            printer = a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p) != null);
             if (printer == null) note = "no printer has a slicer printer preset";
             else
             {
@@ -829,7 +829,7 @@ public static class ClaudeTools
 
     /// <summary>The printer a model is made for: the one asked for, or the first that has a slicer printer preset.</summary>
     static PrinterViewModel? ModelPrinter(JsonObject a) =>
-        a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p.Host) != null);
+        a["printer"] is not null ? FindPrinter(a) : Printers.FirstOrDefault(p => SlicerProfiles.MachineFor(p) != null);
 
     /// <summary>The build size of a printer's slicer preset (width, depth, height in mm), or null when it can't be read.</summary>
     static (double W, double D, double H)? BedFor(PrinterViewModel? printer)
@@ -837,7 +837,7 @@ public static class ClaudeTools
         if (printer == null) return null;
         try
         {
-            if (SlicerProfiles.MachineFor(printer.Host) is not { } machine) return null;
+            if (SlicerProfiles.MachineFor(printer) is not { } machine) return null;
             var bed = SplitToFit.BedOf(SlicerProfiles.Flatten("machine", machine));
             return (bed[0], bed[1], bed[2]);
         }

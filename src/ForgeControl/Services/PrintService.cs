@@ -15,6 +15,17 @@ public static class FilamentCheck
 {
     public static LoadedFilament LoadedFor(PrinterViewModel p, int tool)
     {
+        // A Kobra (Rinkhals): the slicer's tool goes to the gate ttg_map points at. Never MultiACE's slot code.
+        if (p.IsKobra)
+        {
+            if (tool < 0 || p.Mmu is not { } mmu || mmu.GateForTool(tool) is not int gateIndex
+                || mmu.Gates.ElementAtOrDefault(gateIndex) is not { } mmuGate)
+                return new LoadedFilament(-1, Math.Max(0, tool), true, "", "Empty", null);
+            var usable = mmuGate.Loaded && mmuGate.HasFilament;
+            var gateText = mmuGate.Empty ? "Empty" : mmuGate.Unknown ? "Unknown filament" : mmuGate.Display;
+            return new LoadedFilament(gateIndex / 4, gateIndex % 4, !usable, usable ? mmuGate.Material : "", gateText,
+                                      usable ? Colors2.FromHex(mmuGate.ColorHex) : null);
+        }
         var ace = p.Ace;
         // No ACE on this printer: filament is loaded by hand, and the printer keeps its own record per head.
         if ((ace?["aces"] as JsonArray) is not { Count: > 0 })
@@ -70,12 +81,36 @@ public static class FilamentCheck
     {
         var now = LoadedFor(p, f.Tool);
         var need = Colors2.FromHex(f.Color);
+        if (p.IsKobra) return CompareKobra(p, f, now, need);
         if (now.Empty) return new(f, now, false, "✗ Slot is empty", Colors2.Red);
         if (!string.Equals(Material(now.Type), Material(f.Type), StringComparison.OrdinalIgnoreCase))
             return new(f, now, false, $"⚠ Different material ({f.Type} needed)", Colors2.Amber);
         if (need != null && now.Color is SolidColorBrush nc && Distance(need.Color, nc.Color) > 70)
             return new(f, now, true, $"✓ {Material(now.Type)}, another color", Colors2.Green);   // the color is your choice
         return new(f, now, true, $"✓ {Material(now.Type)}", Colors2.Green);
+    }
+
+    /// <summary>
+    /// A Kobra: the plate's filament against the gate its tool (ttg_map) points at, with the usual material rules and
+    /// a sentence that names the gate. ForgeControl doesn't change the map yet.
+    /// </summary>
+    static FilamentMatch CompareKobra(PrinterViewModel p, FilamentInfo f, LoadedFilament now, SolidColorBrush? need)
+    {
+        var head = $"T{f.Tool}";
+        if (p.Mmu is not { } mmu || mmu.GateForTool(f.Tool) is not int g || mmu.Gates.ElementAtOrDefault(g) is not { } gate)
+            return new(f, now, false, $"{head} doesn't point at an ACE slot on this printer.", Colors2.Red);
+        var slot = MmuState.SlotName(g);
+        if (gate.Empty)
+            return new(f, now, false, $"{head} points at {slot}, which is empty. Load it, or point {head} at another slot on the printer.", Colors2.Red);
+        if (gate.UnknownStatus)
+            return new(f, now, false, $"{head} points at {slot}, whose state the printer can't say (gate status {gate.Status.ToString("0", System.Globalization.CultureInfo.InvariantCulture)}).", Colors2.Amber);
+        if (!gate.HasFilament)
+            return new(f, now, false, $"{head} points at {slot}, which has an unknown filament (no tag). Load it, or point {head} at another slot on the printer.", Colors2.Amber);
+        if (!string.Equals(Material(gate.Material), Material(f.Type), StringComparison.OrdinalIgnoreCase))
+            return new(f, now, false, $"{head} points at {slot}, which has {gate.Display}: different material ({f.Type} needed).", Colors2.Amber);
+        if (need != null && now.Color is SolidColorBrush nc && Distance(need.Color, nc.Color) > 70)
+            return new(f, now, true, $"{head} points at {slot}: ✓ {Material(now.Type)}, another color", Colors2.Green);
+        return new(f, now, true, $"{head} points at {slot}: ✓ {Material(now.Type)}", Colors2.Green);
     }
 
     /// <summary>All filaments a set of plates needs, one per toolhead (the first plate that uses a toolhead wins).</summary>
@@ -241,8 +276,9 @@ public static class PrintService
         // Never print a gcode on a head with a different nozzle than it was sliced for; unknown lets it through with a warning.
         // Whole files can be large, so read the gcode off the UI thread (the nozzles are read here first).
         var nozzles = NozzleSetup.Of(p);
-        var nozzle = p.Features.NozzleCheck
-            ? await Task.Run(() => NozzleCheck.Check(localGcode, p.Name, nozzles))
+        var (kobra, kobraModel) = (p.IsKobra, p.KobraModel);
+        var nozzle = kobra ? await Task.Run(() => KobraCheck.Check(localGcode, kobraModel, NozzleSetup.At(nozzles, 0)))
+            : p.Features.NozzleCheck ? await Task.Run(() => NozzleCheck.Check(localGcode, p.Name, nozzles))
             : new NozzleVerdict(null, null);
         if (nozzle.Refusal != null) throw new InvalidOperationException(nozzle.Refusal);
         if (nozzle.Warning != null)

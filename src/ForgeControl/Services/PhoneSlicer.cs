@@ -167,7 +167,7 @@ public static class PhoneSlicer
                 return new PhoneSliceHead(h, l.Empty ? "" : l.Text, Hex(l.Color), l.Empty ? "" : l.Type, l.Empty ? null : FilamentPicks.PresetFor(l));
             }).ToList();
             var why = SlicerProfiles.Exe is null ? $"{SlicerProfiles.SlicerName} isn't set up on the server."
-                : SlicerProfiles.MachineFor(p.Host) is null ? $"No printer preset in {SlicerProfiles.SlicerName} sends to {p.Name}." : null;
+                : SlicerProfiles.MachineFor(p) is null ? $"No printer preset in {SlicerProfiles.SlicerName} sends to {p.Name}." : null;
             return new PhoneSlicePrinter(p.Name, why, heads);
         }).ToList();
         var (processes, filaments, types) = await Task.Run(() =>
@@ -227,7 +227,7 @@ public static class PhoneSlicer
         if (Busy) return "It's slicing already.";
         if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } printer) return $"There's no printer called {r.Printer}.";
         if (SlicerProfiles.Exe is null) return $"{SlicerProfiles.SlicerName} isn't set up on the server.";
-        if (SlicerProfiles.MachineFor(printer.Host) is null) return $"No printer preset in {SlicerProfiles.SlicerName} sends to {printer.Name}.";
+        if (SlicerProfiles.MachineFor(printer) is null) return $"No printer preset in {SlicerProfiles.SlicerName} sends to {printer.Name}.";
         if (string.IsNullOrWhiteSpace(r.Process)) return "Pick a print profile.";
         if (r.Colours.Count != _colours.Count || r.Colours.Any(c => string.IsNullOrWhiteSpace(c.Preset)))
             return "Pick a filament for each colour.";
@@ -264,7 +264,7 @@ public static class PhoneSlicer
             if (_kind == "project")
             {
                 var src = await Task.Run(() => ProjectConverter.Inspect(file));
-                var machine = SlicerProfiles.MachineFor(printer.Host)!;
+                var machine = SlicerProfiles.MachineFor(printer)!;
                 var result = await ProjectConverter.ConvertAsync(src, machine, r.Process, r.Colours.Select(c => c.Preset.Trim()).ToList(),
                                                                  progress, cts.Token, Changes(r));
                 (gcodes, names, project) = (result.Gcodes, result.PlateNames, result.Project);

@@ -3,6 +3,27 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.53: Kobra Filament Slots and Safer Prints
+
+### Highlights
+
+- **The ACE on a Kobra's card.** An Anycubic Kobra's card now shows the filament in every ACE slot, with its material,
+  color and brand, the nozzle it has, and the printer's own message when something is wrong.
+- **Checks before a Kobra prints.** ForgeControl checks that the slot a print uses has filament of the right material,
+  and refuses a file made for another printer model or another nozzle, or one with more than one color. Color prints
+  on a Kobra come later.
+- **Slice for a Kobra.** Forge Slicer now includes Anycubic's printer, filament and print profiles. The Kobra S1 has
+  one for the 0.4 nozzle.
+
+### Changes and fixes
+
+- A hardened steel nozzle is shown as HS next to its size.
+- The printer report now includes the printer's model.
+
+### Clean-up
+
+- Code clean-up and more tests for Kobra printers.
+
 ## 0.1.0-alpha.52: Anycubic Kobra Printers, First Steps
 
 ### Highlights

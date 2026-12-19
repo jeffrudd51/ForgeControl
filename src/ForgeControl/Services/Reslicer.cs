@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -117,9 +117,12 @@ public static class Reslicer
         var gcode = project.PlateGcode(plate);
         if (!File.Exists(gcode)) { plan.Problem = "The gcode file is missing."; return plan; }
         var s = plan.Sliced = GcodeSettings.Read(gcode);
-        plan.TargetMachine = SlicerProfiles.MachineFor(printer.Host);
+        plan.TargetMachine = SlicerProfiles.MachineFor(printer);
 
         var sliced = s.Printer.Length > 0 ? SlicerProfiles.Pretty(s.Printer) : "unknown profile";
+
+        // A Kobra only takes a plate sliced for its own model: never another printer's gcode with its Z moved.
+        if (KobraCheck.PlateProblem(project, plate, printer) is { } other) { plan.Problem = other; return plan; }
 
         // You changed the project in the slicer after this plate was sliced (Open in slicer → Save): print what you saved,
         // re-sliced for this printer, even when it's the printer the plate was sliced for.
@@ -133,13 +136,15 @@ public static class Reslicer
             return plan;
         }
 
-        var machineChanged = plan.TargetMachine != null && s.Printer.Length > 0 && plan.TargetMachine != s.Printer;
+        // (A Kobra plate of the same model is sent as sliced, whatever its printer preset is called.)
+        var machineChanged = !printer.IsKobra && plan.TargetMachine != null && s.Printer.Length > 0 && plan.TargetMachine != s.Printer;
         (plan.SourceProject, plan.SourcePlate) = FindProject(project, plate, s);
         var canReslice = plan.SourceProject != null && SlicerProfiles.Exe != null && plan.TargetMachine != null;
         if (!machineChanged)
         {
             plan.Action = ReslicePlan.Mode.AsSliced;
-            plan.Summary = plan.TargetMachine == null
+            plan.Summary = printer.IsKobra ? $"Sliced for this printer's model ({sliced}): sent as it is."
+                : plan.TargetMachine == null
                 ? $"Sent as sliced ({sliced}). No {SlicerProfiles.SlicerName} printer profile has {printer.Host} as its print host, so it can't be matched."
                 : $"Sliced with this printer's profile ({sliced}): sent as it is.";
             return plan;
@@ -305,7 +310,8 @@ public static class Reslicer
     /// </summary>
     public static async Task<ProjectInfo?> UpdateFromSavedAsync(ProjectInfo project, int plate, PrinterViewModel printer, IProgress<string>? status = null)
     {
-        if (SavedSince(project, plate) is not { } saved || SlicerProfiles.Exe == null || SlicerProfiles.MachineFor(printer.Host) is not { } machine) return null;
+        if (SavedSince(project, plate) is not { } saved || SlicerProfiles.Exe == null || SlicerProfiles.MachineFor(printer) is not { } machine) return null;
+        if (KobraCheck.PlateProblem(project, plate, printer) is { } other) throw new InvalidOperationException(other);
         var original = project.PlateGcode(plate);
         status?.Report($"Updating this plate from your {SlicerProfiles.SlicerName} project (saved {File.GetLastWriteTime(saved.File):MMM d, h:mm tt})…");
         var plan = new ReslicePlan

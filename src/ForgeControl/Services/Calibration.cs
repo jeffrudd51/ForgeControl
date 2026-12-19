@@ -222,7 +222,7 @@ public static class Calibration
 
     /// <summary>Your slicer printer profile for this printer, or why there isn't one.</summary>
     public static string MachineFor(PrinterViewModel printer) =>
-        SlicerProfiles.MachineFor(printer.Host)
+        SlicerProfiles.MachineFor(printer)
         ?? throw new InvalidOperationException($"No {SlicerProfiles.SlicerName} printer profile sends to {printer.Name} ({printer.Host}). " +
                                                $"Set its address as the profile's print host in {SlicerProfiles.SlicerName}.");
 

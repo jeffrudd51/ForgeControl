@@ -34,7 +34,7 @@ public static class ClaudeSlicer
         var lines = new List<string> { "Printers (printer preset, then the filament preset for each loaded spool):" };
         foreach (var p in printers)
         {
-            var machine = SlicerProfiles.MachineFor(p.Host);
+            var machine = SlicerProfiles.MachineFor(p);
             var heads = Enumerable.Range(0, p.Tools.Count > 0 ? p.Tools.Count : 4).Select(h =>
             {
                 var l = FilamentCheck.LoadedFor(p, h);
@@ -99,7 +99,7 @@ public static class ClaudeSlicer
         if (!Models.Contains(Path.GetExtension(model).ToLowerInvariant()))
             throw new InvalidOperationException($"{SlicerProfiles.SlicerName} loads {string.Join(", ", Models)} files.");
         SlicerProfiles.Reload();
-        var machineName = SlicerProfiles.MachineFor(printer.Host)
+        var machineName = SlicerProfiles.MachineFor(printer)
             ?? throw new InvalidOperationException($"No printer preset sends to {printer.Name} ({printer.Host}): set one's print host to {printer.Host} in {SlicerProfiles.SlicerName}.");
 
         // Which toolheads, and the preset for each: as asked, else from the spool loaded there (read here, on the UI thread).
@@ -216,7 +216,7 @@ public static class ClaudeSlicer
                                              IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default)
     {
         SlicerProfiles.Reload();
-        var machineName = SlicerProfiles.MachineFor(printer.Host)
+        var machineName = SlicerProfiles.MachineFor(printer)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
         return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct, NozzleSetup.Of(printer));
     }
@@ -226,7 +226,7 @@ public static class ClaudeSlicer
                                              IReadOnlyList<string> filamentPresets, string folder, CancellationToken ct = default)
     {
         SlicerProfiles.Reload();
-        var machineName = SlicerProfiles.MachineFor(printer.Host)
+        var machineName = SlicerProfiles.MachineFor(printer)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
         return AssembleAsync(machineName, name, pieces, filamentPresets, folder, ct, NozzleSetup.Of(printer));
     }
@@ -280,7 +280,7 @@ public static class ClaudeSlicer
                                                        IReadOnlyList<string> filamentPresets, IReadOnlyList<string> colours, string folder, CancellationToken ct = default)
     {
         SlicerProfiles.Reload();
-        var machineName = SlicerProfiles.MachineFor(printer.Host)
+        var machineName = SlicerProfiles.MachineFor(printer)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
         var (safe, work) = await PrepareAsync(machineName, name, filamentPresets, colours, folder, ct, NozzleSetup.Of(printer));
         await Task.Run(() =>
@@ -321,7 +321,7 @@ public static class ClaudeSlicer
                                                    IReadOnlyList<string> colors, string folder, CancellationToken ct = default)
     {
         SlicerProfiles.Reload();
-        var machineName = SlicerProfiles.MachineFor(printer.Host)
+        var machineName = SlicerProfiles.MachineFor(printer)
             ?? throw new InvalidOperationException($"no printer preset sends to {printer.Name}");
         return PaintedProjectAsync(machineName, name, painted3mf, filamentPresets, colors, folder, ct, NozzleSetup.Of(printer));
     }

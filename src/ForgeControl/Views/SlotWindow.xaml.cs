@@ -59,15 +59,27 @@ public partial class SlotWindow : Window
         Title = $"{p.Name} · Filament";
         MaxHeight = SystemParameters.WorkArea.Height - 40;
         QueueList.ItemsSource = p.Moves;
+        if (p.IsKobra)
+        {
+            // Read-only: what Rinkhals' mmu object says. No MultiACE commands, no editing.
+            WhatGroup.Visibility = PresetGrid.Visibility = InfoGrid.Visibility = Visibility.Collapsed;
+            GramsLabel.Visibility = GramsRow.Visibility = Visibility.Collapsed;
+            EditButtons.Visibility = Visibility.Collapsed;
+            PathGroup.Visibility = PathInfo.Visibility = PathButtons.Visibility = Visibility.Collapsed;
+            LockBox.Visibility = Visibility.Collapsed;
+            InfoStatus.Visibility = Visibility.Collapsed;
+            UnloadCheckedButton.Visibility = LoadCheckedButton.Visibility = UnloadAllButton.Visibility = Visibility.Collapsed;
+            KobraToolText.Visibility = KobraNote.Visibility = Visibility.Visible;
+        }
 
-        FillCurrent();
+        if (!p.IsKobra) FillCurrent();
         BuildSwatches();
         BuildTiles();
         Refresh();
         void OnChanged() { BuildTiles(); Refresh(); }
         p.Changed += OnChanged;
         Closed += (_, _) => p.Changed -= OnChanged;
-        Loaded += async (_, _) => await LoadListsAsync();
+        if (!p.IsKobra) Loaded += async (_, _) => await LoadListsAsync();
     }
 
     // ---- what MultiACE currently says about this slot ----------------------------------
@@ -337,8 +349,23 @@ public partial class SlotWindow : Window
 
     // ---- live state: header, which buttons can be used ---------------------------------
 
+    void RefreshKobra()
+    {
+        var gate = _p.Mmu?.Gates.ElementAtOrDefault(_ace * 4 + _slot);
+        var slot = _p.AceUnits.ElementAtOrDefault(_ace)?.Slots.ElementAtOrDefault(_slot);
+        HeaderTitle.Text = $"ACE {_ace + 1} · Slot {_slot + 1}";
+        HeaderSub.Text = $"{_p.Name}  ·  " + (gate == null ? "not reported"
+            : gate.Empty ? "empty"
+            : gate.UnknownStatus ? "unknown"
+            : gate.Unknown ? "unknown filament"
+            : gate.Display + (gate.Vendor.Length > 0 ? $"  ·  {gate.Vendor}" : ""));
+        HeaderColor.Fill = slot?.ColorBrush ?? Brushes.Transparent;
+        KobraToolText.Text = slot?.FeedsText is { Length: > 0 } f ? f : "No tool points at this slot.";
+    }
+
     void Refresh()
     {
+        if (_p.IsKobra) { RefreshKobra(); return; }
         _head = HeadForSlot();
         var state = _p.PrintState;
         _moving = _p.AceMoving;
@@ -708,6 +735,8 @@ public partial class SlotWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(tile, title);
             tile.Click += (_, _) => Select(info.Ace, info.Slot);
 
+            // A Kobra's slots are read-only: no check boxes to load or unload several.
+            if (!_p.Features.MultiAce) { SlotTiles.Children.Add(tile); continue; }
             var check = new CheckBox
             {
                 IsChecked = _checked.Contains((info.Ace, info.Slot)), HorizontalAlignment = HorizontalAlignment.Left,
@@ -733,6 +762,7 @@ public partial class SlotWindow : Window
         _slot = slot;
         _hasOverride = false;
         InfoStatus.Text = "";
+        if (_p.IsKobra) { BuildTiles(force: true); Refresh(); return; }
         FillCurrent();
         BuildTiles(force: true);
         Refresh();
@@ -741,6 +771,7 @@ public partial class SlotWindow : Window
 
     async Task CheckOverrideAsync()
     {
+        if (_p.IsKobra) return;
         var (ace, slot) = (_ace, _slot);
         var overrides = await _p.SlotOverridesAsync();
         if ((ace, slot) != (_ace, _slot)) return;

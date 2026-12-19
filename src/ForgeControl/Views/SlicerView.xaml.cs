@@ -179,7 +179,7 @@ public partial class SlicerView : UserControl
         if (!File.Exists(gcode)) return (null, null, "the gcode is missing");
         var machine = GcodeSettings.Read(gcode).Printer;
         if (machine.Length == 0) return (null, null, "the plate doesn't say which printer profile it was sliced with");
-        var mine = printers.Where(p => string.Equals(SlicerProfiles.MachineFor(p.Host), machine, StringComparison.OrdinalIgnoreCase)).ToList();
+        var mine = printers.Where(p => string.Equals(SlicerProfiles.MachineFor(p), machine, StringComparison.OrdinalIgnoreCase)).ToList();
         if (mine.Count != 1) return (null, null, mine.Count == 0 ? $"no printer uses the {machine} profile" : $"{mine.Count} printers use the {machine} profile");
         var p = mine[0];
         if (!p.CanStartPrint) return (null, null, $"{p.Name}: {PrintProjectWindow.PrinterState(p).ToLowerInvariant()}");

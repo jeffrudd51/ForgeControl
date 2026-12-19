@@ -19,7 +19,7 @@ public sealed class MoonrakerClient : IAsyncDisposable
     {
         "webhooks", "print_stats", "display_status", "virtual_sdcard", "pause_resume", "idle_timeout",
         "heater_bed", "extruder", "extruder1", "extruder2", "extruder3", "toolhead",
-        "temperature_sensor cavity", "print_task_config", "ace", "exception_manager", "led cavity_led",
+        "temperature_sensor cavity", "print_task_config", "ace", "exception_manager", "led cavity_led", "mmu",
     };
 
     public string Host { get; }
@@ -39,6 +39,8 @@ public sealed class MoonrakerClient : IAsyncDisposable
     public Dictionary<string, JsonObject> State { get; } = new();
     /// <summary>The objects the printer listed (printer.objects.list), once the link is up; null until known.</summary>
     public IReadOnlySet<string>? KnownObjects { get; private set; }
+    /// <summary>What printer.info calls the printer ("Anycubic Kobra S1"), once the link is up; empty until known.</summary>
+    public string DeviceType { get; private set; } = "";
     public LinkState Link { get; private set; } = LinkState.Connecting;
     public string KlippyState { get; private set; } = "";
 
@@ -115,6 +117,12 @@ public sealed class MoonrakerClient : IAsyncDisposable
                 KnownObjects = a.Select(o => o?.ToString() ?? "").Where(o => o.Length > 0).ToHashSet(StringComparer.Ordinal);
         }
         catch { /* keep the last list, or none: then every usual object is asked for, as before */ }
+        // The model it calls itself. Read here, not on connect: Klipper may still be starting then.
+        try
+        {
+            if ((await CallAsync("printer.info", null, 5))?["device_type"]?.ToString() is { Length: > 0 } device) DeviceType = device;
+        }
+        catch { /* a slow answer: keep what it said before */ }
         var objs = new JsonObject();
         foreach (var o in SubscribedObjects)
             if (KnownObjects == null || KnownObjects.Contains(o)) objs[o] = null;
@@ -266,10 +274,11 @@ public sealed class MoonrakerClient : IAsyncDisposable
     }
 
     /// <summary>Tests only: feed a made-up link, state and object list without a printer on the network.</summary>
-    internal void InjectForTests(LinkState link, Dictionary<string, JsonObject> state, IEnumerable<string>? objects = null)
+    internal void InjectForTests(LinkState link, Dictionary<string, JsonObject> state, IEnumerable<string>? objects = null, string? deviceType = null)
     {
         Link = link;
         KnownObjects = objects?.ToHashSet(StringComparer.Ordinal);
+        if (deviceType != null) DeviceType = deviceType;
         State.Clear();
         foreach (var (name, obj) in state) State[name] = (JsonObject)obj.DeepClone();
     }

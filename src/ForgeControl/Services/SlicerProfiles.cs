@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
+using ForgeControl.ViewModels;
 
 namespace ForgeControl.Services;
 
@@ -165,6 +167,36 @@ public static class SlicerProfiles
             Log.Warn($"Slicer: {matches.Count} printer profiles send to {host} ({string.Join(", ", matches)}); using \"{matches[0]}\". " +
                      "Keep one per printer so its Z offset is the one used.");
         return matches.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The slicer printer profile for this printer. A U1: your profile whose print host is its address.
+    /// A Kobra: from what the printer reports (see <see cref="KobraMachine"/>).
+    /// </summary>
+    public static string? MachineFor(PrinterViewModel printer) => printer.IsKobra ? printer.KobraMachine : MachineFor(printer.Host);
+
+    /// <summary>
+    /// A Kobra's machine preset: "&lt;printer model&gt; &lt;size&gt; nozzle" (e.g. "Anycubic Kobra S1 0.4 nozzle"). The model
+    /// is printer.info's device_type, else the printer part of virtual_sdcard.printer_settings_id (the last file's:
+    /// "Anycubic Kobra S1 0.2 Nozzle-PLA" → "Anycubic Kobra S1"); the fitted nozzle sets the size.
+    /// Null when either the model or the nozzle isn't known.
+    /// </summary>
+    public static string? KobraMachine(string? deviceType, string? printerSettingsId, double? nozzleSize)
+    {
+        if (nozzleSize is not > 0) return null;
+        var model = KobraModel(deviceType, printerSettingsId);
+        return model == null ? null : $"{model} {nozzleSize.Value.ToString("0.##", CultureInfo.InvariantCulture)} nozzle";
+    }
+
+    /// <summary>printer.info's device_type, else the model part of virtual_sdcard.printer_settings_id.</summary>
+    public static string? KobraModel(string? deviceType, string? printerSettingsId)
+    {
+        // What the printer says it is comes first: printer_settings_id is only what the last file was sliced for.
+        if ((deviceType ?? "").Trim() is { Length: > 0 } device) return device;
+        var part = (printerSettingsId ?? "").Split('-')[0].Trim();
+        // "Anycubic Kobra S1 0.2 Nozzle" / "Anycubic Kobra S1 0.4 nozzle" → "Anycubic Kobra S1"
+        part = System.Text.RegularExpressions.Regex.Replace(part, @"\s+\d+(?:\.\d+)?\s*nozzle$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+        return part.Length > 0 ? part : null;
     }
 
     static readonly HashSet<string> Warned = new();

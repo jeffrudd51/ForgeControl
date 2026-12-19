@@ -76,7 +76,7 @@ public class PrinterKindTests
         Assert.True(kobra.Ace);
         Assert.False(kobra.WebRtcCamera);
         Assert.False(kobra.Calibration);
-        Assert.False(kobra.NozzleCheck);
+        Assert.True(kobra.NozzleCheck);   // Job 17: a Kobra checks the plate's nozzle too
         Assert.True(kobra.Console);
         Assert.True(kobra.Macros);
         Assert.True(kobra.Files);
@@ -104,7 +104,7 @@ public class PrinterKindTests
         Assert.True(p.Features.Ace);          // Rinkhals reports its ACE as the mmu object
         Assert.False(p.Features.WebRtcCamera);
         Assert.False(p.Features.Calibration);
-        Assert.False(p.Features.NozzleCheck);
+        Assert.True(p.Features.NozzleCheck);
         Assert.True(p.Features.Console && p.Features.Macros && p.Features.Files && p.Features.History);
     }
 

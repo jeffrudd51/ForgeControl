@@ -129,7 +129,9 @@ public partial class PrintProjectWindow : Window
             _plate.LayerHeight > 0 ? $"{_plate.LayerHeight:0.##} mm layers" : null,
             Costing.Grams(_plate) is var g && g > 0 ? $"{g:0} g of filament" : null,
         }.Where(s => s != null));
-        if (_plate.PrinterModel.Length > 0 && !_plate.PrinterModel.Contains("U1", StringComparison.OrdinalIgnoreCase))
+        if (_printer is { IsKobra: true })
+            ProjectInfo.Text += PlateImporter.ForeignWarning(_plate.PrinterModel, kobra: true, _printer.KobraModel);
+        else if (_plate.PrinterModel.Length > 0 && !_plate.PrinterModel.Contains("U1", StringComparison.OrdinalIgnoreCase))
             ProjectInfo.Text += $"\n⚠ Sliced for a {_plate.PrinterModel}, not a Snapmaker U1.";
     }
 
@@ -187,6 +189,7 @@ public partial class PrintProjectWindow : Window
             rb.IsEnabled = true;   // a busy printer can still take plates in its queue
         }
 
+        if (_printer != _shownFor) { _shownFor = _printer; ShowPlate(); }
         FilamentSection.Visibility = _printer != null ? Visibility.Visible : Visibility.Collapsed;
         KobraNote.Visibility = _printer?.IsKobra == true ? Visibility.Visible : Visibility.Collapsed;
         // Unload or eject when it finishes: only a printer whose MultiACE can eject.
@@ -223,6 +226,7 @@ public partial class PrintProjectWindow : Window
     }
 
     string _checklistKey = "";
+    PrinterViewModel? _shownFor;
 
     /// <summary>The plate's filaments: the toolheads it prints on and the material each needs.</summary>
     List<FilamentInfo> Needed() => (_plate?.Filaments ?? new()).OrderBy(f => f.Tool).Select(f => new FilamentInfo
@@ -430,7 +434,8 @@ public partial class PrintProjectWindow : Window
 
         var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         label.Children.Add(new TextBlock { Text = $"T{f.Tool}", FontWeight = FontWeights.SemiBold, FontSize = 15 });
-        label.Children.Add(new TextBlock { Text = noHead != null ? "no such toolhead" : m.Loaded.Ace < 0 ? "loaded by hand" : $"ACE slot {m.Loaded.Slot + 1}", Style = (Style)res.FindResource("Caption") });
+        label.Children.Add(new TextBlock { Text = noHead != null ? "no such toolhead" : m.Loaded.Ace < 0 ? "loaded by hand"
+            : p.IsKobra ? $"ACE {m.Loaded.Ace + 1} slot {m.Loaded.Slot + 1}" : $"ACE slot {m.Loaded.Slot + 1}", Style = (Style)res.FindResource("Caption") });
         if (note != null) label.Children.Add(new TextBlock { Text = note, Style = (Style)res.FindResource("Caption"), Foreground = Colors2.Amber });
         grid.Children.Add(label);
 
@@ -693,18 +698,19 @@ public partial class PrintProjectWindow : Window
     void UpdatePlan(PrinterViewModel p)
     {
         var fineKey = $"{string.Join(",", FineToolsNow ?? new List<int>())}|{FineHeadNow}";
-        var key = $"{p.Name}|{_process}|{fineKey}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
+        var key = $"{p.Name}|{p.KobraModel}|{_process}|{fineKey}|{_projectStamp}|{string.Join(",", _moves.Select(kv => $"{kv.Key}>{kv.Value}"))}|{RowsKey(p, Needed(), _moves)}";
         if (key == _planKey || _updatingPlate) return;
         _planKey = key;
         if (p.IsKobra && Needed().Count > 1)
         {
-            _plan = new ReslicePlan { Problem = "This printer gets single-colour prints only for now: colour changes aren't set up yet." };
+            _plan = new ReslicePlan { Problem = KobraCheck.OneColour };
             ShowPlan();
             return;
         }
         if (_remote != null) { _ = FetchPlanAsync(p, key); return; }
+        if (KobraCheck.PlateProblem(_project, _plateIndex, p) is { } other) { _plan = new ReslicePlan { Problem = other }; ShowPlan(); return; }
         // Changed in the slicer since this plate was sliced: make it again first, so its filaments and picks are current.
-        if (Reslicer.SavedSince(_project, _plateIndex) != null && SlicerProfiles.MachineFor(p.Host) != null) { _ = UpdatePlateAsync(p); return; }
+        if (Reslicer.SavedSince(_project, _plateIndex) != null && SlicerProfiles.MachineFor(p) != null) { _ = UpdatePlateAsync(p); return; }
         try
         {
             _plan = Reslicer.Plan(_project, _plateIndex, p);

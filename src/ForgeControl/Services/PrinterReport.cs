@@ -47,7 +47,8 @@ public static class PrinterReport
         {
             foreach (var (key, value) in o)
                 if ((string.Equals(key, "model", StringComparison.OrdinalIgnoreCase)
-                     || string.Equals(key, "printer_model", StringComparison.OrdinalIgnoreCase))
+                     || string.Equals(key, "printer_model", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(key, "device_type", StringComparison.OrdinalIgnoreCase))
                     && value is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0)
                     return s;
             foreach (var (_, value) in o)
