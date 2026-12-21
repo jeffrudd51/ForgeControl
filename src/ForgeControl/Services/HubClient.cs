@@ -134,9 +134,10 @@ public static class HubClient
                                                                      fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null, again), slow: true);
 
     public static Task<PrintReply> PrintAsync(string folder, int plate, string printer, Dictionary<int, int>? moves = null, string? process = null,
-                                              string? after = null, List<int>? fineTools = null, int? fineHead = null, bool again = false) =>
+                                              string? after = null, List<int>? fineTools = null, int? fineHead = null, bool again = false,
+                                              PrintOptionPick? options = null) =>
         PostAsync<PrintReply>("/api/print", new PrintRequest(folder, plate, printer, moves, process, after,
-                                                             fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null, again), slow: true);
+                                                             fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null, again, options), slow: true);
 
     public static async Task<SaveReply> AddSlicerProjectAsync(string folder, int plate, string file)
     {
@@ -158,6 +159,11 @@ public static class HubClient
 
     public static Task<SaveReply> SavePendingAsync(string id, SaveRequest r) => PostAsync<SaveReply>($"/api/pending/{Seg(id)}/save", r, slow: true);
     public static Task<SaveReply> DiscardPendingAsync(string id) => PostAsync<SaveReply>($"/api/pending/{Seg(id)}/discard", new { });
+
+    // ---- Keep / Don't keep on the printer cards (server) -----------------------------------------------
+    /// <summary>Keep or drop the settings a good Library print made; the server clears the ask on both PCs.</summary>
+    public static Task<SaveReply> AnswerKeepAsync(string folder, int plate, bool keep) =>
+        PostAsync<SaveReply>("/api/keep/answer", new KeepAnswer(folder, plate, keep));
 
     // ---- the slicer profiles ---------------------------------------------------------------------------
     public static async Task<Dictionary<string, ProfileEntry>> SlicerProfilesAsync() =>
@@ -181,9 +187,9 @@ public static class HubClient
     public static Task<ProjectDetail> DetailAsync(string folder) => SendAsync<ProjectDetail>(HttpMethod.Get, $"/api/projects/{Seg(folder)}/detail");
 
     public static Task<QueueReply> QueueAsync(string folder, int plate, string printer, Dictionary<int, int>? moves, string? process = null,
-                                               List<int>? fineTools = null, int? fineHead = null, bool again = false) =>
+                                               List<int>? fineTools = null, int? fineHead = null, bool again = false, PrintOptionPick? options = null) =>
         PostAsync<QueueReply>("/api/queue", new QueueRequest(folder, plate, printer, moves, process,
-                                                              fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null, again));
+                                                              fineTools is { Count: > 0 } ? fineTools : null, fineTools is { Count: > 0 } ? fineHead : null, again, options));
 
     public static Task<PoolReply> StartPoolAsync(string folder, IEnumerable<int> plates, IEnumerable<string> printers,
                                                  Dictionary<string, Dictionary<int, int>>? moves = null) =>
@@ -297,6 +303,8 @@ public static class HubClient
     public static Task<SaveReply> MoveProjectAsync(string folder, int number) =>
         PostAsync<SaveReply>($"/api/projects/{Seg(folder)}/move", new MoveRequest(number));
     public static Task<SaveReply> RenameAsync(string folder, string name) => PostAsync<SaveReply>($"/api/projects/{Seg(folder)}/rename", new RenameRequest(name));
+    public static Task<SaveReply> RateAsync(string folder, HistoryEntry h, int? rating, string? note) =>
+        PostAsync<SaveReply>($"/api/projects/{Seg(folder)}/rate", new RateRequest(h.Date.Ticks, h.Printer, h.Plate, rating, note));
 
     /// <summary>Sends sliced files (and models) to the server, which makes a new project or adds plates to one.</summary>
     public static async Task<SaveReply> ImportAsync(IReadOnlyList<string> sliced, IReadOnlyList<string> models, string? name, string? addTo,

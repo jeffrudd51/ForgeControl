@@ -590,6 +590,13 @@ public partial class App : Application
         foreach (var p in _printers)
         {
             p.SetRemotePending(status.Pending.Where(j => j.Printer == p.Name).OrderByDescending(j => j.Ended ?? j.Started).FirstOrDefault());
+            // Keep / Don't keep: the same ask as the server's card (none from an older server: nothing shown, no error).
+            if (status.AskFor(p.Name) is not { } ask) { if (p.HasKeepAsk) p.SetKeepAsk(null, null, null); }
+            else if (!p.HasKeepAsk || p.KeepText != ask.Text)
+            {
+                var item = ask;
+                p.SetKeepAsk(item.Text, () => _ = AnswerKeepAsync(p, item, keep: true), () => _ = AnswerKeepAsync(p, item, keep: false));
+            }
             var next = status.Printers.FirstOrDefault(x => x.Name == p.Name)?.NextUp;
             if (next == null) { if (p.HasNextUp) p.SetNextUp(null, null, null); continue; }
             if (p.NextUpText == next) continue;
@@ -633,6 +640,14 @@ public partial class App : Application
         SyncPendingSoon();
     }
 
+    /// <summary>Client: Keep / Don't keep on a printer card. The server answers; the next sync clears it here and on the server's card.</summary>
+    async Task AnswerKeepAsync(PrinterViewModel p, KeepItem ask, bool keep)
+    {
+        try { await HubClient.AnswerKeepAsync(ask.Folder, ask.Plate, keep); }
+        catch (Exception e) { Services.Log.Warn($"{p.Name}: couldn't answer Keep for {ask.Folder}", e); }
+        p.SetKeepAsk(null, null, null);
+        SyncPendingSoon();
+    }
 
     // ---- updates: a client from its server, everyone else from GitHub -------------------------
 

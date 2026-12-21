@@ -177,6 +177,8 @@ public sealed class AppSettings
     public List<string> ActiveRuns { get; set; } = new();
     /// <summary>Library prints that finished well and wait on their printer's card for Keep / Don't keep, oldest first.</summary>
     public List<KeepAsk> KeepAsks { get; set; } = new();
+    /// <summary>U1 print options picked in the Print window, per printer name (Job 21).</summary>
+    public Dictionary<string, PrintOptionPrefs> PrintOptions { get; set; } = new();
 
     /// <summary>Filament colors you've picked lately (#RRGGBB), newest first.</summary>
     public List<string> RecentColors { get; set; } = new();
@@ -319,6 +321,7 @@ public sealed class AppSettings
             s.Printers ??= new();
             foreach (var p in s.Printers) p.Kind = PrinterKind.Normalize(p.Kind);
             s.Clients ??= new(); s.PopupPc ??= new(); s.JobOrigins ??= new(); s.PrinterRenames ??= new(); s.PrinterNamesAgreed ??= new(); s.ToolheadsAligned ??= new();
+            s.PrintOptions ??= new();
             if (!s.GallerySortChosen && s.GallerySort is "newest" or "oldest") s.GallerySort = "number";
             settings = s;
             return true;

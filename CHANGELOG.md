@@ -3,6 +3,23 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.57: Print Options, Ratings and a Picture to Share
+
+### Highlights
+
+- **Print options.** The print window has bed levelling, flow calibration and time-lapse for a U1: as the printer is
+  set, on or off, remembered for each printer.
+- **The printer's own preferences.** A Print preferences tab in the printer's window: light off when done, tangle
+  detection, and using another spool when one runs out.
+- **Rate your prints.** Give a finished print 1 to 5 stars and a short note, and sort the Library by rating.
+- **A picture to share.** Make one picture of a print with its photo, name, printer, time, filament and colours, then
+  copy or save it.
+- **Keep or Don't keep on every PC.** Your other PCs now ask too after a good Library print, on the printer's card.
+
+### Clean-up
+
+- More tests for print options, ratings and keeping a print's settings.
+
 ## 0.1.0-alpha.56: Keep the Settings That Printed Well
 
 ### Highlights

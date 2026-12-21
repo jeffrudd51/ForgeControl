@@ -62,6 +62,10 @@
                 <Button x:Name="OpenFolderButton" DockPanel.Dock="Left" Content="Open folder" Padding="14,6" Click="OpenFolder_Click"/>
                 <Button x:Name="ExportButton" DockPanel.Dock="Left" Content="Export…" Padding="14,6" Margin="8,0,0,0" Click="Export_Click"
                         ToolTip="Save this as one file to share or keep: import it with New project on any ForgeControl."/>
+                <Button x:Name="ShareButton" DockPanel.Dock="Left" Content="Share picture…" Padding="14,6" Margin="8,0,0,0" Click="Share_Click"
+                        ToolTip="One picture of this print (1080 × 1350) to copy or save: nothing is uploaded."/>
+                <Button x:Name="PrintsButton" DockPanel.Dock="Left" Content="Rate this print…" Padding="14,6" Margin="8,0,0,0" Click="Prints_Click"
+                        ToolTip="1 to 5 stars and a short note for this plate's finished prints"/>
             </DockPanel>
         </StackPanel>
 
@@ -138,6 +142,41 @@
                     <ComboBoxItem Content="Eject all spools (locked ones stay)" Tag="eject"/>
                 </ComboBox>
             </DockPanel>
+            <!-- Print options: U1 only, per print (remembered per printer). Folded; its line says what's chosen. -->
+            <Expander x:Name="PrintOptionsRow" Header="Print options" Margin="0,12,0,0" HorizontalContentAlignment="Stretch"
+                      IsExpanded="False" Visibility="Collapsed" AutomationProperties.Name="Print options">
+                <StackPanel Margin="0,8,0,0">
+                    <DockPanel Margin="0,0,0,6">
+                        <TextBlock Text="Bed levelling" VerticalAlignment="Center" Margin="0,0,12,0" Width="140"/>
+                        <ComboBox x:Name="BedLevelChoice" MinWidth="240" HorizontalAlignment="Left" SelectionChanged="PrintOption_Changed"
+                                  AutomationProperties.Name="Bed levelling">
+                            <ComboBoxItem Content="As the printer is set" Tag="0"/>
+                            <ComboBoxItem Content="On" Tag="1"/>
+                            <ComboBoxItem Content="Off" Tag="2"/>
+                        </ComboBox>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <TextBlock Text="Flow calibration" VerticalAlignment="Center" Margin="0,0,12,0" Width="140"/>
+                        <ComboBox x:Name="FlowCalibrateChoice" MinWidth="240" HorizontalAlignment="Left" SelectionChanged="PrintOption_Changed"
+                                  AutomationProperties.Name="Flow calibration">
+                            <ComboBoxItem Content="As the printer is set" Tag="0"/>
+                            <ComboBoxItem Content="On" Tag="1"/>
+                            <ComboBoxItem Content="Off" Tag="2"/>
+                        </ComboBox>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <TextBlock Text="Time-lapse" VerticalAlignment="Center" Margin="0,0,12,0" Width="140"/>
+                        <ComboBox x:Name="TimeLapseChoice" MinWidth="240" HorizontalAlignment="Left" SelectionChanged="PrintOption_Changed"
+                                  AutomationProperties.Name="Time-lapse">
+                            <ComboBoxItem Content="As the printer is set" Tag="0"/>
+                            <ComboBoxItem Content="On" Tag="1"/>
+                            <ComboBoxItem Content="Off" Tag="2"/>
+                        </ComboBox>
+                    </DockPanel>
+                    <TextBlock x:Name="PrintOptionsNote" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
+                               Margin="0,6,0,0"/>
+                </StackPanel>
+            </Expander>
             <CheckBox x:Name="BedClear" Content="The bed is clear and ready" Margin="0,12,0,0" Click="BedClear_Click"/>
         </StackPanel>
         </StackPanel>

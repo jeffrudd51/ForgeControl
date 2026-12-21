@@ -17,6 +17,7 @@ build-cache/
 # Working notes and the private release details stay on this PC, not in the public repo
 CLAUDE.md
 REVIEW-NOTES.md
+REVIEW-HISTORY.md
 RELEASING.md
 # Freebuff's working rules (they point at REVIEW-NOTES.md) and its long speed-test runner
 AGENTS.md

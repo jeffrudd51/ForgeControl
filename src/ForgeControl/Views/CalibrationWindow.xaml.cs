@@ -262,7 +262,7 @@ public partial class CalibrationWindow : Window
             var status = new Progress<string>(s => Note(ReadyNote, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
             // The pressure advance test sets its own value every layer: the spool's mustn't replace it.
             await PrintService.StartAsync(p, _job!.Gcode, status, new Progress<double>(v => UploadProgress.Value = v),
-                                          spoolPa: _job.Kind != CalibrationKind.PressureAdvance);
+                                          spoolPa: _job.Kind != CalibrationKind.PressureAdvance, calibration: true);
             _job.Printed = DateTime.Now;
             Calibration.Save(_job);
             ShowResult();

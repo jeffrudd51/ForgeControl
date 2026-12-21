@@ -12,7 +12,8 @@ public sealed record PlanRequest(string Folder, int Plate, string Printer, Dicti
 public sealed record PlanReply(string Action, string Summary, string? Problem, bool HasProject, bool HasSlicer);
 /// <summary>After: what the printer does with the filament when it finishes (AfterPrint: leave, unload, eject; 0.1.0-alpha.50).</summary>
 public sealed record PrintRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null,
-                                  string? After = null, List<int>? FineTools = null, int? FineHead = null, bool Again = false);
+                                  string? After = null, List<int>? FineTools = null, int? FineHead = null, bool Again = false,
+                                  PrintOptionPick? Options = null);
 public sealed record PrintReply(string RemoteFile, string Printer);
 public sealed record PendingJob(string Id, string Printer, string Name, DateTime Started, DateTime? Ended, double PrintSeconds,
                                 string Slicer, double LayerHeight, List<FilamentInfo> Filaments, string? ReprintOf, bool HasCover);
@@ -23,7 +24,7 @@ public sealed record PrinterRenameReply(bool Ok, string Message);
 
 // ---- Plate runs, rename and import from a client; one status feed -------------------------------
 public sealed record QueueRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null,
-                                   List<int>? FineTools = null, int? FineHead = null, bool Again = false);
+                                   List<int>? FineTools = null, int? FineHead = null, bool Again = false, PrintOptionPick? Options = null);
 public sealed record QueueReply(int Waiting);
 public sealed record PoolRequest(string Folder, List<int> Plates, List<string> Printers, Dictionary<string, Dictionary<int, int>>? Moves = null);
 public sealed record PoolReply(List<string> Log, List<PrintReply> Started);
@@ -34,6 +35,7 @@ public sealed record QueueStartRequest(string Folder, int Plate, string Printer)
 public sealed record RenameRequest(string Name);
 public sealed record MoveRequest(int Number);
 public sealed record CollectionsRequest(List<string> Collections);
+public sealed record RateRequest(long DateTicks, string Printer, int Plate, int? Rating, string? Note);
 public sealed record ImportRequest(string Upload, string? Name, string? AddTo, List<string> Sliced, List<string> Models, List<string> PlateNames,
                                    List<SourceFile>? Sources = null, string? Notes = null, string? ToFix = null);
 public sealed record ImportSharedRequest(string Upload, string File);
@@ -41,7 +43,15 @@ public sealed record ProjectDetail(HubProject Project, RunInfo? Run);
 /// <summary>Per printer: who started what's on it now (null = not the app: the slicer or the printer's screen),
 /// which PC gets pop-ups for prints like that, and the "start the next plate" banner.</summary>
 public sealed record PrinterStatus(string Name, string? Origin, string PopsUpOn, string? NextUp);
-public sealed record HubStatus(List<PendingJob> Pending, List<PrinterStatus> Printers, string Version = "", int Queued = 0);
+/// <summary>POST /api/keep/answer from a paired PC: the project's folder name, its plate, and Keep (true) or Don't keep.</summary>
+public sealed record KeepAnswer(string Folder, int Plate, bool Keep);
+public sealed record HubStatus(List<PendingJob> Pending, List<PrinterStatus> Printers, string Version = "", int Queued = 0)
+{
+    /// <summary>The Keep / Don't keep asks waiting on the printer cards; null from an older server that doesn't send them.</summary>
+    public List<KeepItem>? Keep { get; init; }
+    /// <summary>The ask for a printer's card, or null (none waiting, or an older server): the client shows nothing, no error.</summary>
+    public KeepItem? AskFor(string printer) => Keep?.FirstOrDefault(k => k.Printer == printer);
+}
 
 /// <summary>Who started the print now on each printer (a paired PC's name, or "" for the server itself). No entry: not the app.</summary>
 public static class JobOrigins
@@ -144,7 +154,7 @@ public static class HubActions
                     if (r.Again) p = ProjectStore.AsPrinted(p, r.Plate);
                     var plan = Reslicer.Plan(p, r.Plate, printer);
                     if (plan.Problem != null) return Fail(plan.Problem, 409);
-                    var remote = await App.Runs.PrintOneAsync(p, r.Plate, printer, null, null, plan, from, r.Moves, r.Process, r.After, r.FineTools, r.FineHead);
+                    var remote = await App.Runs.PrintOneAsync(p, r.Plate, printer, null, null, plan, from, r.Moves, r.Process, r.After, r.FineTools, r.FineHead, r.Options);
                     return Results.Json(new PrintReply(remote, printer.Name));
                 });
             }
@@ -198,7 +208,10 @@ public static class HubActions
         // Everything a client polls for: finished prints to save, who started each print, the next-plate banners.
         app.MapGet("/api/status", () => Ui(() => new HubStatus(PendingList(s),
             TheApp.Printers.Select(pr => new PrinterStatus(pr.Name, JobOrigins.Get(pr.Name), JobOrigins.PopupPc(pr.Name),
-                pr.HasNextUp ? pr.NextUpText : null)).ToList(), Installer.Version, App.Runs.TotalWaiting)));
+                pr.HasNextUp ? pr.NextUpText : null)).ToList(), Installer.Version, App.Runs.TotalWaiting) { Keep = App.Runs.KeepList() }));
+
+        // A paired PC answers Keep / Don't keep on a printer's card: one answer there or here clears it on both PCs.
+        app.MapPost("/api/keep/answer", (KeepAnswer r) => Ui<IResult>(() => AnswerKeep(r, App.Runs.Answer)));
 
         // The ForgeControl this server runs, for paired PCs to update themselves to.
         app.MapGet("/api/update", () => Environment.ProcessPath is { } exe && File.Exists(exe)
@@ -241,7 +254,7 @@ public static class HubActions
             if (Project(s, r.Folder) is not { } p || r.Plate < 0 || r.Plate >= p.Plates.Count) return Fail("No such project.", 404);
             if (Find(r.Printer) == null) return Fail($"The server has no printer called {r.Printer}.");
             if (r.Again) p = ProjectStore.AsPrinted(p, r.Plate);
-            return await Ui<IResult>(() => Results.Json(new QueueReply(App.Runs.Enqueue(p, r.Plate, r.Printer, r.Moves, r.Process, r.FineTools, r.FineHead))));
+            return await Ui<IResult>(() => Results.Json(new QueueReply(App.Runs.Enqueue(p, r.Plate, r.Printer, r.Moves, r.Process, r.FineTools, r.FineHead, r.Options))));
         });
 
         // "Bed is clear, start next" / "Stop taking plates" from a client's printer card.
@@ -360,6 +373,21 @@ public static class HubActions
         }));
 
         // The slicer saved the copy a client opened: it becomes the project's slicer file (the old one goes to modelackup).
+        // A client rates a finished print (prints list → stars and note).
+        app.MapPost("/api/projects/{folder}/rate", (string folder, RateRequest r) => Ui<IResult>(() =>
+        {
+            if (Project(s, folder) is not { } p) return Fail("No such project.", 404);
+            var h = p.History.FirstOrDefault(x => x.Plate == r.Plate && x.Date.Ticks == r.DateTicks && x.Printer == r.Printer);
+            if (h == null) return Fail("That print isn't in this project's history.", 404);
+            try
+            {
+                ProjectStore.SetRating(p, h, r.Rating, r.Note);
+                (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
+                return Results.Json(new SaveReply(p.FolderName, "Rated."));
+            }
+            catch (Exception e) { return Fail(e.Message, 409); }
+        }));
+
         app.MapPost("/api/projects/{folder}/slicer-file", async (string folder, HttpRequest req) =>
         {
             if (Project(s, folder) is not { } p) return Fail("No such project.", 404);
@@ -544,6 +572,13 @@ public static class HubActions
             catch (Exception e) { return Fail("Couldn't save: " + e.Message, 500); }
         });
     }
+
+    /// <summary>POST /api/keep/answer: keep or drop the settings a good Library print made; 404 when no such ask waits
+    /// (answered on the other PC already, or gone).</summary>
+    internal static IResult AnswerKeep(KeepAnswer r, Func<string, int, bool, bool> answer) =>
+        answer(r.Folder, r.Plate, r.Keep)
+            ? Results.Json(new SaveReply("", r.Keep ? "Kept." : "Not kept."))
+            : Fail("That print isn't waiting for Keep any more.", 404);
 
     internal static List<PendingJob> PendingList(AppSettings s)
     {

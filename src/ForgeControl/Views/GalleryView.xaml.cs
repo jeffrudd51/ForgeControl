@@ -40,6 +40,9 @@ public partial class GalleryView : UserControl
         /// <summary>A single-plate project that printed before. (Several plates: each has its own, in the project.)</summary>
         public Visibility AgainVisibility => Project.Plates.Count == 1 && Project.WasPrinted(0) ? Visibility.Visible : Visibility.Collapsed;
         public Visibility FixVisibility => Project.ToFix != null ? Visibility.Visible : Visibility.Collapsed;
+        /// <summary>Its rating (stars of its latest rated print), shown on the card when there is one.</summary>
+        public string RatingText => new string('★', Project.Rating);
+        public Visibility RatingVisibility => Project.Rating > 0 ? Visibility.Visible : Visibility.Collapsed;
         /// <summary>Settings were kept after a good print of one of its plates: a click opens the print window with them.</summary>
         public bool HasKept => Project.Plates.Any(pl => pl.LastPrint != null);
         public string Tip => !HasKept ? "Open it in the slicer (right-click for more)"
@@ -135,8 +138,44 @@ public partial class GalleryView : UserControl
         catch (Exception ex) { CountText.Text = "Couldn't open the browser: " + ex.Message; }
     }
 
-    /// <summary>Always by project number: 1, 2, 3 …</summary>
-    static IEnumerable<Card> Sorted(IEnumerable<Card> cards) => cards.OrderBy(c => c.Project.Number);
+    /// <summary>By project number (1, 2, 3 …), or by rating (best first / lowest first; unrated cards last).</summary>
+    static IEnumerable<Card> Sorted(IEnumerable<Card> cards) => App.Settings.GallerySort switch
+    {
+        "rating" => cards.OrderByDescending(c => c.Project.Rating > 0 ? c.Project.Rating : -1).ThenBy(c => c.Project.Number),
+        "rating-asc" => cards.OrderBy(c => c.Project.Rating > 0 ? c.Project.Rating : 99).ThenBy(c => c.Project.Number),
+        _ => cards.OrderBy(c => c.Project.Number),
+    };
+
+    bool _fillingSort;
+
+    /// <summary>The sort picker: By number (the default), or by rating.</summary>
+    void FillSort()
+    {
+        if (SortBox.Items.Count == 0)
+        {
+            _fillingSort = true;
+            foreach (var (key, label) in new[] { ("number", "By number"), ("rating", "Rating: best first"), ("rating-asc", "Rating: lowest first") })
+            {
+                var item = new ComboBoxItem { Content = label, Tag = key };
+                System.Windows.Automation.AutomationProperties.SetName(item, label);
+                SortBox.Items.Add(item);
+            }
+            _fillingSort = false;
+        }
+        var current = App.Settings.GallerySort is "rating" or "rating-asc" ? App.Settings.GallerySort : "number";
+        if ((SortBox.SelectedItem as ComboBoxItem)?.Tag as string == current) return;
+        _fillingSort = true;
+        SortBox.SelectedItem = SortBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as string) == current) ?? SortBox.Items[0];
+        _fillingSort = false;
+    }
+
+    void Sort_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingSort || !IsInitialized || SortBox.SelectedItem is not ComboBoxItem { Tag: string key } || key == App.Settings.GallerySort) return;
+        App.Settings.GallerySort = key;
+        App.Settings.Save();
+        Show();
+    }
 
     public async void Reload()
     {
@@ -419,6 +458,7 @@ public partial class GalleryView : UserControl
     void Show()
     {
         FillCollections();
+        FillSort();
         var q = SearchBox.Text.Trim();
         var collection = App.Settings.LibraryCollection;
         var inFolder = collection != null && CollectionBox.SelectedItem is CollectionChoice { Name: not null };
@@ -509,6 +549,25 @@ public partial class GalleryView : UserControl
         }
         Reload();
         CountText.Text = string.Join("  ", done);
+    }
+
+    /// <summary>Right-click → Share picture…: one PNG of a print (the plate of its latest print, or the first), to copy or save.</summary>
+    async void SharePicture_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Card c }) return;
+        var p = c.Project;
+        byte[]? modelPicture = null;
+        try
+        {
+            if (c.Remote != null)
+            {
+                var cover = await HubClient.CoverAsync(c.Remote);
+                if (cover != null && File.Exists(cover)) modelPicture = await File.ReadAllBytesAsync(cover);
+            }
+        }
+        catch { }
+        var plate = p.History.Count > 0 && p.History.OrderByDescending(h => h.Date).First().Plate is var hp && hp >= 0 && hp < p.Plates.Count ? hp : 0;
+        SharePictureWindow.Open(Window.GetWindow(this), p, plate, SharePictureWindow.PhotoOf(p, plate), modelPicture);
     }
 
     async void Export_Click(object sender, RoutedEventArgs e)

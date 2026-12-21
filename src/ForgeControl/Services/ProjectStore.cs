@@ -67,6 +67,10 @@ public sealed class HistoryEntry
     public string Version { get; set; } = "";
     /// <summary>What its filament cost, from the spools it printed from (since 1.0.29; older prints have none).</summary>
     public double? Cost { get; set; }
+    /// <summary>Your rating of this print: 1 to 5 stars, or null for none (since 0.1.0-alpha.57).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? Rating { get; set; }
+    /// <summary>A short note kept with the rating (only with a rating; null for none).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RatingNote { get; set; }
 }
 
 /// <summary>project.json in a saved project's folder.</summary>
@@ -91,6 +95,9 @@ public sealed class ProjectInfo
     /// 0.1.0-alpha.55, which were converted with the designer's: see <see cref="ProjectStore.HasDesignersBed"/>.
     /// </summary>
     public bool BedChosen { get; set; }
+
+    /// <summary>Its rating: the stars of its latest rated print (0 = not rated), for the Library sort.</summary>
+    [JsonIgnore] public int Rating => History.Where(h => h.Rating is >= 1 and <= 5).OrderByDescending(h => h.Date).Select(h => h.Rating!.Value).FirstOrDefault();
 
     /// <summary>One plate of it is as it last printed (<see cref="ProjectStore.AsPrinted"/>), not as it is now. Never written back.</summary>
     [JsonIgnore] public bool IsAsPrinted { get; set; }
@@ -205,7 +212,7 @@ public static class ProjectStore
         try
         {
             var p = JsonSerializer.Deserialize<ProjectInfo>(File.ReadAllText(Path.Combine(folder, "project.json")), Json);
-            if (p != null) p.Folder = folder;
+            if (p != null) { p.Folder = folder; ApplyMirroredRatings(p); }
             return p;
         }
         catch { return null; }
@@ -310,6 +317,62 @@ public static class ProjectStore
 
     internal static void Write(ProjectInfo p) =>
         File.WriteAllText(Path.Combine(p.Folder, "project.json"), JsonSerializer.Serialize(p, Json));
+
+    // ---- print ratings (Job 22) -----------------------------------------------------------------------
+
+    /// <summary>The key in a plate's Extra that keeps its prints' ratings and notes.</summary>
+    const string RatingsKey = "forge_ratings";
+    sealed record RatingMark(DateTime Date, string Printer, int Stars, string? Note);
+
+    /// <summary>
+    /// Sets (or clears, with a null rating) the stars and note of one finished print and saves project.json. The rating
+    /// is kept in the history entry and mirrored in the plate's Extra: older ForgeControl versions keep Extra as it is
+    /// when they rewrite project.json, so an older copy doesn't lose it on save.
+    /// </summary>
+    public static void SetRating(ProjectInfo p, HistoryEntry h, int? stars, string? note)
+    {
+        if (stars is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(stars), "A rating is 1 to 5 stars, or none.");
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (note is { Length: > 160 }) note = note[..160].TrimEnd();
+        h.Rating = stars;
+        h.RatingNote = stars == null ? null : note;
+        if (h.Plate >= 0 && h.Plate < p.Plates.Count)
+        {
+            var plate = p.Plates[h.Plate];
+            var marks = ReadMarks(plate);
+            marks.RemoveAll(m => m.Date == h.Date && m.Printer == h.Printer);
+            if (h.Rating is { } s) marks.Add(new RatingMark(h.Date, h.Printer, s, h.RatingNote));
+            plate.Extra ??= new();
+            if (marks.Count > 0) plate.Extra[RatingsKey] = JsonSerializer.SerializeToElement(marks);
+            else plate.Extra.Remove(RatingsKey);
+            if (plate.Extra.Count == 0) plate.Extra = null;
+        }
+        Write(p);
+    }
+
+    static List<RatingMark> ReadMarks(PlateInfo plate)
+    {
+        try
+        {
+            if (plate.Extra != null && plate.Extra.TryGetValue(RatingsKey, out var e))
+                return JsonSerializer.Deserialize<List<RatingMark>>(e.GetRawText(), Json) ?? new();
+        }
+        catch { }
+        return new();
+    }
+
+    /// <summary>Brings ratings back when an older ForgeControl rewrote project.json and dropped them from the history.</summary>
+    static void ApplyMirroredRatings(ProjectInfo p)
+    {
+        for (var i = 0; i < p.Plates.Count; i++)
+        {
+            var marks = ReadMarks(p.Plates[i]);
+            if (marks.Count == 0) continue;
+            foreach (var h in p.History)
+                if (h.Plate == i && h.Rating == null && marks.FirstOrDefault(m => m.Date == h.Date && m.Printer == h.Printer) is { } m)
+                { h.Rating = m.Stars; h.RatingNote = m.Note; }
+        }
+    }
 
     /// <summary>A saved project that already has exactly this gcode (same name and size): a reprint.</summary>
     public static ProjectInfo? FindByGcode(string root, string gcodeFile, long size)

@@ -118,6 +118,7 @@ public partial class PrintProjectWindow : Window
         var history = project.History.Where(h => h.Plate == plate).OrderByDescending(h => h.Date).ToList();
         ProjectHistory.Text = (multi ? $"#{project.Number} {project.Name}  ·  " : "") + (history.Count == 0 ? "Not printed yet" :
             $"Printed {(history.Count == 1 ? "once" : $"{history.Count} times")} · last {history[0].Date:ddd MMM d} on {App.Settings.CurrentPrinterName(history[0].Printer)}" +
+            (history[0].Rating is { } stars ? " " + new string('★', stars) : "") +
             $" · {Costing.Money(history.Sum(h => Costing.Of(h, _plate)))} of filament so far");
         ShowPlate();
 
@@ -239,6 +240,7 @@ public partial class PrintProjectWindow : Window
         KobraNote.Visibility = _printer?.IsKobra == true ? Visibility.Visible : Visibility.Collapsed;
         // Unload or eject when it finishes: only a printer whose MultiACE can eject.
         AfterRow.Visibility = _printer is { CanEject: true } ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePrintOptions(_printer);
         // The rows first: they settle the picks (a 5th+ colour goes on a free head), which the plan then shows.
         if (_printer != null)
         {
@@ -734,6 +736,80 @@ public partial class PrintProjectWindow : Window
     /// <summary>The "When it's done" pick: null to leave the filament in (or a printer that can't eject).</summary>
     string? After => _printer is { CanEject: true } && (AfterChoice.SelectedItem as ComboBoxItem)?.Tag is string t && t != AfterPrint.Leave ? t : null;
 
+    // ---- print options (U1 only: bed levelling, flow calibration, time-lapse), remembered per printer --------------
+
+    bool _fillingOptions;
+    string _optionsKey = "";
+
+    /// <summary>The choices shown now.</summary>
+    PrintOptionPrefs CurrentOptions()
+    {
+        static OptionChoice Choice(ComboBox box) =>
+            (OptionChoice)(int.TryParse((box.SelectedItem as ComboBoxItem)?.Tag as string, out var n) ? n : 0);
+        return new PrintOptionPrefs { BedLevel = Choice(BedLevelChoice), FlowCalibrate = Choice(FlowCalibrateChoice), TimeLapse = Choice(TimeLapseChoice) };
+    }
+
+    bool CanFlowCalibrate => PrintOptions.HasFlowCalibrate(LocalGcode is { Length: > 0 } lg && File.Exists(lg) ? lg : null);
+
+    /// <summary>What will be sent for this file: flow calibration is left out when the file has no flow-calibration step.</summary>
+    PrintOptionPrefs EffectiveOptions()
+    {
+        var prefs = CurrentOptions();
+        return CanFlowCalibrate ? prefs : new PrintOptionPrefs { BedLevel = prefs.BedLevel, FlowCalibrate = OptionChoice.AsPrinter, TimeLapse = prefs.TimeLapse };
+    }
+
+    PrintOptionPick? OptionsNow() => _printer is { IsU1: true } ? PrintOptions.PickOf(EffectiveOptions()) : null;
+
+    /// <summary>Shows the printer's remembered choices (U1 only). On is never offered for a file with no flow-calibration step.</summary>
+    void UpdatePrintOptions(PrinterViewModel? p)
+    {
+        if (p is not { IsU1: true }) { PrintOptionsRow.Visibility = Visibility.Collapsed; _optionsKey = ""; return; }
+        var prefs = PrintOptions.For(App.Settings, p.Name);
+        var canFlow = CanFlowCalibrate;
+        var key = $"{p.Name}|{canFlow}|{(int)prefs.BedLevel}|{(int)prefs.FlowCalibrate}|{(int)prefs.TimeLapse}";
+        PrintOptionsRow.Visibility = Visibility.Visible;
+        if (key == _optionsKey) return;
+        _optionsKey = key;
+        _fillingOptions = true;
+        var flowOn = FlowCalibrateChoice.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as string) == "1");
+        if (!canFlow && flowOn != null) FlowCalibrateChoice.Items.Remove(flowOn);
+        else if (canFlow && flowOn == null) FlowCalibrateChoice.Items.Insert(1, new ComboBoxItem { Content = "On", Tag = "1" });
+        ShowChoice(BedLevelChoice, prefs.BedLevel);
+        ShowChoice(FlowCalibrateChoice, canFlow ? prefs.FlowCalibrate : prefs.FlowCalibrate == OptionChoice.On ? OptionChoice.AsPrinter : prefs.FlowCalibrate);
+        ShowChoice(TimeLapseChoice, prefs.TimeLapse);
+        _fillingOptions = false;
+        PrintOptionsNote.Text = (!canFlow ? "This gcode has no flow-calibration step, so flow calibration can't be turned on for it. " : "") +
+            "Flow calibration adds 4 to 15 minutes; most prints don't need it: the slices already carry a calibrated pressure advance. " +
+            "Bed levelling may be forced on in the printer's firmware settings, so Off can do nothing there.";
+        UpdateOptionsHeader();
+    }
+
+    static void ShowChoice(ComboBox box, OptionChoice value)
+    {
+        var tag = ((int)value).ToString();
+        box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as string) == tag) ?? box.Items[0];
+    }
+
+    void UpdateOptionsHeader() => PrintOptionsRow.Header = "Print options · " + PrintOptions.Describe(EffectiveOptions());
+
+    /// <summary>A pick was changed: remembered for this printer in settings.json.</summary>
+    void PrintOption_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingOptions || _printer is not { IsU1: true } p) return;
+        PrintOptions.Save(App.Settings, p.Name, EffectiveOptions());
+        UpdateOptionsHeader();
+    }
+
+    /// <summary>A client's server must know print options, or it would print without them.</summary>
+    void CheckServerTakesOptions()
+    {
+        if (_remote == null || OptionsNow() is not { } pick) return;
+        if (pick is { BedLevel: 0, FlowCalibrate: 0, TimeLapse: 0 }) return;
+        if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.57"))
+            throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't set print options. " +
+                                                $"Update {ServerName} first, or leave Print options as the printer is set.");
+    }
+
     void CheckServerTakesAfter()
     {
         if (_remote != null && After != null && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.50"))
@@ -882,6 +958,35 @@ public partial class PrintProjectWindow : Window
     // ---- print -----------------------------------------------------------------------------
 
     /// <summary>Export… (a single-plate project) or Export plate… (this plate of a bigger one).</summary>
+    /// <summary>Rate this print…: this plate's finished prints, each with stars and a short note.</summary>
+    void Prints_Click(object sender, RoutedEventArgs e) => PrintHistoryWindow.Open(this, _library, _plateIndex, _remote);
+
+    /// <summary>Share picture…: one PNG of this plate's print, to copy or save.</summary>
+    async void Share_Click(object sender, RoutedEventArgs e)
+    {
+        var p = _library;
+        byte[]? picture = null;
+        try
+        {
+            if (p.Plates.Count > 0)
+            {
+                var file = p.PlateThumbnail(_plateIndex);
+                if (_remote == null)
+                {
+                    if (File.Exists(file)) picture = await File.ReadAllBytesAsync(file);
+                }
+                else
+                {
+                    var rel = System.IO.Path.GetRelativePath(p.Folder, file);
+                    var cached = await HubClient.PlateThumbAsync(_remote, rel);
+                    if (cached != null && File.Exists(cached)) picture = await File.ReadAllBytesAsync(cached);
+                }
+            }
+        }
+        catch { }
+        SharePictureWindow.Open(this, p, _plateIndex, SharePictureWindow.PhotoOf(p, _plateIndex), picture);
+    }
+
     async void Export_Click(object sender, RoutedEventArgs e)
     {
         ExportButton.IsEnabled = false;
@@ -920,13 +1025,14 @@ public partial class PrintProjectWindow : Window
                 throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't move filaments to other toolheads (it would print as sliced). Update {ServerName} to 0.9.10 or newer first.");
             CheckServerTakesProcess();
             CheckServerTakesAfter();
+            CheckServerTakesOptions();
             if (_remote != null)
             {
                 Status($"{ServerName} is getting it ready and sending it to {p.Name} (re-slicing first if needed)…");
-                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process, After, FineToolsNow, FineHeadNow, _again);
+                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process, After, FineToolsNow, FineHeadNow, _again, OptionsNow());
                 lock (HubClient.SentByMe) HubClient.SentByMe[p.Name] = r.RemoteFile;
             }
-            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process, after: After, fineTools: FineToolsNow, fineHead: FineHeadNow);
+            else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process, after: After, fineTools: FineToolsNow, fineHead: FineHeadNow, options: OptionsNow());
             UploadProgress.Visibility = Visibility.Collapsed;
 
             _started = true;
@@ -967,10 +1073,11 @@ public partial class PrintProjectWindow : Window
                 if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.12"))
                     throw new InvalidOperationException($"{ServerName} runs an older ForgeControl without Add to queue. Update {ServerName} first.");
                 CheckServerTakesProcess();
-                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow, _again)).Waiting;
+                CheckServerTakesOptions();
+                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow, _again, OptionsNow())).Waiting;
                 App.SyncPendingSoon();
             }
-            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow);
+            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow, OptionsNow());
             App.Notify("Added to the queue", $"{plate} waits for {p.Name} ({waiting} waiting). "
                 + (p.CanStartPrint ? "Clear the bed, then click Start next on its card." : "When the print there finishes, clear the bed and click Start next on its card."));
             _started = true;

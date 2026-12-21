@@ -13,6 +13,8 @@
         <!-- Project header -->
         <DockPanel Margin="24,18,24,10">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Content="Prints…" Padding="12,5" Margin="0,0,8,0" Click="Prints_Click" ToolTip="Every finished print: rate them (1 to 5 stars) and add a short note"/>
+                <Button Content="Share picture…" Padding="12,5" Margin="0,0,8,0" Click="Share_Click" ToolTip="One picture (1080 × 1350) of a print to copy or save: nothing is uploaded"/>
                 <Button Content="Rename…" Padding="12,5" Margin="0,0,8,0" Click="Rename_Click" AutomationProperties.Name="Rename project"/>
                 <Button Content="Add plates…" Padding="12,5" Margin="0,0,8,0" Click="AddPlates_Click"/>
                 <Button x:Name="OpenFolderButton" Content="Open folder" Padding="12,5" Click="OpenFolder_Click"/>

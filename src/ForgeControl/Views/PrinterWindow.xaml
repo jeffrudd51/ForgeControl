@@ -230,6 +230,17 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- ======================= Print preferences (U1) ======================= -->
+            <TabItem Header="Print preferences" x:Name="PrefsTab" Visibility="Collapsed">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,14,0,0" MaxWidth="640" HorizontalAlignment="Left">
+                        <TextBlock x:Name="PrefsIntro" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,0,0,10"/>
+                        <StackPanel x:Name="PrefsList"/>
+                        <TextBlock x:Name="PrefsStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,6,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ======================= Console & macros ======================= -->
             <TabItem Header="Console &amp; macros" x:Name="ConsoleTab">
                 <Grid Margin="0,10,0,0">

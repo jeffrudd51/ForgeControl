@@ -224,7 +224,7 @@ public partial class ProjectWindow : Window
             (tile.Status, tile.StatusBrush) =
                 rp?.Status == "printing" ? ($"● Printing on {rp.Printer}", Colors2.Green)
                 : rp?.Status == "queued" ? ($"Waiting for {rp.For ?? "a free printer"}" + (rp.Moves is { Count: > 0 } mv ? " · " + string.Join(", ", mv.Select(kv => $"T{kv.Key}→T{kv.Value}")) : ""), Colors2.Amber)
-                : hist.Count > 0 ? ($"✓ Printed {hist[0].Date:MMM d} on {App.Settings.CurrentPrinterName(hist[0].Printer)}" + (hist.Count > 1 ? $" ({hist.Count}×)" : ""), Colors2.Blue)
+                : hist.Count > 0 ? ($"✓ Printed {hist[0].Date:MMM d} on {App.Settings.CurrentPrinterName(hist[0].Printer)}" + (hist[0].Rating is { } stars ? " " + new string('★', stars) : "") + (hist.Count > 1 ? $" ({hist.Count}×)" : ""), Colors2.Blue)
                 : ("Not printed yet", (Brush)FindResource("TextFillColorSecondaryBrush"));
             _tiles.Add(tile);
         }
@@ -485,6 +485,34 @@ public partial class ProjectWindow : Window
 
     void OpenFolder_Click(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_project.Folder}\"") { UseShellExecute = true });
+
+    /// <summary>Prints…: the project's finished prints, each with stars and a short note.</summary>
+    void Prints_Click(object sender, RoutedEventArgs e) => PrintHistoryWindow.Open(this, _project, null, _remote);
+
+    /// <summary>Share picture…: one PNG of its latest print's plate (or the first plate), to copy or save.</summary>
+    async void Share_Click(object sender, RoutedEventArgs e)
+    {
+        var p = _project;
+        var last = p.History.OrderByDescending(h => h.Date).FirstOrDefault();
+        var plate = last != null && last.Plate >= 0 && last.Plate < p.Plates.Count ? last.Plate : 0;
+        byte[]? picture = null;
+        try
+        {
+            if (_remote == null)
+            {
+                var file = p.Plates.Count > 0 ? p.PlateThumbnail(plate) : "";
+                if (File.Exists(file)) picture = await File.ReadAllBytesAsync(file);
+            }
+            else if (_remoteInfo != null)
+            {
+                var rel = p.Plates.Count > 0 ? Path.GetRelativePath(p.Folder, p.PlateThumbnail(plate)) : "cover.png";
+                var cached = await HubClient.PlateThumbAsync(_remote, rel, _remoteInfo.CoverStamp);
+                if (cached != null && File.Exists(cached)) picture = await File.ReadAllBytesAsync(cached);
+            }
+        }
+        catch { }
+        SharePictureWindow.Open(this, p, plate, SharePictureWindow.PhotoOf(p, plate), picture);
+    }
 
     /// <summary>After plates were added from the import window.</summary>
     public static void Refresh(string folder)

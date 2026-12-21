@@ -250,12 +250,14 @@ public static class PrintService
     /// (T0 → toolhead 0 …) and starts. Returns the file name on the printer.
     /// </summary>
     /// <param name="spoolPa">Use each spool's own pressure advance from the ACE (off for the pressure advance test, which sets its own).</param>
+    /// <param name="options">Print options picked for this print (a client's pick); null = the printer's remembered options.</param>
+    /// <param name="calibration">A calibration test: always "as the printer is set" (no print options sent).</param>
     public static async Task<string> StartAsync(PrinterViewModel p, string localGcode, IProgress<string>? status = null, IProgress<double>? upload = null,
-                                                bool spoolPa = true, string? after = null)
+                                                bool spoolPa = true, string? after = null, PrintOptionPrefs? options = null, bool calibration = false)
     {
         try
         {
-            var remote = await StartCoreAsync(p, localGcode, status, upload, spoolPa, after);
+            var remote = await StartCoreAsync(p, localGcode, status, upload, spoolPa, after, options, calibration);
             Log.Info($"Started {remote} on {p.Name}");
             return remote;
         }
@@ -267,7 +269,7 @@ public static class PrintService
     }
 
     static async Task<string> StartCoreAsync(PrinterViewModel p, string localGcode, IProgress<string>? status, IProgress<double>? upload, bool spoolPa,
-                                             string? after)
+                                             string? after, PrintOptionPrefs? options, bool calibration)
     {
         if (!File.Exists(localGcode)) throw new FileNotFoundException("The plate's gcode file is missing from the project folder.");
         var name = Path.GetFileName(localGcode);
@@ -331,8 +333,11 @@ public static class PrintService
         if (!p.CanStartPrint) throw new MoonrakerException($"{p.Name} became busy");
         status?.Report("Setting toolheads to print as sliced…");
         await p.ResetToolMapAsync();
+        // Calibration tests always use "as the printer is set"; a file with no flow-calibration step never gets flow
+        // calibration on. The line itself goes out right before printer.print.start (StartPrintAsync).
+        var prefs = calibration ? new PrintOptionPrefs() : PrintOptions.ForFile(options ?? PrintOptions.For(App.Settings, p.Name), localGcode);
         status?.Report($"Starting on {p.Name}…");
-        await p.StartPrintAsync(remote);
+        await p.StartPrintAsync(remote, prefs, calibration);
         return remote;
     }
 }

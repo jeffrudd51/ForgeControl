@@ -119,6 +119,8 @@
             </Button>
             <ComboBox x:Name="CollectionBox" DockPanel.Dock="Left" Width="190" Margin="0,0,10,0" SelectionChanged="Collection_Changed"
                       AutomationProperties.Name="Collection" ToolTip="Show one collection (right-click a card → Collections to put it in one, or Select to do several at once)"/>
+            <ComboBox x:Name="SortBox" DockPanel.Dock="Left" Width="180" Margin="0,0,10,0" SelectionChanged="Sort_Changed"
+                      AutomationProperties.Name="Sort library" ToolTip="Sort the cards: by number, or by your rating of their prints (unrated cards last)"/>
             <!-- Search (its hint says how many prints there are), then a search's count or the last outcome -->
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -196,6 +198,7 @@
                                             <MenuItem Header="…"/>
                                         </MenuItem>
                                         <MenuItem Header="Export…" Click="Export_Click"/>
+                                        <MenuItem Header="Share picture…" Click="SharePicture_Click" ToolTip="One PNG (1080 × 1350) of a print to copy or save: nothing is uploaded"/>
                                         <MenuItem Header="Open folder" Click="CardFolder_Click" Visibility="{Binding FolderVisibility}"/>
                                         <Separator/>
                                         <MenuItem Header="Delete…" Click="Delete_Click"/>
@@ -240,6 +243,8 @@
                                         <Run Text="{Binding Number, Mode=OneWay}" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}"/>
                                     </TextBlock>
                                     <TextBlock Text="{Binding Sub}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                                    <TextBlock Text="{Binding RatingText}" Foreground="#FFF2A900" FontWeight="SemiBold" FontSize="13" Margin="0,4,0,0"
+                                               Visibility="{Binding RatingVisibility}" ToolTip="Your rating of its latest rated print"/>
                                     <TextBlock Text="Fix in the slicer" ToolTip="{Binding Project.ToFix}" Foreground="#FFF2A900" FontSize="12" FontWeight="SemiBold"
                                                Margin="0,4,0,0" Visibility="{Binding FixVisibility}"/>
                                     <Button Content="Print again" Click="Again_Click" HorizontalAlignment="Stretch" Padding="8,4" Margin="0,8,0,0"

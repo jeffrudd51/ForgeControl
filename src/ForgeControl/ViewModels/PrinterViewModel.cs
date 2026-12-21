@@ -1285,9 +1285,17 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     }
 
     // Bed levelling before each print is forced on the printer itself (firmware-config → Force Bed Mesh Calibration),
-    // so it applies however a print is started.
-    public Task StartPrintAsync(string path) =>
-        _mr.CallAsync("printer.print.start", new JsonObject { ["filename"] = path }, timeoutSeconds: 60);
+    // so it applies however a print is started; the Print window's Off can do nothing there.
+    // The U1 print options picked for this printer (Print window, remembered in settings.json) go in one
+    // SET_PRINT_PREFERENCES line right before the start: only the chosen ones, never for a Kobra, a calibration test
+    // or a printer that is printing or paused. A line the printer refuses throws, so the print doesn't start.
+    public Task StartPrintAsync(string path, PrintOptionPrefs? options = null, bool calibration = false)
+    {
+        var prefs = calibration ? new PrintOptionPrefs() : options ?? PrintOptions.For(App.Settings, Name);
+        return PrintOptions.BeforeStartAsync(IsKobra, PrintState, calibration, prefs,
+            async line => await GcodeAsync(line),
+            async () => await _mr.CallAsync("printer.print.start", new JsonObject { ["filename"] = path }, timeoutSeconds: 60));
+    }
 
     /// <summary>Wraps a file stream to report how much has been read (for upload progress).</summary>
     sealed class ProgressStream(Stream inner, IProgress<double> progress) : Stream

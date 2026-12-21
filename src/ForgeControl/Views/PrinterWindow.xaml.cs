@@ -90,6 +90,7 @@ public partial class PrinterWindow : Window
         if (Tabs.SelectedItem == HistoryTab && !_historyLoaded) _ = LoadHistoryAsync();
         if (Tabs.SelectedItem == ConsoleTab && !_consoleLoaded) _ = LoadConsoleAsync();
         if (Tabs.SelectedItem == AceTab) _ = LoadAceOptionsAsync();
+        if (Tabs.SelectedItem == PrefsTab) ShowPrefs();
     }
 
 
@@ -170,6 +171,67 @@ public partial class PrinterWindow : Window
         }
         finally { AceOptions.IsEnabled = true; }
     }
+    // ---- print preferences (the printer's own print_task_config, U1 only) --------------------------
+
+    bool _prefsSending;
+    string _prefsKey = "";
+
+    /// <summary>
+    /// Shows the printer's own values: light off when done and tangle detection; without MultiACE also the two spool
+    /// change settings. They change only on a click here (MultiACE handles its own spool change: Quad Replenish).
+    /// </summary>
+    public void ShowPrefs()
+    {
+        if (_prefsSending || !_p.IsU1) return;
+        var state = _p.Status("print_task_config");
+        var multi = _p.Features.MultiAce && _p.Ace != null;
+        var prefs = PrintOptions.PrefsFor(multi);
+        var key = string.Join(",", prefs.Select(x => J.Bool(state?[x.Key]) ? "1" : "0"));
+        PrefsIntro.Text = "The printer's own settings for every print. They show what the printer reports now and change only when you click one here." +
+                          (multi ? " MultiACE changes to another spool itself: its spool-change settings are in the MultiACE tab." : "");
+        if (key == _prefsKey && PrefsList.Children.Count > 0) return;
+        _prefsKey = key;
+        PrefsList.Children.Clear();
+        foreach (var pref in prefs)
+        {
+            var box = new CheckBox { IsChecked = J.Bool(state?[pref.Key]), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(box, pref.Title);
+            var chosen = pref;
+            box.Click += async (_, _) => await SetPrefAsync(chosen, box.IsChecked == true);
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = pref.Title, FontWeight = FontWeights.SemiBold });
+            text.Children.Add(new TextBlock { Text = pref.What, TextWrapping = TextWrapping.Wrap, Style = (Style)FindResource("Caption"), TextTrimming = TextTrimming.None });
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            DockPanel.SetDock(box, Dock.Left);
+            row.Children.Add(box);
+            row.Children.Add(text);
+            PrefsList.Children.Add(row);
+        }
+        if (PrefsList.Children.Count == 0)
+            PrefsList.Children.Add(new TextBlock { Text = "This printer doesn't report print preferences.", Style = (Style)FindResource("Caption") });
+    }
+
+    async Task SetPrefAsync(PrintOptions.PrinterPreference pref, bool on)
+    {
+        _prefsSending = true;
+        PrefsList.IsEnabled = false;
+        PrefsStatus.Text = $"Saving {pref.Title}…";
+        try
+        {
+            await _p.GcodeAsync(PrintOptions.PreferenceLine(pref.Param, on));
+            Log.Info($"{_p.Name}: print preference {pref.Param} = {(on ? 1 : 0)}");
+            PrefsStatus.Text = $"Saved: {pref.Title} is {(on ? "on" : "off")}.";
+        }
+        catch (Exception ex) { PrefsStatus.Text = $"Couldn't save {pref.Title}: {ex.Message}"; }
+        finally
+        {
+            _prefsSending = false;
+            PrefsList.IsEnabled = true;
+            _prefsKey = "";
+            ShowPrefs();   // the printer's value now (the old one again if it refused)
+        }
+    }
+
     /// <summary>Printer state changed: heaters, which file is printing, what can be started.</summary>
     void RefreshLive()
     {
@@ -178,6 +240,8 @@ public partial class PrinterWindow : Window
         FirmwareConfigButton.Visibility = _p.IsU1 ? Visibility.Visible : Visibility.Collapsed;
         MultiAceButton.Visibility = _p.Features.MultiAce && _p.Ace != null ? Visibility.Visible : Visibility.Collapsed;
         AceTab.Visibility = MultiAceButton.Visibility;
+        PrefsTab.Visibility = _p.IsU1 ? Visibility.Visible : Visibility.Collapsed;
+        if (Tabs.SelectedItem == PrefsTab) ShowPrefs();
         FilesTab.Visibility = _p.Features.Files ? Visibility.Visible : Visibility.Collapsed;
         HistoryTab.Visibility = _p.Features.History ? Visibility.Visible : Visibility.Collapsed;
         ConsoleTab.Visibility = _p.Features.Console ? Visibility.Visible : Visibility.Collapsed;
