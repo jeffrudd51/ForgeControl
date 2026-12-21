@@ -6,13 +6,19 @@ using ForgeControl.ViewModels;
 
 namespace ForgeControl.Views;
 
-/// <summary>The Tools tab: a tile per tool, and below them only the test prints that printed and wait for a result.</summary>
+/// <summary>
+/// The Tools tab: a test that printed and waits for its result (if any), a tile per tool across the top, and the
+/// Make something tiles below them.
+/// </summary>
 public partial class ToolsView : UserControl
 {
     public ToolsView()
     {
         InitializeComponent();
-        if (!FeatureSwitch.MakeSomething) MakeCard.Visibility = System.Windows.Visibility.Collapsed;
+        if (FeatureSwitch.MakeSomething) MakeGallery.Fill(MakeGroups, () => Window.GetWindow(this));
+        else MakeSection.Visibility = Visibility.Collapsed;
+        // As many tool columns as fit (about 300 px each), up to all five in one row.
+        SizeChanged += (_, e) => ToolGrid.Columns = Math.Clamp((int)((e.NewSize.Width - 28) / 300), 1, 5);
         Calibration.Changed += () => Dispatcher.BeginInvoke(Reload);
         Loaded += (_, _) => Reload();
     }
@@ -111,9 +117,6 @@ public partial class ToolsView : UserControl
 
     void Process_Click(object sender, RoutedEventArgs e) =>
         new ProcessWizardWindow { Owner = Window.GetWindow(this) }.Show();
-
-    void Make_Click(object sender, RoutedEventArgs e) =>
-        new MakeWindow { Owner = Window.GetWindow(this) }.Show();
 
     void Generator_Click(object sender, RoutedEventArgs e)
     {

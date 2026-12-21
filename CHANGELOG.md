@@ -3,6 +3,24 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.59: A Roomier Tools Tab, and a Leaning Lithophane
+
+### Highlights
+
+- **A roomier Tools tab.** The tools stretch across the top, and everything you can make is right below them on the
+  same tab, grouped side by side on a wide screen.
+- **Bigger lithophanes with a holder.** A wide picture and its holder now share a plate, the holder turned to fit
+  beside it. For one too big even then, tick **Just the holder** to make the holder on its own.
+- **A lean for the picture.** The holder tilts the picture back a little, so it isn't bolt upright.
+
+### Changes and fixes
+
+- **Fixed:** Open in Forge Slicer and colour parts now close the make windows too.
+
+### Clean-up
+
+- More tests for the Tools layout and the holder.
+
 ## 0.1.0-alpha.58: A Holder for Lithophanes, and Tidier Tools
 
 ### Highlights

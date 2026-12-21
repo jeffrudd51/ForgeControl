@@ -4,39 +4,11 @@
         Title="Make something" Width="1120" Height="760" MinWidth="560" MinHeight="460"
         WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <Window.Resources>
-        <!-- A whole tile is the button: its picture, name and one line. All the same size, so the rows line up. -->
-        <Style x:Key="Tile" TargetType="Button">
-            <Setter Property="Width" Value="198"/>
-            <Setter Property="Height" Value="196"/>
-            <Setter Property="Margin" Value="6"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1" CornerRadius="10" Padding="10">
-                            <ContentPresenter VerticalAlignment="Top"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/ForgeControl;component/Views/Tiles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Window.Resources>
     <DockPanel Margin="20,16,20,16">
         <StackPanel DockPanel.Dock="Top">
@@ -48,7 +20,7 @@
             <Button DockPanel.Dock="Right" Content="Close" Padding="16,6" IsCancel="True" Click="Close_Click"/>
         </DockPanel>
         <ScrollViewer Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="List" Margin="-6,0,0,0"/>
+            <WrapPanel x:Name="List" Margin="-6,0,0,0"/>
         </ScrollViewer>
     </DockPanel>
 </Window>

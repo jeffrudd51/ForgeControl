@@ -354,9 +354,8 @@ public partial class GeneratorWindow : Window, IMakerHost
             await PrintService.StartAsync(p, _made.Gcode, status, new Progress<double>(v => UploadProgress.Value = v));
             Log.Info($"Make: {_made.Title} started on {p.Name}; closing the make windows and showing the Printers tab");
             // It's printing: the make windows have done their job, and the printer's card is where to watch it.
-            foreach (var w in Application.Current.Windows.OfType<MakeWindow>().ToList()) w.Close();
+            CloseMakeWindows();
             (Application.Current.MainWindow as MainWindow)?.ShowPrinters();
-            Close();
             return;
         }
         catch (Exception ex)
@@ -390,8 +389,10 @@ public partial class GeneratorWindow : Window, IMakerHost
                 "Made in Photo to model as colour parts: each colour is its own part, joined with pegs."));
             Log.Info($"Make: colour parts of {made.Title} into the Library as {project.FolderName}, opening the print window");
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
-            ((App)Application.Current).OpenPlatePrint(this, project, 0);
-            Show(Note, "In the Library now. Pick a spool for each colour in the print window.", Colors2.Green);
+            // The print window takes over (owned by the main window, so closing this one leaves it open).
+            ((App)Application.Current).OpenPlatePrint(Application.Current.MainWindow ?? this, project, 0);
+            CloseMakeWindows();
+            return;
         }
         catch (Exception ex)
         {
@@ -405,7 +406,20 @@ public partial class GeneratorWindow : Window, IMakerHost
     {
         if (_made == null) return;
         if (!MainWindow.TryOpenInSlicer(_made.Project))   // the Slicer tab
+        {
             Show(Note, $"{SlicerProfiles.SlicerName} isn't set up on this PC.", Colors2.Red);
+            return;
+        }
+        // The make is in the Slicer tab now, to change and print from there: the make windows would only sit over it.
+        Log.Info($"Make: {_made.Title} opened in the Slicer tab; closing the make windows");
+        CloseMakeWindows();
+    }
+
+    /// <summary>Closes this make window and the Make something picker, if it's open: their work is done.</summary>
+    void CloseMakeWindows()
+    {
+        foreach (var w in Application.Current.Windows.OfType<MakeWindow>().ToList()) w.Close();
+        Close();
     }
 
     static string Minutes(double m) => m >= 60 ? $"{(int)(m / 60)} h {(int)(m % 60)} min" : $"{Math.Max(1, m):0} min";

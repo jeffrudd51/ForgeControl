@@ -12,7 +12,7 @@ namespace ForgeControl.Views.Makers;
 public sealed class LithophaneMaker : Maker
 {
     readonly TextBlock _photoName = new(), _sizeNote = null!;
-    readonly CheckBox _frame, _lying, _holder;
+    readonly CheckBox _frame, _lying, _holder, _holderOnly;
     string? _photo;
     string? _sizedPhoto;
     int _photoW, _photoH;
@@ -22,6 +22,7 @@ public sealed class LithophaneMaker : Maker
         _frame = Check("A 4 mm frame around it", true);
         _lying = Check("Lay flat (can't fall over; the picture shows its steps)");
         _holder = Check("A holder to stand it in, with room behind for a tea light (the picture prints lying flat)");
+        _holderOnly = Check("Just the holder (for a big panel that can't share a plate with it)");
         _sizeNote = new TextBlock
         {
             Style = Host.Caption, TextWrapping = TextWrapping.Wrap,
@@ -33,7 +34,7 @@ public sealed class LithophaneMaker : Maker
     public override string Heading => "Lithophane";
     public override string HeaderNote =>
         "A photo as a thin panel: thick where the photo is dark, thin where it is light, so the picture shows when light " +
-        "shines through it. It stands on the bed, with feet at the bottom, and prints in one color. Or tick the holder: " +
+        "shines through it. It stands on the bed, with feet at the bottom, and prints in one color. Or tick the holder (it leans the picture back a little): " +
         "a base it slides into, with a shelf behind it for an LED tea light.";
     public override Action<System.Text.Json.Nodes.JsonObject>? ProcessTweak => Generators.LithophaneProcess;
 
@@ -46,6 +47,7 @@ public sealed class LithophaneMaker : Maker
         Row("", _frame);
         Row("", _lying);
         Row("", _holder);
+        Row("", _holderOnly);
         Row("", _sizeNote);
     }
 
@@ -62,12 +64,13 @@ public sealed class LithophaneMaker : Maker
     }
 
     public override List<GeneratedPart> Parts() => Lithophane.Make(_photo ?? throw new InvalidOperationException("Choose a photo first."),
-        N("width"), N("min"), N("max"), _frame.IsChecked == true, _lying.IsChecked == true, _holder.IsChecked == true);
+        N("width"), N("min"), N("max"), _frame.IsChecked == true, _lying.IsChecked == true, _holder.IsChecked == true,
+        _holderOnly.IsChecked == true);
 
     public override string TitleFor()
     {
         var photo = _photo is { Length: > 0 } f ? Path.GetFileNameWithoutExtension(f) : "photo";
-        return $"Lithophane {photo}";
+        return _holderOnly.IsChecked == true ? $"Lithophane holder {photo}" : $"Lithophane {photo}";
     }
 
     public override void Redraw()
@@ -83,7 +86,7 @@ public sealed class LithophaneMaker : Maker
     void ShowSizeNote()
     {
         var text = "";
-        if (_lying.IsChecked != true && _holder.IsChecked != true && _photo is { Length: > 0 } photo && File.Exists(photo))
+        if (_lying.IsChecked != true && _holder.IsChecked != true && _holderOnly.IsChecked != true && _photo is { Length: > 0 } photo && File.Exists(photo))
         {
             SizeOf(photo);
             var h = MakeChoices.PanelHeight(N("width"), _photoW, _photoH);

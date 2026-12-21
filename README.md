@@ -428,7 +428,7 @@ The list is kept on the server; paired PCs show the same.
 
 ## Tools
 
-**Tools** in the top bar is a set of tiles: click one to open it.
+**Tools** in the top bar is a set of tiles: the tools across the top, and the things you can make below them. Click one to open it.
 
 - **Filament calibration**: the wizard, every filament test in order, for one spool. See
   [Calibrating a filament](#calibrating-a-filament).
@@ -447,8 +447,8 @@ The list is kept on the server; paired PCs show the same.
   Klipper when all are done. Needs the newer MultiACE firmware.
 - **Filament swatch**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
   ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.
-- **Make something**: a window with a tile for each thing it makes (click one to open it): a name plate, a box with a lid (drop-in or
-  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane (with a holder and room for a tea light behind it), or a model made from a photo.
+- **Make something**: under the tool tiles, a tile for each thing it makes (click one to open it): a name plate, a box with a lid (drop-in or
+  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane (with a holder that leans it back a little and room for a tea light behind it; a big one can have its holder on a plate of its own), or a model made from a photo.
   Each opens its own window with the sizes and a preview. Also:
   - **Gridfinity**: bins and baseplates on the open Gridfinity grid, with compartments, a label shelf, a curved front and
     magnet holes. They fit other people's Gridfinity prints.

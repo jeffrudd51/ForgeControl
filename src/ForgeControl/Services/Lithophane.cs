@@ -21,7 +21,7 @@ public static class Lithophane
     /// instead (the picture faces up), so it cannot tip; the layer steps show a little more.
     /// </summary>
     public static List<GeneratedPart> Make(string photo, double widthMm, double minMm, double maxMm, bool frame, bool lying = false,
-                                           bool holder = false)
+                                           bool holder = false, bool holderOnly = false)
     {
         if (!File.Exists(photo)) throw new InvalidOperationException($"There's no picture at {photo}.");
         if (widthMm is < 20 or > 300) throw new InvalidOperationException("The width is 20 to 300 mm.");
@@ -38,6 +38,9 @@ public static class Lithophane
         if (h > 260) { w *= 260 / h; h = 260; }
         if (h < 40) { w *= 40 / h; h = 40; }
         if (w > 300) { h *= 300 / w; w = 300; }
+
+        // Just the holder, for a panel already made that was too big to share a plate with it.
+        if (holderOnly) return new List<GeneratedPart> { new("holder", Holder(w, maxMm), 1, "holder") };
 
         // The flange wraps the panel's lowest 3 mm. Without a frame that would cover the bottom of the picture, so the
         // picture starts above the flange and the panel is 3 mm taller.
@@ -119,9 +122,16 @@ public static class Lithophane
             var flat = new List<GeneratedPart> { new("lithophane", Lying(m, T)) };
             if (holder)
             {
+                // Beside the panel or behind it, turned a quarter if that's what fits. The slicer arranges them.
                 var stand = Holder(w, T);
-                if (!FitsOnePlate((w, h), Size(stand)))
-                    throw new InvalidOperationException("The panel and its holder don't fit on one plate together. Use a smaller width.");
+                switch (Layout((w, h), Size(stand)))
+                {
+                    case PlateFit.AsIs: break;
+                    case PlateFit.Turned: stand = Turn(stand); break;
+                    default:
+                        throw new InvalidOperationException("The panel and its holder don't fit on one plate together. Make the panel " +
+                            "with the holder unticked, then tick Just the holder to make the holder on its own.");
+                }
                 flat.Add(new("holder", stand, 1, "holder"));
             }
             return flat;
@@ -154,21 +164,29 @@ public static class Lithophane
     /// <summary>The shelf behind the slot, room for an LED tea light (38 mm) to stand behind the picture.</summary>
     public const double HolderShelf = 45;
 
+    /// <summary>How far back the slot leans the panel, in degrees, so the picture isn't bolt upright.</summary>
+    public const double HolderLean = 5;
+
     /// <summary>
     /// A holder for a panel <paramref name="w"/> wide and <paramref name="T"/> thick: a base with a slot the panel's tab
-    /// slides into (front at y = 0), and a flat shelf behind it for a tea light or a small LED.
+    /// slides into (front at y = 0), leaning back <see cref="HolderLean"/>°, and a flat shelf behind it for a tea light
+    /// or a small LED.
     /// </summary>
     internal static Mesh Holder(double w, double T)
     {
         const double wall = 5, floor = 3;
-        double sx = w + HolderPlay, sy = T + HolderPlay, top = floor + HolderSlot;
-        double xEnd = sx + 2 * wall, yBack = wall + sy + wall, yEnd = yBack + HolderShelf;
+        var lean = Math.Tan(HolderLean * Math.PI / 180);
+        double sx = w + HolderPlay, top = floor + HolderSlot, rise = HolderSlot * lean;
+        // The slot's width across, measured level, so it's T + play square to the leaning panel.
+        var sy = (T + HolderPlay) / Math.Cos(HolderLean * Math.PI / 180);
+        double xEnd = sx + 2 * wall, yBack = wall + sy + rise + wall, yEnd = yBack + HolderShelf;
         var m = new Mesh();
         m.Box(0, 0, 0, xEnd, yEnd, floor);                       // the base and the shelf
-        m.Box(0, 0, floor, xEnd, wall, top);                     // in front of the panel
-        m.Box(0, wall + sy, floor, xEnd, yBack, top);            // behind the panel
-        m.Box(0, wall, floor, wall, wall + sy, top);             // the two ends of the slot
-        m.Box(wall + sx, wall, floor, xEnd, wall + sy, top);
+        // In front of the panel and behind it: walls whose slot side leans back, pushed along the whole width.
+        Foot(m, xEnd, [(0, floor), (wall, floor), (wall + rise, top), (0, top)]);
+        Foot(m, xEnd, [(wall + sy, floor), (yBack, floor), (yBack, top), (wall + sy + rise, top)]);
+        m.Box(0, 0, floor, wall, yBack, top);                    // the two ends of the slot
+        m.Box(wall + sx, 0, floor, xEnd, yBack, top);
         return m;
     }
 
@@ -179,12 +197,28 @@ public static class Lithophane
         return (v.Max(p => p.X) - v.Min(p => p.X), v.Max(p => p.Y) - v.Min(p => p.Y));
     }
 
-    /// <summary>Whether two footprints fit side by side or one behind the other on a U1's plate, with room between.</summary>
-    internal static bool FitsOnePlate((double W, double D) a, (double W, double D) b)
+    internal enum PlateFit { None, AsIs, Turned }
+
+    /// <summary>
+    /// How the second footprint fits beside or behind the first on a U1's plate (270 mm, with a margin and a gap): as it
+    /// is, turned a quarter, or not at all.
+    /// </summary>
+    internal static PlateFit Layout((double W, double D) a, (double W, double D) b)
     {
-        const double plate = 250, gap = 10;
-        return (a.W + gap + b.W <= plate && Math.Max(a.D, b.D) <= plate)
-            || (a.D + gap + b.D <= plate && Math.Max(a.W, b.W) <= plate);
+        const double plate = 256, gap = 8;
+        bool Fits((double W, double D) x) =>
+            (a.W + gap + x.W <= plate && Math.Max(a.D, x.D) <= plate) || (a.D + gap + x.D <= plate && Math.Max(a.W, x.W) <= plate);
+        return Fits(b) ? PlateFit.AsIs : Fits((b.D, b.W)) ? PlateFit.Turned : PlateFit.None;
+    }
+
+    /// <summary>A mesh turned a quarter about Z, still at x, y ≥ 0: (x, y) becomes (y, width − x).</summary>
+    static Mesh Turn(Mesh m)
+    {
+        var w = m.Faces.SelectMany(f => f).Max(p => p.X);
+        var turned = new Mesh();
+        foreach (var t in m.Faces)
+            turned.Triangle((t[0].Y, w - t[0].X, t[0].Z), (t[1].Y, w - t[1].X, t[1].Z), (t[2].Y, w - t[2].X, t[2].Z));
+        return turned;
     }
 
     /// <summary>The panel turned to lie on its back: the picture faces up, and the thickness is in Z.</summary>

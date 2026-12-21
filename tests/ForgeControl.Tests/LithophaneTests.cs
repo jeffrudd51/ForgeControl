@@ -108,12 +108,25 @@ public class LithophaneTests
             // The holder: 5 mm walls round a slot 0.4 mm wider and thicker than the panel, 6 mm deep, on a 3 mm floor.
             var stand = Vertices(parts[1].Mesh);
             Assert.InRange(stand.Max(p => p.X), 110.39, 110.41);                    // 100.4 + 2 x 5
-            Assert.InRange(stand.Max(p => p.Y), 5 + 3.4 + 5 + 45 - 0.01, 58.41);
+            // 5 + 3.4 / cos 5° + 6 tan 5° + 5 + 45: the slot leans back 5°.
+            Assert.InRange(stand.Max(p => p.Y), 58.93, 58.95);
+            // The slot's front face leans back: at its top it is further back than at its foot.
+            var front = stand.Where(p => p.X > 110.39 && p.Z > 2.99 && p.Y > 4 && p.Y < 6).ToList();
+            Assert.InRange(front.Where(p => p.Z > 8.99).Min(p => p.Y) - front.Where(p => p.Z < 3.02).Min(p => p.Y), 0.5, 0.55);
             Assert.InRange(stand.Max(p => p.Z), 8.99, 9.01);
             Assert.Equal(0, stand.Min(p => p.Z), 3);
-            // A panel this big and its holder can't share a plate: a plain message, not a slicer error.
+            // Wider: 185 x 191 mm can't have the holder behind it, so the holder is turned a quarter to stand beside it.
+            var wide = Lithophane.Make(HalfAndHalf(dir), 185, 0.8, 3, frame: true, holder: true);
+            var turned = Vertices(wide[1].Mesh);
+            Assert.InRange(turned.Max(p => p.X) - turned.Min(p => p.X), 58.93, 58.95);
+            Assert.InRange(turned.Max(p => p.Y) - turned.Min(p => p.Y), 195.39, 195.41);   // 185.4 + 2 x 5
+            Assert.Equal(0, turned.Min(p => p.X), 3);
+            Assert.Equal(0, turned.Min(p => p.Y), 3);
+            // Too big to share a plate even turned: a plain message, and Just the holder makes it on its own.
             var big = Assert.Throws<InvalidOperationException>(() => Lithophane.Make(HalfAndHalf(dir), 220, 0.8, 3, frame: true, holder: true));
-            Assert.Contains("smaller width", big.Message);
+            Assert.Contains("Just the holder", big.Message);
+            var alone = Assert.Single(Lithophane.Make(HalfAndHalf(dir), 220, 0.8, 3, frame: true, holderOnly: true));
+            Assert.InRange(Vertices(alone.Mesh).Max(p => p.X), 230.39, 230.41);             // fits the 220 mm panel
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

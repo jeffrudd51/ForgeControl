@@ -50,39 +50,8 @@ public partial class MakeWindow : Window
     public MakeWindow()
     {
         InitializeComponent();
-        foreach (var group in Groups)
-        {
-            List.Children.Add(new TextBlock
-            {
-                Text = group.Heading, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(6, 14, 0, 2),
-            });
-            var row = new WrapPanel();
-            foreach (var make in group.Makes) row.Children.Add(Card(make));
-            List.Children.Add(row);
-        }
-    }
-
-    /// <summary>One tile: the whole thing is the button that opens the make's own window.</summary>
-    Button Card(Make make)
-    {
-        var panel = new StackPanel();
-        // The picture is a rounded border's background, so its corners are clipped.
-        panel.Children.Add(new Border
-        {
-            Height = 106, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, 0, 0, 8),
-            Background = new ImageBrush(new BitmapImage(new Uri($"pack://application:,,,/ForgeControl;component/Assets/{make.Picture}"))) { Stretch = Stretch.UniformToFill },
-        });
-        panel.Children.Add(new TextBlock { Text = make.Title, FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        panel.Children.Add(new TextBlock
-        {
-            Text = make.About, Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap,
-            TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 34, Margin = new Thickness(0, 3, 0, 0),
-        });
-        var tile = new Button { Style = (Style)FindResource("Tile"), Content = panel, ToolTip = make.About };
-        System.Windows.Automation.AutomationProperties.SetName(tile, make.Title);
         // Owned by the main window, not by this one: closing the picker must not close the make window.
-        tile.Click += (_, _) => new GeneratorWindow(make.Kind) { Owner = Owner ?? this }.Show();
-        return tile;
+        MakeGallery.Fill(List, () => Owner ?? this);
     }
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();

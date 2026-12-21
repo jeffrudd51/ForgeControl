@@ -32,7 +32,10 @@ public class XamlResourceTests
         {
             var x = File.ReadAllText(f);
             if (!Regex.IsMatch(x, @"^\s*(<\?xml[^>]*>\s*)?<UserControl\b")) continue;
+            // A dictionary the box merges in itself (Tiles.xaml) is its own too.
             var own = Keys(x).ToHashSet();
+            foreach (Match d in Regex.Matches(x, @"<ResourceDictionary Source=""/ForgeControl;component/([^""]+)"""))
+                own.UnionWith(Keys(File.ReadAllText(Path.Combine(src, d.Groups[1].Value.Replace('/', Path.DirectorySeparatorChar)))));
             foreach (Match m in Regex.Matches(x, @"\{StaticResource\s+([\w.]+)\}"))
                 if (!own.Contains(m.Groups[1].Value) && !app.Contains(m.Groups[1].Value))
                     missing.Add($"{Path.GetFileName(f)}: {m.Groups[1].Value}");
