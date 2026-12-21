@@ -18,6 +18,9 @@ public sealed class PrinterConfig
 
     /// <summary>Synced folder your phone uploads this printer's failure photos to (optional).</summary>
     public string? PhotoFolder { get; set; }
+
+    /// <summary>A Shelly smart plug that follows this printer's chamber light: its IP address or host name (optional).</summary>
+    public string? PlugHost { get; set; }
 }
 
 public sealed class NotificationSettings

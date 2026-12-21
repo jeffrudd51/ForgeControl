@@ -124,6 +124,7 @@ public static class Slicers
                 now = have.IsMatch(now) ? have.Replace(now, $"$1\"{value}\"", 1)
                     : new Regex(@"""app""\s*:\s*\{").Replace(now, $"$0\n\t\t\"{key}\": \"{value}\",", 1);
             }
+            now = KeepPrintersInstalled(now, UsedPrinters(Path.Combine(DataDir, "user"), Profiles()));
             if (now == json) return;
             System.Text.Json.Nodes.JsonNode.Parse(now);   // never leave it one the slicer can't read
             // The slicer's own ending: a checksum of the settings (with plain line ends).
@@ -133,6 +134,78 @@ public static class Slicers
             File.Move(Conf + ".part", Conf, true);
         }
         catch (Exception ex) { Log.Warn("Slicer: couldn't set its start page and update check", ex); }
+    }
+
+    /// <summary>The slicer's own printer profiles (resources\profiles beside its exe); null when it isn't set up.</summary>
+    static string? Profiles() =>
+        Exe is { } exe && Path.GetDirectoryName(exe) is { } dir && Directory.Exists(Path.Combine(dir, "resources", "profiles"))
+            ? Path.Combine(dir, "resources", "profiles") : null;
+
+    /// <summary>
+    /// The printers your own printer presets are built on, as (vendor, model, nozzle): each user preset in
+    /// <paramref name="user"/>'s machine folders names the system preset it inherits, and that preset (in
+    /// <paramref name="profiles"/>, the slicer's resources) gives its model and nozzle.
+    /// </summary>
+    internal static List<(string Vendor, string Model, string Nozzle)> UsedPrinters(string user, string? profiles)
+    {
+        var found = new List<(string, string, string)>();
+        if (profiles == null || !Directory.Exists(user)) return found;
+        foreach (var file in Directory.EnumerateFiles(user, "*.json", SearchOption.AllDirectories)
+                     .Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "machine"))
+        {
+            try
+            {
+                var parent = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))?["inherits"]?.ToString();
+                if (string.IsNullOrEmpty(parent) || parent.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
+                foreach (var vendor in Directory.EnumerateDirectories(profiles))
+                {
+                    var sys = Path.Combine(vendor, "machine", parent + ".json");
+                    if (!File.Exists(sys)) continue;
+                    var p = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(sys));
+                    var model = p?["printer_model"]?.ToString();
+                    var nozzle = p?["printer_variant"]?.ToString();
+                    if (!string.IsNullOrEmpty(model) && !string.IsNullOrEmpty(nozzle))
+                        found.Add((Path.GetFileName(vendor), model, nozzle));
+                    break;
+                }
+            }
+            catch (Exception ex) { Log.Warn($"Slicer: couldn't read {Path.GetFileName(file)}: {ex.Message}"); }
+        }
+        return found.Distinct().OrderBy(f => f.Item1).ThenBy(f => f.Item2).ThenBy(f => f.Item3, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Every printer in <paramref name="used"/> listed as installed in the slicer's settings ("models"), with its
+    /// nozzle. Without that the slicer drops the printer's system profiles at its next start, your printer presets built
+    /// on them don't load, and it opens its first-run Setup Wizard every time (this happened on 2026-12-21). Returns
+    /// the settings unchanged when they already list them.
+    /// </summary>
+    internal static string KeepPrintersInstalled(string json, IEnumerable<(string Vendor, string Model, string Nozzle)> used)
+    {
+        var need = used.ToList();
+        if (need.Count == 0 || System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject conf) return json;
+        var models = conf["models"] as System.Text.Json.Nodes.JsonArray ?? new System.Text.Json.Nodes.JsonArray();
+        var changed = conf["models"] == null;
+        foreach (var (vendor, model, nozzle) in need)
+        {
+            var entry = models.OfType<System.Text.Json.Nodes.JsonObject>()
+                .FirstOrDefault(m => m["vendor"]?.ToString() == vendor && m["model"]?.ToString() == model);
+            if (entry == null)
+            {
+                models.Add(new System.Text.Json.Nodes.JsonObject { ["model"] = model, ["nozzle_diameter"] = nozzle, ["vendor"] = vendor });
+                changed = true;
+                continue;
+            }
+            var have = (entry["nozzle_diameter"]?.ToString() ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (have.Contains(nozzle)) continue;
+            have.Add(nozzle);
+            entry["nozzle_diameter"] = string.Join(';', have);
+            changed = true;
+        }
+        if (!changed) return json;
+        conf["models"] = models;
+        Log.Info($"Slicer: listed {string.Join(", ", need.Select(n => $"{n.Model} ({n.Nozzle})").Distinct())} as installed again, so its printer profiles load");
+        return conf.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 
     /// <summary>The bed types in the order the slicer numbers them (1 = Cool Plate).</summary>

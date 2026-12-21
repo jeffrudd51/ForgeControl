@@ -790,6 +790,7 @@ public partial class App : Application
     static PrinterConfig Copy(PrinterConfig p, string name) => new()
     {
         Name = name, Host = p.Host, MoonrakerPort = p.MoonrakerPort, WebPort = p.WebPort, UsbCamera = p.UsbCamera, PhotoFolder = p.PhotoFolder,
+        PlugHost = p.PlugHost,
     };
 
     DateTime _namesChecked = DateTime.MinValue;

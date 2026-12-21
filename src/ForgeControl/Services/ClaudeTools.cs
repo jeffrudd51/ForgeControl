@@ -45,7 +45,7 @@ public static class ClaudeTools
 
     public static JsonArray List() => new()
     {
-        Tool("printers", "Every printer: state, current print and progress, each toolhead's loaded filament, plates waiting in its queue.", new JsonObject()),
+        Tool("printers", "Every printer: state, current print and progress, each toolhead's loaded filament, plates waiting in its queue, and the real state of its smart plug when one is set (a Shelly plug that follows the chamber light).", new JsonObject()),
         Tool("library", "Find Library projects: number, name, plates (1-based) with their filaments and time. Empty query lists the newest 40.",
             new JsonObject { ["query"] = Str("Words in the name, a collection, or a filament; optional") }),
         Tool("print_plate", "Print a Library project's plate on a printer, the way ForgeControl's Print button does (re-sliced for that printer and your spools when needed, recorded in the Library). The printer must be idle and the filaments loaded must match." + Ask,
@@ -1132,8 +1132,9 @@ public static class ClaudeTools
             var heads = Enumerable.Range(0, p.Tools.Count > 0 ? p.Tools.Count : 4).Select(h => $"T{h} {FilamentCheck.LoadedFor(p, h).Text}");
             var queued = App.Settings.IsClient ? "" : $"; {App.Runs.WaitingFor(p.Name)} plate(s) queued";
             var parts = p.HasJob ? SkipParts.ListText(p.Status("exclude_object")) : "";
+            var plug = p.HasPlug ? $"; smart plug {(p.PlugOn is true ? "on" : p.PlugOn is false ? "off" : "no answer")} (follows the chamber light)" : "";
             lines.Add($"{p.Name}: {(p.IsOnline ? p.StatusText : "offline")}{(p.CanStartPrint ? " (ready to print)" : "")}{queued}; {string.Join(", ", heads)}"
-                      + (parts.Length > 0 ? $"; parts: {parts}" : ""));
+                      + (parts.Length > 0 ? $"; parts: {parts}" : "") + plug);
         }
         return string.Join("\n", lines);
     }

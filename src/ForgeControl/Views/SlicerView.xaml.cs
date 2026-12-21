@@ -723,13 +723,20 @@ public partial class SlicerView : UserControl
         Services.Log.Info("Slicer tab: closing the slicer for the installer, without waiting for its question");
         if (_host.Child != IntPtr.Zero) SlicerHost.PostMessage(_host.Child, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
         var p = _process;
-        var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        // Unsaved work makes the installer wait first (App.UpdateWaitingForSlicer), so by now its title is clean: a
+        // question still up is one that loses nothing (the first-run Setup Wizard, a notice). Only unsaved work gets the
+        // "anything you had not saved was lost" note.
+        var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         wait.Tick += (_, _) =>
         {
             wait.Stop();
             if (_process != p || p.HasExited) return;
-            Services.Log.Info("Slicer tab: the slicer was still asking, so it was ended for the installer");
-            try { File.WriteAllText(ClosedForInstallerFile, DateTime.Now.ToString("yyyy-MM-dd HH:mm")); } catch { }
+            var dialog = SlicerHost.DialogOf(p.Id);
+            var asking = dialog != IntPtr.Zero ? SlicerHost.WindowTitle(dialog) : null;
+            var unsaved = HasUnsavedWork;
+            Services.Log.Info($"Slicer tab: the slicer didn't close{(asking is { Length: > 0 } ? $" (it was showing \"{asking}\")" : "")}, " +
+                $"so it was ended for the installer{(unsaved ? "; it had unsaved work" : "; nothing unsaved was lost")}");
+            if (unsaved) try { File.WriteAllText(ClosedForInstallerFile, DateTime.Now.ToString("yyyy-MM-dd HH:mm")); } catch { }
             try { p.Kill(); } catch { }
         };
         wait.Start();

@@ -91,6 +91,87 @@ public partial class PrinterWindow : Window
         if (Tabs.SelectedItem == ConsoleTab && !_consoleLoaded) _ = LoadConsoleAsync();
         if (Tabs.SelectedItem == AceTab) _ = LoadAceOptionsAsync();
         if (Tabs.SelectedItem == PrefsTab) ShowPrefs();
+        if (Tabs.SelectedItem == PlugTab) { ShowPlug(); _ = RefreshAndShowPlugAsync(); }
+    }
+
+    // ---- smart plug (a Shelly plug that follows the chamber light) -------------------------------
+
+    /// <summary>Shows the saved address and the plug's real state (read from the plug, polled every 5 s).</summary>
+    void ShowPlug()
+    {
+        var saved = _p.Config.PlugHost ?? "";
+        if (!PlugAddressBox.IsKeyboardFocusWithin || PlugAddressBox.Text.Trim() == saved) PlugAddressBox.Text = saved;
+        ShowPlugState();
+        if (App.Settings.IsClient)
+        {
+            // The server switches the plug; its address comes from the server's printer settings.
+            PlugAddressBox.IsEnabled = PlugSaveButton.IsEnabled = PlugClearButton.IsEnabled = PlugRefreshButton.IsEnabled = false;
+            PlugStatus.Text = "The server switches the plug, so set its address on the server's ForgeControl.";
+            PlugStatus.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+            return;
+        }
+        if (_p.PlugNote.Length > 0)
+        {
+            PlugStatus.Text = _p.PlugNote;
+            PlugStatus.Foreground = Colors2.Red;
+        }
+        else if (_p.HasPlug)
+        {
+            PlugStatus.Text = "This is the plug's real state, read from the plug. It follows the chamber light exactly; if something else switches the plug, ForgeControl switches it back within a few seconds.";
+            PlugStatus.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        }
+        else
+        {
+            PlugStatus.Text = "";
+            PlugStatus.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        }
+    }
+
+    void ShowPlugState()
+    {
+        PlugStateText.Text = _p.PlugStateText;
+        PlugRefreshButton.IsEnabled = _p.HasPlug;
+    }
+
+    async Task RefreshAndShowPlugAsync()
+    {
+        if (!_p.HasPlug) return;
+        PlugStatus.Text = "Asking the plug…";
+        PlugStatus.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+        await _p.RefreshPlugAsync();
+        if (Tabs.SelectedItem == PlugTab) ShowPlug();
+    }
+
+    async void PlugRefresh_Click(object sender, RoutedEventArgs e) => await RefreshAndShowPlugAsync();
+
+    async void PlugSave_Click(object sender, RoutedEventArgs e)
+    {
+        var text = PlugAddressBox.Text.Trim();
+        if (text.Length == 0) { PlugClear(); return; }
+        if (_p.SetPlugAddress(text) is { } err)
+        {
+            PlugStatus.Text = err;
+            PlugStatus.Foreground = Colors2.Red;
+            return;
+        }
+        ShowPlugState();
+        await RefreshAndShowPlugAsync();
+        if (_p.PlugNote.Length == 0 && Tabs.SelectedItem == PlugTab)
+        {
+            PlugStatus.Text = $"Saved. The plug at {text} answered: {_p.PlugStateText.ToLowerInvariant()}.";
+            PlugStatus.Foreground = Colors2.Green;
+        }
+    }
+
+    void PlugClear_Click(object sender, RoutedEventArgs e) => PlugClear();
+
+    void PlugClear()
+    {
+        _p.SetPlugAddress(null);
+        PlugAddressBox.Text = "";
+        ShowPlug();
+        PlugStatus.Text = "Plug removed. The chamber light still works by itself.";
+        PlugStatus.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
     }
 
 
@@ -242,6 +323,11 @@ public partial class PrinterWindow : Window
         AceTab.Visibility = MultiAceButton.Visibility;
         PrefsTab.Visibility = _p.IsU1 ? Visibility.Visible : Visibility.Collapsed;
         if (Tabs.SelectedItem == PrefsTab) ShowPrefs();
+        if (Tabs.SelectedItem == PlugTab)
+        {
+            ShowPlugState();
+            if (!PlugStatus.Text.StartsWith("Asking", StringComparison.Ordinal) && !PlugStatus.Text.StartsWith("Saved", StringComparison.Ordinal)) ShowPlug();
+        }
         FilesTab.Visibility = _p.Features.Files ? Visibility.Visible : Visibility.Collapsed;
         HistoryTab.Visibility = _p.Features.History ? Visibility.Visible : Visibility.Collapsed;
         ConsoleTab.Visibility = _p.Features.Console ? Visibility.Visible : Visibility.Collapsed;

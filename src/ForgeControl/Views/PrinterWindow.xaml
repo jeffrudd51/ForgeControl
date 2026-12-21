@@ -241,6 +241,30 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- ======================= Smart plug ======================= -->
+            <TabItem Header="Smart plug" x:Name="PlugTab">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,14,0,0" MaxWidth="640" HorizontalAlignment="Left">
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,0,0,10"
+                                   Text="A Shelly smart plug (Gen2 or newer) with LED lights plugged into it. It switches on and off with the chamber light: the 💡 button (here and on the phone page), the light before a filament load, unload or eject, and light off when done. The plug must be on 2.4 GHz Wi-Fi on the same network as this PC. Put the plug's IP address here (for example 10.0.0.150); see Help for the setup steps."/>
+                        <DockPanel Margin="0,0,0,10">
+                            <Button x:Name="PlugSaveButton" DockPanel.Dock="Right" Content="Save" Click="PlugSave_Click" Padding="14,4" Margin="8,0,0,0" Style="{DynamicResource AccentButtonStyle}"
+                                    AutomationProperties.Name="Save plug address"/>
+                            <Button x:Name="PlugClearButton" DockPanel.Dock="Right" Content="Clear" Click="PlugClear_Click" Padding="12,4" Margin="8,0,0,0"
+                                    AutomationProperties.Name="Remove plug"/>
+                            <TextBlock Text="Plug address" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBox x:Name="PlugAddressBox" AutomationProperties.Name="Plug address"/>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="PlugStateText" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button x:Name="PlugRefreshButton" Content="Check now" Click="PlugRefresh_Click" Padding="10,3" Margin="12,0,0,0"
+                                    AutomationProperties.Name="Check plug" ToolTip="Ask the plug for its real state"/>
+                        </StackPanel>
+                        <TextBlock x:Name="PlugStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ======================= Console & macros ======================= -->
             <TabItem Header="Console &amp; macros" x:Name="ConsoleTab">
                 <Grid Margin="0,10,0,0">

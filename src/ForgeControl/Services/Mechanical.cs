@@ -5,7 +5,7 @@ namespace ForgeControl.Services;
 /// (a clip that holds the filament's end, and an adapter for the spool's hole). Each is one closed shape, made to
 /// print standing as it is, with room left between parts that go together.
 /// </summary>
-public static class Mechanical
+public static partial class Mechanical
 {
     // ---- round solids -------------------------------------------------------------------------------
 

@@ -66,6 +66,39 @@ public class MakePictures
         var gears = Mechanical.Gears(new(2, 30, 10, 8, "herringbone", 15));
         Save(folder, "make-gear.jpg", Scene([new(gears[0].Mesh, Orange), new(Moved(gears[1].Mesh, -4, 0, 0), Grey)], yaw: -20, pitch: 46));
 
+        // Handles as they sit on a drawer: turned grip side up (they print grip side down).
+        // A staple pull is made on its side (Y out from the drawer): stood up as it sits on a drawer.
+        var pull = Map(Mechanical.DrawerHandle(new(96, 30, 16, 4, "staple"))[0].Mesh, (x, y, z) => (x, z, y));
+        var knob = Moved(Mechanical.DrawerHandle(new(0, 26, 34, 4, "ridged"))[0].Mesh, 30, 34, 0);   // printed post down, as it sits
+        Save(folder, "make-handle.jpg", Scene([new(pull, Teal), new(knob, Orange)], yaw: -24, pitch: 34));
+
+        // Every side-printed pull on one sheet, to look at (not used by the app): FORGECONTROL_HANDLE_SHEET names the file.
+        if (Environment.GetEnvironmentVariable("FORGECONTROL_HANDLE_SHEET") is { Length: > 0 } sheet)
+        {
+            // Every style, stood up as it sits on a drawer: the pulls in three columns, the knobs in a row in front.
+            // A side-printed pull or the cup has Y out from the drawer; a bar is made grip down; a knob post down.
+            var parts = new List<Part>();
+            var colours = new[] { Teal, Grey, Blue, Orange, Pink, Yellow, White };
+            var i = 0;
+            foreach (var (style, _) in Mechanical.HandleStyles.Where(h => !Mechanical.IsKnob(h.Tag)))
+            {
+                double ox = i % 3 * 140, oy = i / 3 * 56;
+                var side = Mechanical.PrintsOnSide(style) || style == "cup";
+                var wide = style is "label" ? 22 : style is "cup" ? 14 : side ? 14 : 16;
+                var mesh = Mechanical.DrawerHandle(new(96, 30, wide, 4, style))[0].Mesh;
+                parts.Add(new(side ? Map(mesh, (x, y, z) => (x + ox, z + oy, y)) : Map(mesh, (x, y, z) => (x + ox, y + oy, 30 - z)), colours[i % colours.Length]));
+                i++;
+            }
+            var k = 0;
+            foreach (var (style, _) in Mechanical.HandleStyles.Where(h => Mechanical.IsKnob(h.Tag)))
+            {
+                var mesh = Mechanical.DrawerHandle(new(0, 26, style == "tknob" ? 50 : 36, 4, style))[0].Mesh;
+                parts.Add(new(Moved(mesh, 30 + k * 76, -60, 0), colours[(k + 3) % colours.Length]));
+                k++;
+            }
+            Save(Path.GetDirectoryName(sheet)!, Path.GetFileName(sheet), Scene(parts, yaw: -24, pitch: 42));
+        }
+
         var jar = Mechanical.Jar(new(60, 70));
         Save(folder, "make-jar.jpg", Scene([new(jar[0].Mesh, Blue), new(jar[1].Mesh, Orange)], yaw: -18, pitch: 30));
 

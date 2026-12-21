@@ -847,7 +847,7 @@ public partial class MainWindow : Window
         foreach (var kind in FeatureSwitch.MakeSomething
                      ? new[] { GeneratorKind.Swatch, GeneratorKind.Photo, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter,
                              GeneratorKind.Gridfinity, GeneratorKind.Drawer, GeneratorKind.QrSign, GeneratorKind.City, GeneratorKind.Terrain,
-              GeneratorKind.Spool, GeneratorKind.Fasteners, GeneratorKind.Jar, GeneratorKind.Gear, GeneratorKind.Puzzle, GeneratorKind.Painting }
+              GeneratorKind.Spool, GeneratorKind.Fasteners, GeneratorKind.Jar, GeneratorKind.Gear, GeneratorKind.Puzzle, GeneratorKind.Painting, GeneratorKind.Handle }
                      : new[] { GeneratorKind.Swatch })
         {
             var g = new GeneratorWindow(kind)

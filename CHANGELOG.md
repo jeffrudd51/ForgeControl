@@ -3,6 +3,28 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.60: Drawer Handles, and LED Lights on a Smart Plug
+
+### Highlights
+
+- **Drawer handles.** Make something → Organizing has a drawer handle maker with 17 styles: staple, modern slanted
+  legs, arched, bar on blocks, finger grip, tapered, dotted, a label pull that holds a card, a 1930s cup pull, round,
+  square and bow bars, and domed, ridged, T-bar, paw-print and brick knobs. Set your holes' spacing and M3 or M4
+  screws. None needs supports, and most pulls print on their side so they're strong where you pull.
+- **LED lights on a smart plug.** Put a Shelly plug's address on a printer's new Smart plug tab, and lights plugged
+  into it switch on and off with the printer's chamber light.
+
+### Changes and fixes
+
+- **Fixed:** the slicer could open its first-run setup at every start and close for updates without waiting. Your
+  printers' profiles come back by themselves the next time it starts.
+- An update now only warns about lost work in the slicer when there really was unsaved work.
+- On a laptop, the Smart plug tab shows the server's plug; only the server switches it.
+
+### Clean-up
+
+- More tests, including a check that no handle overhangs too far to print without supports.
+
 ## 0.1.0-alpha.59: A Roomier Tools Tab, and a Leaning Lithophane
 
 ### Highlights

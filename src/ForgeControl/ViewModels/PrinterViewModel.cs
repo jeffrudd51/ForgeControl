@@ -23,6 +23,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public void UpdateConfig(PrinterConfig c)
     {
         _config = c;
+        ReloadPlug();
         Features = PrinterFeatures.From(c.Kind, _mr.KnownObjects);
         OnPropertyChanged(nameof(Kind));
         OnPropertyChanged(nameof(KindLabel));
@@ -81,6 +82,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public void Rename(PrinterConfig c)
     {
         _config = c;
+        ReloadPlug();
         if (c.Name == Name) return;
         Name = c.Name;
         foreach (var j in new[] { _job, _pending }.OfType<StagedJob>().Distinct())
@@ -132,6 +134,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         }, () => !Busy);
         ResumeCommand = new RelayCommand(() => Run("Resume", () => _mr.CallAsync("printer.print.resume")), () => !Busy);
         CancelCommand = new RelayCommand(ConfirmCancel, () => !Busy);
+        ReloadPlug();
         Update();
     }
 
@@ -139,12 +142,14 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     {
         _mr.Start();
         UpdateCamera();
+        if (HasPlug) _ = RefreshPlugAsync();
         // MultiACE doesn't always push its slot/filament changes, so re-read them now and then.
         _aceTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _aceTimer.Tick += async (_, _) =>
         {
             if (Features.MultiAce) await RefreshAceAsync();
             if (IsU1 && ++_usbTicks % 12 == 1) await CheckUsbCameraAsync();   // about once a minute
+            if (HasPlug) await RefreshPlugAsync();
         };
         _aceTimer.Start();
     }
@@ -1080,6 +1085,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
                 {
                     try { await GcodeAsync(LightScript(true), timeoutSeconds: 15); LightOn = true; }
                     catch { }   // no light is no reason to skip the move
+                    await SetPlugAsync(true);   // the smart plug follows the chamber light
                 }
                 try
                 {
@@ -1168,15 +1174,128 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     // ---- Chamber light ---------------------------------------------------------------------
 
     bool _lightOn, _hasLight;
-    public bool LightOn { get => _lightOn; private set => Set(ref _lightOn, value); }
+    public bool LightOn
+    {
+        get => _lightOn;
+        private set
+        {
+            if (!Set(ref _lightOn, value)) return;
+            OnPropertyChanged(nameof(LightTip));
+            FollowPlug();
+        }
+    }
     public bool HasLight { get => _hasLight; private set => Set(ref _hasLight, value); }
 
     string _lightPending = "";
     /// <summary>Set while a Light press waits behind a long command: "On after the current unload".</summary>
     public string LightPending { get => _lightPending; private set { Set(ref _lightPending, value); OnPropertyChanged(nameof(LightTip)); } }
-    public string LightTip => LightPending.Length > 0 ? LightPending : "Chamber light on / off";
+    public string LightTip => LightPending.Length > 0 ? LightPending
+        : HasPlug && PlugOn is { } plug ? $"Chamber light on / off · plug {(plug ? "on" : "off")}"
+        : "Chamber light on / off";
 
     static string LightScript(bool on) => $"SET_LED LED=cavity_led WHITE={(on ? 1 : 0)}";
+
+    // ---- Smart plug (a Shelly plug that follows the chamber light) -----------------------------
+
+    ShellyPlug? _plug;
+    string? _plugAddress;
+    readonly SemaphoreSlim _plugLock = new(1, 1);
+    bool? _plugOn;
+    string _plugNote = "";
+
+    /// <summary>A smart plug is set for this printer.</summary>
+    public bool HasPlug => _plug != null;
+    /// <summary>
+    /// Only the server (or a PC on its own) switches the plug: a laptop may be on another network, and two PCs that
+    /// see the light a moment apart would switch it back and forth.
+    /// </summary>
+    static bool DrivesPlug => !App.Settings.IsClient;
+    /// <summary>The plug's real state, read from the plug (null: no answer yet or not set).</summary>
+    public bool? PlugOn
+    {
+        get => _plugOn;
+        private set
+        {
+            if (!Set(ref _plugOn, value)) return;
+            OnPropertyChanged(nameof(PlugStateText));
+            OnPropertyChanged(nameof(LightTip));
+        }
+    }
+    public string PlugStateText => !HasPlug ? "No plug set" : !DrivesPlug ? "The server switches the plug"
+        : PlugOn is true ? "Plug is on" : PlugOn is false ? "Plug is off" : "No answer yet";
+    /// <summary>What went wrong with the plug last time ("" when it answered or none is set).</summary>
+    public string PlugNote { get => _plugNote; private set => Set(ref _plugNote, value); }
+
+    void ReloadPlug()
+    {
+        var text = _config.PlugHost?.Trim() ?? "";
+        if (text == (_plugAddress ?? "")) return;
+        _plugAddress = text;
+        string? err = null;
+        _plug = text.Length == 0 ? null : ShellyPlug.TryCreate(text, out err);
+        _plugOn = null;
+        PlugNote = text.Length == 0 || _plug != null ? "" : err ?? $"\"{text}\" doesn't look like an address.";
+        OnPropertyChanged(nameof(HasPlug));
+        OnPropertyChanged(nameof(PlugOn));
+        OnPropertyChanged(nameof(PlugStateText));
+        OnPropertyChanged(nameof(LightTip));
+    }
+
+    /// <summary>Saves the plug's address with this printer's settings (null or empty: no plug). Returns an error for a bad address.</summary>
+    public string? SetPlugAddress(string? address)
+    {
+        var text = (address ?? "").Trim();
+        if (text.Length > 0 && ShellyPlug.TryCreate(text, out var err) == null) return err ?? "That isn't a valid plug address.";
+        _config.PlugHost = text.Length == 0 ? null : text;
+        ReloadPlug();
+        App.Settings.Save();
+        Log.Info($"{Name}: smart plug {(text.Length == 0 ? "removed" : "at " + text)}");
+        if (HasPlug) _ = RefreshPlugAsync();
+        return null;
+    }
+
+    /// <summary>The chamber light changed: make the plug follow it when the printer is online and has a light.</summary>
+    void FollowPlug()
+    {
+        if (_plug != null && DrivesPlug && IsOnline && HasLight) _ = SetPlugAsync(LightOn);
+    }
+
+    /// <summary>Switches the plug (no-op without one, or when its real state is already that). Never throws.</summary>
+    public async Task SetPlugAsync(bool on)
+    {
+        if (_plug is not { } plug || !DrivesPlug) return;
+        await _plugLock.WaitAsync();
+        try
+        {
+            if (_plugOn == on) return;
+            try { await plug.SetAsync(on); PlugOn = on; PlugNote = ""; }
+            catch (Exception e) { PlugNote = e.Message; Log.Warn($"{Name}: smart plug didn't switch: {e.Message}"); }
+        }
+        finally { _plugLock.Release(); }
+    }
+
+    /// <summary>
+    /// Reads the plug's real state and, when the printer's chamber light is known, switches the plug to match it.
+    /// Called every few seconds, on the light's changes, and by the Smart plug tab's Check now button.
+    /// </summary>
+    public async Task RefreshPlugAsync()
+    {
+        if (_plug is not { } plug || !DrivesPlug) return;
+        if (!await _plugLock.WaitAsync(0)) return;   // a check is already running
+        try
+        {
+            bool actual;
+            try { actual = await plug.GetStateAsync(); PlugNote = ""; }
+            catch (Exception e) { PlugNote = e.Message; PlugOn = null; return; }
+            if (IsOnline && HasLight && actual != LightOn)
+            {
+                try { await plug.SetAsync(LightOn); actual = LightOn; PlugNote = ""; }
+                catch (Exception e) { PlugNote = e.Message; Log.Warn($"{Name}: smart plug didn't follow the light: {e.Message}"); }
+            }
+            PlugOn = actual;
+        }
+        finally { _plugLock.Release(); }
+    }
 
     /// <summary>What the printer is busy with, as in "after the current …", or null when it's free.</summary>
     string? BusyWith()
@@ -1193,7 +1312,15 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     {
         if (LightPending.Length > 0) return;   // already waiting its turn
         var on = !LightOn;
-        if (BusyWith() is not { } busy) { Run("Light", () => GcodeAsync(LightScript(on))); return; }
+        if (BusyWith() is not { } busy)
+        {
+            Run("Light", async () =>
+            {
+                await GcodeAsync(LightScript(on));
+                await SetPlugAsync(on);   // the smart plug follows the chamber light
+            });
+            return;
+        }
         // It queues behind the running command; say so rather than seeming to do nothing.
         LightPending = $"{(on ? "On" : "Off")} after the current {busy}";
         _ = LightLaterAsync(on);
@@ -1201,7 +1328,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     async Task LightLaterAsync(bool on)
     {
-        try { await GcodeAsync(LightScript(on), timeoutSeconds: 20 * 60); LightOn = on; }
+        try
+        {
+            await GcodeAsync(LightScript(on), timeoutSeconds: 20 * 60);
+            LightOn = on;
+            await SetPlugAsync(on);
+        }
         catch (Exception e)
         {
             ErrorText = $"Light failed: {e.Message}";

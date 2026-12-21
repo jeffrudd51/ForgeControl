@@ -85,6 +85,7 @@ public abstract class Maker
         GeneratorKind.QrSign => new QrSignMaker(host),
         GeneratorKind.City => new CityMaker(host),
         GeneratorKind.Spool => new SpoolMaker(host),
+        GeneratorKind.Handle => new HandleMaker(host),
         GeneratorKind.Fasteners => new FastenersMaker(host),
         GeneratorKind.Jar => new JarMaker(host),
         GeneratorKind.Gear => new GearMaker(host),

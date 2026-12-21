@@ -17,7 +17,7 @@ public sealed record PairRequest(string Code, string Name);
 public sealed record PairReply(string Key, string Hub);
 public sealed record HubError(string Error);
 /// <summary>A printer as the hub has it set up (clients watch the same printers).</summary>
-public sealed record HubPrinter(string Name, string Host, int MoonrakerPort, int WebPort, bool UsbCamera = false, string Kind = "u1");
+public sealed record HubPrinter(string Name, string Host, int MoonrakerPort, int WebPort, bool UsbCamera = false, string Kind = "u1", string? PlugHost = null);
 /// <summary>One Gallery project as the hub sends it: its folder name, project.json, when its cover changed, plates printing.</summary>
 public sealed record HubProject(string Folder, ProjectInfo Project, long CoverStamp, int Printing);
 
@@ -248,7 +248,7 @@ public sealed class HubServer : IAsyncDisposable
             typeof(HubServer).Assembly.GetName().Version?.ToString(3) ?? "", ApiVersion));
         app.MapPost("/api/pair", (PairRequest r, HttpContext ctx) => Pair(r, ctx.Request.Headers[VersionHeader].ToString()));
 
-        app.MapGet("/api/printers", () => _settings.Printers.Select(p => new HubPrinter(p.Name, p.Host, p.MoonrakerPort, p.WebPort, p.UsbCamera, p.Kind)).ToList());
+        app.MapGet("/api/printers", () => _settings.Printers.Select(p => new HubPrinter(p.Name, p.Host, p.MoonrakerPort, p.WebPort, p.UsbCamera, p.Kind, p.PlugHost)).ToList());
 
         app.MapGet("/api/projects", () =>
         {

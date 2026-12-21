@@ -25,6 +25,13 @@ public class NewMakersLiveTests
     [InlineData("painting")]
     [InlineData("terrain")]
     [InlineData("holder")]
+    [InlineData("handle-blocks")]
+    [InlineData("handle-slant")]
+    [InlineData("handle-cup")]
+    [InlineData("handle-label")]
+    [InlineData("handle-finger")]
+    [InlineData("knob-paw")]
+    [InlineData("knob-brick")]
     public async Task It_slices(string what)
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
@@ -46,6 +53,13 @@ public class NewMakersLiveTests
             "clip" => Mechanical.SpoolClip(2.6),
             "adapter" => Mechanical.SpoolAdapter(53, 12, 8, true),
             "painting" => LivePainting(work),
+            "handle-blocks" => Mechanical.DrawerHandle(new(128, 32, 16, 4, "blocks")),
+            "handle-slant" => Mechanical.DrawerHandle(new(128, 30, 14, 4, "slant")),
+            "handle-cup" => Mechanical.DrawerHandle(new(96, 30, 16, 4, "cup")),
+            "handle-label" => Mechanical.DrawerHandle(new(96, 30, 22, 4, "label")),
+            "handle-finger" => Mechanical.DrawerHandle(new(128, 30, 16, 4, "finger")),
+            "knob-paw" => Mechanical.DrawerHandle(new(0, 28, 40, 4, "paw")),
+            "knob-brick" => Mechanical.DrawerHandle(new(0, 26, 36, 4, "brick")),
             "holder" => Lithophane.Make((LivePainting(work), Path.Combine(work, "painting-photo.png")).Item2, 185, 0.8, 3, true, holder: true),
             "terrain" => Terrain.Make(Terrain.FromSavedTiles(Env("FORGECONTROL_MAKE_TERRAIN")!, at[0], at[1], at[2], "Terrain"),
                                       new(150, at[2], 1.4, false, "FORGE", font, Terrain.SecondColor.Contours, ContourEvery: 100)),
