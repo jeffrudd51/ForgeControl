@@ -5,6 +5,14 @@ using ForgeControl.ViewModels;
 
 namespace ForgeControl.Services;
 
+/// <summary>A Library print that finished well: its printer's card asks whether to keep its settings.</summary>
+public sealed class KeepAsk
+{
+    public string Folder { get; set; } = "";
+    public int Plate { get; set; }
+    public string Printer { get; set; } = "";
+}
+
 public sealed class RunPlate
 {
     public int Plate { get; set; }
@@ -619,7 +627,12 @@ public sealed class PlateRuns
             if (state == "complete")
             {
                 rp.Status = "done";
-                ProjectStore.RecordPrint(run.Folder, rp.Plate, printer.Name, seconds, filamentMm, Path.GetFileName(file), rp);
+                if (ProjectStore.RecordPrint(run.Folder, rp.Plate, printer.Name, seconds, filamentMm, Path.GetFileName(file), rp))
+                {
+                    // Its printer's card asks: keep these settings for the Library? (newest last; one ask per plate)
+                    App.Settings.KeepAsks.RemoveAll(a => a.Folder == run.Folder && a.Plate == rp.Plate);
+                    App.Settings.KeepAsks.Add(new KeepAsk { Folder = run.Folder, Plate = rp.Plate, Printer = printer.Name });
+                }
                 Save(run);
                 var left = WaitingFor(printer.Name);
                 var runLeft = run.Queued + run.Plates.Count(x => x.Status == "printing");
@@ -629,7 +642,8 @@ public sealed class PlateRuns
                 else if (runLeft == 0 && project?.Plates.Count > 1 && !rp.Single)
                     printer.RaiseAlert(AlertKind.Finished, $"{projectName} is done!", $"Every queued plate printed. The last one finished on {printer.Name}.");
                 else
-                    printer.RaiseAlert(AlertKind.Finished, $"{plateName} finished", $"Done on {printer.Name}. Saved in {projectName}'s history.");
+                    printer.RaiseAlert(AlertKind.Finished, $"{plateName} finished",
+                        $"Done on {printer.Name}. Printed well? Keep its settings on {printer.Name}'s card.");
             }
             else if (rp.Single)
             {
@@ -663,6 +677,7 @@ public sealed class PlateRuns
     public void RefreshBanners()
     {
         if (App.Settings.IsClient) return;   // a client shows the server's banners (App.SyncStatusAsync)
+        RefreshKeepAsks();
         foreach (var p in _printers)
         {
             var next = NextFor(p.Name);
@@ -678,6 +693,47 @@ public sealed class PlateRuns
                         + ". Clear the bed, then start it.",
                 () => StartNextOn(p), OpenQueue);
         }
+    }
+
+    /// <summary>
+    /// Each printer's card asks about its newest Library print that finished well: Keep its settings (Print again uses
+    /// them, and a click on its Library card opens the print window) or Don't keep. Asks whose print no longer waits go.
+    /// </summary>
+    public void RefreshKeepAsks()
+    {
+        if (App.Settings.IsClient) return;
+        var asks = App.Settings.KeepAsks;
+        var gone = asks.Where(a => ProjectStore.Load(a.Folder) is not { } pr || a.Plate >= pr.Plates.Count || pr.Plates[a.Plate].ToKeep == null).ToList();
+        if (gone.Count > 0)
+        {
+            foreach (var a in gone) asks.Remove(a);
+            App.Settings.Save();
+        }
+        foreach (var p in _printers)
+        {
+            var mine = asks.Where(a => a.Printer == p.Name).ToList();
+            if (mine.Count == 0) { p.SetKeepAsk(null, null, null); continue; }
+            var ask = mine[^1];
+            var project = ProjectStore.Load(ask.Folder)!;
+            var what = project.Plates.Count > 1 ? $"{project.PlateLabel(ask.Plate)} · {project.Title}" : project.Title;
+            var more = mine.Count - 1;
+            p.SetKeepAsk($"Printed well? Keep the settings {what} printed with" + (more > 0 ? $" · {more} more waiting" : ""),
+                () => Answer(ask, keep: true), () => Answer(ask, keep: false));
+        }
+    }
+
+    void Answer(KeepAsk ask, bool keep)
+    {
+        try
+        {
+            if (keep) ProjectStore.KeepPrint(ask.Folder, ask.Plate);
+            else ProjectStore.DontKeepPrint(ask.Folder, ask.Plate);
+        }
+        catch (Exception e) { Log.Warn($"{Path.GetFileName(ask.Folder)}: couldn't {(keep ? "keep" : "drop")} what plate {ask.Plate + 1} printed with", e); }
+        App.Settings.KeepAsks.Remove(ask);
+        App.Settings.Save();
+        RefreshKeepAsks();
+        Changed?.Invoke(ask.Folder);
     }
 
     static void OpenQueue()

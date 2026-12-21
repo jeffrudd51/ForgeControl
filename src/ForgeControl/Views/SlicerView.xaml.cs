@@ -42,7 +42,6 @@ public partial class SlicerView : UserControl
     public SlicerView()
     {
         InitializeComponent();
-        Bar.Hint = PrintHint;
         ShowInstallerNote();
         // The moving bar shows only while the slicer is starting, not under "it closed" and the like
         System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
@@ -177,7 +176,6 @@ public partial class SlicerView : UserControl
 
     // ---- Print straight to the slicer's printer --------------------------------------------------
 
-    const string PrintHint = "Print sends the plate straight to the printer picked in the slicer. Clear its bed first.";
 
     /// <summary>
     /// Client: the sliced plate goes into the server's Library (a new project the first time, then added plates, with the

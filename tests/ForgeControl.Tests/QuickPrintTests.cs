@@ -129,6 +129,7 @@ public class QuickPrintTests : IDisposable
         var ran = Ran();
         (ran.Moves, ran.Process) = (new() { [0] = 2 }, "0.28 Draft");
         ProjectStore.RecordPrint(p.Folder, 0, "Forge One", 100, 100, "x.gcode", ran);
+        Assert.True(ProjectStore.KeepPrint(p.Folder, 0));
 
         // Saved and sliced again in the slicer since, more times than it keeps backups.
         p = ProjectStore.Load(p.Folder)!;
@@ -153,6 +154,7 @@ public class QuickPrintTests : IDisposable
 
         // Printed again on another printer: still the same plate, with the new picks.
         ProjectStore.RecordPrint(p.Folder, 0, "Forge Two", 100, 100, "x.gcode", Ran(again: true));
+        Assert.True(ProjectStore.KeepPrint(p.Folder, 0));
         p = ProjectStore.Load(p.Folder)!;
         again = ProjectStore.AsPrinted(p, 0);
         Assert.Equal("Forge Two", p.LastPrinter(0));
@@ -162,6 +164,7 @@ public class QuickPrintTests : IDisposable
 
         // The changed version printed: that's the one Print again has from now on.
         ProjectStore.RecordPrint(p.Folder, 0, "Forge One", 100, 100, "x.gcode", Ran(DateTime.Now.AddHours(1)));
+        Assert.True(ProjectStore.KeepPrint(p.Folder, 0));
         p = ProjectStore.Load(p.Folder)!;
         again = ProjectStore.AsPrinted(p, 0);
         Assert.Equal(p.PlateGcode(0), again.PlateGcode(0));
@@ -238,6 +241,7 @@ public class QuickPrintTests : IDisposable
         var p = Project(root, Gcode("Forge One"));
         Assert.False(p.WasPrinted(0));
         ProjectStore.RecordPrint(p.Folder, 0, "Forge One", 100, 100, "x.gcode", Ran());
+        Assert.True(ProjectStore.KeepPrint(p.Folder, 0));
 
         p = ProjectStore.Load(p.Folder)!;
         Assert.True(p.WasPrinted(0));
@@ -255,6 +259,39 @@ public class QuickPrintTests : IDisposable
     }
 
     [Fact]
+    public void A_good_print_waits_for_Keep_and_Dont_keep_leaves_the_kept_one()
+    {
+        var p = Project(Path.Combine(_dir, "lib"), Gcode("Forge One"));
+        var first = File.ReadAllText(p.PlateGcode(0));
+        Assert.True(ProjectStore.RecordPrint(p.Folder, 0, "Forge One", 100, 100, "x.gcode", Ran()));
+        p = ProjectStore.Load(p.Folder)!;
+        Assert.False(p.WasPrinted(0));                                       // waiting: not kept until you say so
+        Assert.NotNull(p.Plates[0].ToKeep);
+        Assert.Same(p, ProjectStore.AsPrinted(p, 0));
+        Assert.True(ProjectStore.KeepPrint(p.Folder, 0));
+        p = ProjectStore.Load(p.Folder)!;
+        Assert.True(p.WasPrinted(0));
+        Assert.Null(p.Plates[0].ToKeep);
+        Assert.False(ProjectStore.KeepPrint(p.Folder, 0));                   // nothing waits any more
+
+        // Replaced while it printed again, and printed badly: Don't keep leaves the first one kept.
+        File.SetLastWriteTimeUtc(p.PlateGcode(0), DateTime.UtcNow.AddHours(-2));
+        var sentAt = DateTime.Now.AddHours(-1);
+        p = ProjectStore.ReplacePlate(p, 0, PlateImporter.Read([Gcode("Second", "b.gcode")])[0]);
+        Assert.True(ProjectStore.RecordPrint(p.Folder, 0, "Forge Two", 100, 100, "x.gcode", Ran(sentAt)));
+        p = ProjectStore.Load(p.Folder)!;
+        Assert.NotNull(p.Plates[0].ToKeep);
+        var held = Path.Combine(p.Folder, p.Plates[0].ToKeep!.Gcode);
+        Assert.True(File.Exists(held));
+        ProjectStore.DontKeepPrint(p.Folder, 0);
+        p = ProjectStore.Load(p.Folder)!;
+        Assert.Null(p.Plates[0].ToKeep);
+        Assert.False(File.Exists(held));
+        Assert.Equal("Forge One", p.Plates[0].LastPrint!.Printer);
+        Assert.Equal(first, File.ReadAllText(ProjectStore.PrintedFile(p, 0)!));
+    }
+
+    [Fact]
     public void A_plate_replaced_while_it_printed_keeps_the_one_that_printed()
     {
         var p = Project(Path.Combine(_dir, "lib"), Gcode("Forge One"));
@@ -263,6 +300,7 @@ public class QuickPrintTests : IDisposable
         var sentAt = DateTime.Now.AddHours(-1);
         p = ProjectStore.ReplacePlate(p, 0, PlateImporter.Read([Gcode("Second", "b.gcode")])[0]);
         ProjectStore.RecordPrint(p.Folder, 0, "Forge One", 100, 100, "x.gcode", Ran(sentAt));
+        Assert.True(ProjectStore.KeepPrint(p.Folder, 0));
         p = ProjectStore.Load(p.Folder)!;
         Assert.Equal(printed, File.ReadAllText(ProjectStore.PrintedFile(p, 0)!));
     }
@@ -272,6 +310,7 @@ public class QuickPrintTests : IDisposable
     {
         var p = Project(Path.Combine(_dir, "lib"), Gcode("Forge One"));
         ProjectStore.RecordPrint(p.Folder, 0, "Forge One", 100, 100, "x.gcode", Ran());
+        Assert.True(ProjectStore.KeepPrint(p.Folder, 0));
         p = ProjectStore.Load(p.Folder)!;
         var file = Path.Combine(_dir, "bunny" + ProjectShare.Extension);
         ProjectShare.Export(p, null, file);

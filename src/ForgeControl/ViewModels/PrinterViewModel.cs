@@ -900,6 +900,24 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public RelayCommand? StartNextCommand { get; private set; }
     public RelayCommand? OpenQueueCommand { get; private set; }
 
+    string _keepText = "";
+    public string KeepText { get => _keepText; private set => Set(ref _keepText, value); }
+    bool _hasKeepAsk;
+    public bool HasKeepAsk { get => _hasKeepAsk; private set => Set(ref _hasKeepAsk, value); }
+    public RelayCommand? KeepCommand { get; private set; }
+    public RelayCommand? DontKeepCommand { get; private set; }
+
+    /// <summary>A Library print finished well: Keep its settings for Print again, or Don't keep. Null text: no ask.</summary>
+    public void SetKeepAsk(string? text, Action? keep, Action? dontKeep)
+    {
+        KeepText = text ?? "";
+        HasKeepAsk = text != null;
+        KeepCommand = keep == null ? null : new RelayCommand(keep);
+        DontKeepCommand = dontKeep == null ? null : new RelayCommand(dontKeep);
+        OnPropertyChanged(nameof(KeepCommand));
+        OnPropertyChanged(nameof(DontKeepCommand));
+    }
+
     public void SetNextUp(string? text, Action? startNext, Action? openQueue)
     {
         NextUpText = text ?? "";

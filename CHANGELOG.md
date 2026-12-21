@@ -3,6 +3,25 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.56: Keep the Settings That Printed Well
+
+### Highlights
+
+- **Keep or Don't keep.** When a Library print finishes well, its printer's card asks whether to keep the settings it
+  printed with. A failed or cancelled print never asks.
+- **One click to print it again.** A Library project with kept settings opens the print window with them, where you pick
+  the printer. Right-click → Open in Forge Slicer to change them.
+- **New projects open in the slicer.** A project without kept settings opens only in Forge Slicer, never the print window.
+
+### Changes and fixes
+
+- More room for the slicer: the bed reminder and the Needs attention line no longer sit above it.
+- A project that's printing, or has nothing the slicer can open, says why at the bottom of the Library.
+
+### Clean-up
+
+- More tests for keeping a print's settings.
+
 ## 0.1.0-alpha.55: Print Means Print, and Eleven New Things to Make
 
 ### Highlights

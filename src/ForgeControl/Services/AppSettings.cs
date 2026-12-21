@@ -175,6 +175,8 @@ public sealed class AppSettings
 
     /// <summary>Project folders with plates being printed from the Gallery, run by this PC.</summary>
     public List<string> ActiveRuns { get; set; } = new();
+    /// <summary>Library prints that finished well and wait on their printer's card for Keep / Don't keep, oldest first.</summary>
+    public List<KeepAsk> KeepAsks { get; set; } = new();
 
     /// <summary>Filament colors you've picked lately (#RRGGBB), newest first.</summary>
     public List<string> RecentColors { get; set; } = new();

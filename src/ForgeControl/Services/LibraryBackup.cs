@@ -434,6 +434,7 @@ public static class LibraryBackup
         if (plate.LastPrint is { } last)
             if (string.Equals(last.Gcode, src.Gcode, StringComparison.OrdinalIgnoreCase)) last.Gcode = plate.Gcode;
             else plate.LastPrint = null;
+        plate.ToKeep = null;   // a print waiting for Keep belongs to the project it printed from
 
         var picture = src.Thumbnail.Length > 0 ? Path.Combine(source.Folder, src.Thumbnail.Replace('/', '\\')) : Path.Combine(source.Folder, "cover.png");
         if (File.Exists(picture))

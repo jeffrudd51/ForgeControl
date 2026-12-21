@@ -213,6 +213,8 @@ public partial class MainWindow : Window
         ShowAttention();
         _attentionTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _attentionTimer.Tick += (_, _) => ShowAttention();
+        SlicerTab.Checked += (_, _) => ShowAttention();
+        SlicerTab.Unchecked += (_, _) => ShowAttention();
         _attentionTimer.Start();
     }
 
@@ -259,7 +261,8 @@ public partial class MainWindow : Window
             };
             AttentionItems.Children.Add(button);
         }
-        AttentionBar.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Not over the slicer: it needs the room, and the Printers tab shows the same.
+        AttentionBar.Visibility = items.Count > 0 && !SlicerShown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>GB free on the Library's drive, or null when it can't be asked (a network folder).</summary>

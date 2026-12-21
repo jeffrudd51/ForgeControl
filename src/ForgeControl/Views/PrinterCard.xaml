@@ -161,6 +161,19 @@
                     <TextBlock Text="{Binding NextUpText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </DockPanel>
             </Border>
+            <!-- A Library print finished well: keep its settings for Print again? -->
+            <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="6" BorderThickness="1"
+                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                    Visibility="{Binding HasKeepAsk, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Don't keep" Command="{Binding DontKeepCommand}" Padding="10,4" Margin="6,0,0,0"
+                            ToolTip="It didn't print well: Print again keeps the settings it had before, if any"/>
+                    <Button DockPanel.Dock="Right" Content="Keep" Command="{Binding KeepCommand}" Padding="12,4" Margin="8,0,0,0"
+                            Style="{DynamicResource AccentButtonStyle}"
+                            ToolTip="Save these settings in the Library: clicking the project then opens the print window with them"/>
+                    <TextBlock Text="{Binding KeepText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </DockPanel>
+            </Border>
             <!-- Finished print waiting for Save / Don't save -->
             <Border x:Name="PendingBanner" Margin="0,12,0,0" Padding="12,8" CornerRadius="6" BorderThickness="1"
                     BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"

@@ -202,7 +202,7 @@ Invoke-WebRequest -UseBasicParsing $man.browser_download_url -OutFile (Join-Path
 Invoke-WebRequest -UseBasicParsing $sig.browser_download_url -OutFile (Join-Path $check 'latest.json.sig')
 dotnet run --project $signer -v q -- verify $public (Join-Path $check 'latest.json')
 if ($LASTEXITCODE) { throw "The release's latest.json doesn't verify against the release key." }
-$back = Get-Content (Join-Path $check 'latest.json') -Raw | ConvertFrom-Json
+$back = Get-Content (Join-Path $check 'latest.json') -Raw -Encoding UTF8 | ConvertFrom-Json   # UTF-8: Windows PowerShell 5.1 reads it as ANSI otherwise (an arrow in the notes then fails this check)
 if ("$($back.version)" -ne $version -or "$($back.sha256)" -ne $hash -or "$($back.size)" -ne "$size") {
     throw "The release's latest.json says $($back.version) $($back.sha256) $($back.size), not $version $hash $size."
 }

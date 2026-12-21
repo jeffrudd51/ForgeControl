@@ -63,7 +63,7 @@ public static class HelpText
         }),
         new("Library cards", new[]
         {
-            "Click a card: a project you haven't printed yet opens in Forge Slicer, so you can set it up before its first print. One you have printed opens its Print window with the settings it last printed with, or its plates when it has several. Right-click, Print options… opens that window for the project as it is now.",
+            "Click a card: it opens in Forge Slicer. When a Library print finishes well, its printer's card asks Keep or Don't keep for the settings it printed with; a failed or cancelled print never asks. Once kept, a click on the card (or Print again) opens its Print window with those settings, where you pick the printer, and right-click → Open in Forge Slicer changes them. A project with several plates has Print again on each plate whose settings were kept. Right-click, Print options… opens that window for the project as it is now.",
             "Print again (on a card or plate that has printed): opens the Print window with the settings it last printed with. Pick the printer, and if the filaments loaded there don't match, pick which toolhead to print from. If you changed the project since, print the changed version is a link there.",
             "Projects are always in number order (1, 2, 3…). The search box says how many saved prints there are; search also finds collection names.",
             "Collections (right-click a card): tick the collections it's in, or New collection… to start one (Christmas, Gifts, Sam's Requests…). A project can be in several.",

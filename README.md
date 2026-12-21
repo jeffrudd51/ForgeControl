@@ -249,11 +249,12 @@ Each card shows the preview, how often it was printed, its filament colors and, 
 "10 plates · 3 printed". Projects are always in number order. The search box says how many saved prints there are; it
 also finds collection names.
 
-**Click a card** you haven't printed yet and it opens in Forge Slicer, so you can get its settings right first. Print it
-from there, and what it printed with is kept in the project. After that the card has **Print again**: the print window
-opens with those same settings, and you pick the printer. If the filaments loaded there don't match, pick which toolhead
+**Click a card** and it opens in Forge Slicer, so you can get its settings right. Print it from there. When a Library
+print finishes well, its printer's card asks **Keep** or **Don't keep** for the settings it printed with (a failed or
+cancelled print never asks). Keep them, and from then on a click on the card (or **Print again**) opens the print window
+with those settings, and you pick the printer. Right-click → **Open in Forge Slicer** to change them. If the filaments loaded there don't match, pick which toolhead
 to print from. If the project was changed since, **print the changed version** is a link in that window. A project with
-several plates has **Print again** on each plate that printed.
+several plates has **Print again** on each plate whose settings you kept.
 
 **Collections:** right-click a card → **Collections** to tick the ones it's in, or **New collection…** (a project can
 be in several; kept in its `project.json`). The Library shows each collection first, A–Z, as a folder with its

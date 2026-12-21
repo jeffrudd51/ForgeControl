@@ -22,6 +22,11 @@ public sealed class PlateInfo
     public List<FilamentInfo> Filaments { get; set; } = new();
     /// <summary>What it last printed well with (since 0.1.0-alpha.55): Print again in the Library uses it. Null = never, or before that.</summary>
     public PrintedSettings? LastPrint { get; set; }
+    /// <summary>
+    /// A print that finished well, waiting for you to say Keep (it becomes <see cref="LastPrint"/>) or Don't keep. A failed
+    /// or cancelled print never gets here.
+    /// </summary>
+    public PrintedSettings? ToKeep { get; set; }
     /// <summary>Fields this version doesn't use (e.g. "Versions" from 0.8–0.9.1), kept as they are when project.json is rewritten.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
@@ -118,7 +123,8 @@ public sealed class ProjectInfo
     [JsonIgnore] public int PrintedPlates => History.Select(h => h.Plate).Distinct().Count(i => i < Plates.Count);
 
     /// <summary>This plate has printed at least once.</summary>
-    public bool WasPrinted(int plate) => plate >= 0 && plate < Plates.Count && (Plates[plate].LastPrint != null || History.Any(h => h.Plate == plate));
+    /// <summary>The plate has settings you kept after a good print (Print again uses them).</summary>
+    public bool WasPrinted(int plate) => plate >= 0 && plate < Plates.Count && Plates[plate].LastPrint != null;
 
     /// <summary>The printer this plate last printed on, as recorded (it may have been renamed since). Null when it never printed.</summary>
     public string? LastPrinter(int plate) =>
@@ -766,6 +772,7 @@ public static class ProjectStore
         plate.Thumbnail = old.Thumbnail;
         plate.Extra = old.Extra;
         plate.LastPrint = old.LastPrint;
+        plate.ToKeep = old.ToKeep;
         fresh.Plates[index] = plate;
         Write(fresh);
         return fresh;
@@ -774,18 +781,32 @@ public static class ProjectStore
     /// <summary>Where a plate's printed gcode is kept once the plate itself has another one.</summary>
     static string PrintedCopy(PlateInfo plate) => Path.Combine("gcode", "printed", Path.GetFileName(plate.Gcode));
 
-    /// <summary>The plate's gcode is about to be replaced: when it's the one that printed well, it's kept for Print again.</summary>
+    /// <summary>Where the gcode of a print waiting for Keep / Don't keep is held when the plate has another one.</summary>
+    static string WaitingCopy(PlateInfo plate) => Path.Combine("gcode", "printed", "waiting", Path.GetFileName(plate.Gcode));
+
+    static bool IsWaitingCopy(string gcode) =>
+        gcode.StartsWith(Path.Combine("gcode", "printed", "waiting") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The plate's gcode is about to be replaced: when it's the one that printed well (kept, or waiting for Keep), it's
+    /// copied aside for Print again.
+    /// </summary>
     static void KeepPrinted(string folder, int index)
     {
         if (Load(folder) is not { } p || index >= p.Plates.Count) return;
         var plate = p.Plates[index];
         var file = p.PlateGcode(index);
-        if (plate.LastPrint is not { } last || !string.Equals(last.Gcode, plate.Gcode, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) return;
-        var copy = PrintedCopy(plate);
-        Directory.CreateDirectory(Path.Combine(folder, "gcode", "printed"));
-        File.Copy(file, Path.Combine(folder, copy), overwrite: true);
-        last.Gcode = copy;
-        Write(p);
+        if (!File.Exists(file)) return;
+        var changed = false;
+        foreach (var (s, copy) in new[] { (plate.LastPrint, PrintedCopy(plate)), (plate.ToKeep, WaitingCopy(plate)) })
+        {
+            if (s == null || !string.Equals(s.Gcode, plate.Gcode, StringComparison.OrdinalIgnoreCase)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, copy))!);
+            File.Copy(file, Path.Combine(folder, copy), overwrite: true);
+            s.Gcode = copy;
+            changed = true;
+        }
+        if (changed) Write(p);
     }
 
     /// <summary>The same moment, give or take what a file system rounds off.</summary>
@@ -801,7 +822,8 @@ public static class ProjectStore
         {
             var folder = Path.GetDirectoryName(Path.GetDirectoryName(file))!;
             var saved = File.GetLastWriteTimeUtc(file);
-            if (Load(folder) is not { } p || p.Plates.Select(x => x.LastPrint?.ModelSaved).FirstOrDefault(t => t is { } at && SameTime(at, saved)) is not { } then) return;
+            if (Load(folder) is not { } p
+                || p.Plates.SelectMany(x => new[] { x.LastPrint?.ModelSaved, x.ToKeep?.ModelSaved }).FirstOrDefault(t => t is { } at && SameTime(at, saved)) is not { } then) return;
             var copy = PrintedModelPath(folder, then);
             Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
             File.Copy(file, copy, overwrite: true);
@@ -850,51 +872,101 @@ public static class ProjectStore
     }
 
     /// <summary>
-    /// A print of this plate ended well: the plate as it was when it was sent, and what was picked for it, are saved for
-    /// Print again. Files changed while it printed aren't what printed: the versions before them are looked at, and when
-    /// they're gone nothing is saved.
+    /// A print of this plate ended well: the plate as it was when it was sent, and what was picked for it, wait in
+    /// <see cref="PlateInfo.ToKeep"/> until you say Keep (<see cref="KeepPrint"/>) or Don't keep (<see cref="DontKeepPrint"/>).
+    /// Files changed while it printed aren't what printed: the versions before them are looked at, and when they're gone
+    /// nothing waits. True when something waits.
     /// </summary>
-    internal static void RememberPrint(ProjectInfo p, int index, string printer, RunPlate ran)
+    internal static bool RememberPrint(ProjectInfo p, int index, string printer, RunPlate ran)
     {
-        if (ran.Started is not { } started) return;
+        if (ran.Started is not { } started) return false;
         var sentAt = started.ToUniversalTime();
         var plate = p.Plates[index];
-        var last = ran.Again && PrintedFile(p, index) != null ? plate.LastPrint : null;   // again: the plate stays the one that's kept
+        // Again: the plate stays the one that's kept (a copy, so Don't keep leaves the kept one as it was).
+        var last = ran.Again && PrintedFile(p, index) != null && plate.LastPrint != null
+            ? JsonSerializer.Deserialize<PrintedSettings>(JsonSerializer.Serialize(plate.LastPrint, Json), Json)
+            : null;
+        string? waiting = null;
         if (last == null)
         {
             bool AsSent(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) <= sentAt;
             var own = p.PlateGcode(index);
-            var copy = PrintedCopy(plate);
-            var copyPath = Path.Combine(p.Folder, copy);
             var isOwn = AsSent(own);
             if (!isOwn)
             {
                 var previous = Path.Combine(p.Folder, "gcode", "previous", Path.GetFileName(own));
-                if (!AsSent(previous)) return;
-                Directory.CreateDirectory(Path.GetDirectoryName(copyPath)!);
-                File.Copy(previous, copyPath, overwrite: true);
+                if (!AsSent(previous)) return false;
+                waiting = WaitingCopy(plate);
+                var waitingPath = Path.Combine(p.Folder, waiting);
+                Directory.CreateDirectory(Path.GetDirectoryName(waitingPath)!);
+                File.Copy(previous, waitingPath, overwrite: true);
             }
-            var was = isOwn ? null : PlateImporter.Read([copyPath]).FirstOrDefault();
+            var file = waiting == null ? own : Path.Combine(p.Folder, waiting);
+            var was = waiting == null ? null : PlateImporter.Read([file]).FirstOrDefault();
             last = new PrintedSettings
             {
-                Gcode = isOwn ? plate.Gcode : copy,
+                Gcode = waiting ?? plate.Gcode,
                 Filaments = was?.Filaments ?? plate.Filaments,
                 EstimatedSeconds = was?.EstimatedSeconds ?? plate.EstimatedSeconds,
                 LayerHeight = was?.LayerHeight ?? plate.LayerHeight,
-                ModelSaved = ModelFor(p, index, isOwn ? own : copyPath, sentAt),
+                ModelSaved = ModelFor(p, index, file, sentAt),
             };
-            // The plate's own gcode is the one that printed: an older kept copy isn't needed.
-            if (isOwn && File.Exists(copyPath)) try { File.Delete(copyPath); } catch { }
         }
+        if (last == null) return false;
         (last.Date, last.Printer, last.Process) = (DateTime.Now, printer, ran.Process ?? "");
         (last.Moves, last.FineTools, last.FineHead) = (ran.Moves, ran.FineTools, ran.FineHead);
-        plate.LastPrint = last;
-        // Kept slicer projects no plate last printed from any more.
+        // An older print still waiting is replaced by this one: its held copy goes unless this one uses it.
+        if (plate.ToKeep is { } older && IsWaitingCopy(older.Gcode) && waiting == null)
+            try { File.Delete(Path.Combine(p.Folder, older.Gcode)); } catch { }
+        plate.ToKeep = last;
+        CleanPrintedModels(p);
+        return true;
+    }
+
+    /// <summary>Keep: the print waiting on this plate becomes the settings Print again uses. False when none waits.</summary>
+    public static bool KeepPrint(string folder, int index)
+    {
+        if (Load(folder) is not { } p || index < 0 || index >= p.Plates.Count || p.Plates[index].ToKeep is not { } keep) return false;
+        var plate = p.Plates[index];
+        var copy = PrintedCopy(plate);
+        if (IsWaitingCopy(keep.Gcode))
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "gcode", "printed"));
+            File.Move(Path.Combine(folder, keep.Gcode), Path.Combine(folder, copy), overwrite: true);
+            keep.Gcode = copy;
+        }
+        else if (string.Equals(keep.Gcode, plate.Gcode, StringComparison.OrdinalIgnoreCase))
+        {
+            // The plate's own gcode is the one that printed: an older kept copy isn't needed.
+            var old = Path.Combine(folder, copy);
+            if (File.Exists(old)) try { File.Delete(old); } catch { }
+        }
+        (plate.LastPrint, plate.ToKeep) = (keep, null);
+        CleanPrintedModels(p);
+        Write(p);
+        return true;
+    }
+
+    /// <summary>Don't keep: the print waiting on this plate is forgotten; the settings kept before (if any) stay.</summary>
+    public static void DontKeepPrint(string folder, int index)
+    {
+        if (Load(folder) is not { } p || index < 0 || index >= p.Plates.Count || p.Plates[index].ToKeep is not { } waiting) return;
+        if (IsWaitingCopy(waiting.Gcode)) try { File.Delete(Path.Combine(folder, waiting.Gcode)); } catch { }
+        p.Plates[index].ToKeep = null;
+        CleanPrintedModels(p);
+        Write(p);
+    }
+
+    /// <summary>Kept slicer projects no plate's kept or waiting print comes from any more.</summary>
+    static void CleanPrintedModels(ProjectInfo p)
+    {
         var kept = Path.Combine(p.Folder, "model", "printed");
-        if (Directory.Exists(kept))
-            foreach (var f in Directory.EnumerateFiles(kept, "*.3mf"))
-                if (!p.Plates.Any(x => x.LastPrint?.ModelSaved is { } t && string.Equals(PrintedModelPath(p.Folder, t), f, StringComparison.OrdinalIgnoreCase)))
-                    try { File.Delete(f); } catch { }
+        if (!Directory.Exists(kept)) return;
+        var used = p.Plates.SelectMany(x => new[] { x.LastPrint?.ModelSaved, x.ToKeep?.ModelSaved })
+                           .OfType<DateTime>().Select(t => PrintedModelPath(p.Folder, t)).ToList();
+        foreach (var f in Directory.EnumerateFiles(kept, "*.3mf"))
+            if (!used.Any(u => string.Equals(u, f, StringComparison.OrdinalIgnoreCase)))
+                try { File.Delete(f); } catch { }
     }
 
     /// <summary>When the slicer project this gcode was sliced from was saved; one replaced while it printed is kept.</summary>
@@ -1006,11 +1078,12 @@ public static class ProjectStore
     /// Records a print started from the Gallery (no Save prompt needed: we know which project and plate).
     /// Re-reads project.json first so a change made meanwhile isn't overwritten.
     /// </summary>
-    public static void RecordPrint(string folder, int plate, string printer, double seconds, double filamentMm, string gcode,
+    /// <summary>True when the print now waits for Keep / Don't keep (<see cref="PlateInfo.ToKeep"/>).</summary>
+    public static bool RecordPrint(string folder, int plate, string printer, double seconds, double filamentMm, string gcode,
                                    RunPlate? ran = null)
     {
         var p = Load(folder);
-        if (p == null) return;
+        if (p == null) return false;
         var fils = plate >= 0 && plate < p.Plates.Count ? (ran is { Again: true } ? p.Plates[plate].LastPrint?.Filaments : null) ?? p.Plates[plate].Filaments : new();
         p.History.Add(new HistoryEntry
         {
@@ -1019,12 +1092,14 @@ public static class ProjectStore
             // From the spools it printed from (they're still on those heads as it finishes).
             Cost = fils.Count > 0 ? Costing.ForPrint(Costing.Printer(printer), fils, ran?.Moves) : null,
         });
+        var waits = false;
         if (ran != null && plate >= 0 && plate < p.Plates.Count)
-            try { RememberPrint(p, plate, printer, ran); }
-            catch (Exception e) { Log.Warn($"{p.FolderName}: couldn't keep what plate {plate + 1} printed with", e); }
+            try { waits = RememberPrint(p, plate, printer, ran); }
+            catch (Exception e) { Log.Warn($"{p.FolderName}: couldn't hold what plate {plate + 1} printed with", e); }
         Write(p);
         File.AppendAllText(Path.Combine(folder, "notes.md"),
             $"## {DateTime.Now:yyyy-MM-dd} · {printer} · {Fmt(seconds)}\n{(p.Plates.Count > 1 ? p.PlateLabel(plate) + "\n" : "")}\n");
+        return waits;
     }
 
     static string Fmt(double seconds)

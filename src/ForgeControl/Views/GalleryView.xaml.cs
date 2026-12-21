@@ -37,13 +37,14 @@ public partial class GalleryView : UserControl
         public bool CanEdit => Remote == null;
         /// <summary>Its folder is on this PC (a client's projects are on the server, out of reach).</summary>
         public Visibility FolderVisibility => Remote == null ? Visibility.Visible : Visibility.Collapsed;
-        public bool EverPrinted => Project.History.Count > 0;
         /// <summary>A single-plate project that printed before. (Several plates: each has its own, in the project.)</summary>
         public Visibility AgainVisibility => Project.Plates.Count == 1 && Project.WasPrinted(0) ? Visibility.Visible : Visibility.Collapsed;
         public Visibility FixVisibility => Project.ToFix != null ? Visibility.Visible : Visibility.Collapsed;
-        public string Tip => !EverPrinted ? "Open it in the slicer, to set it up and print (right-click for more)"
-                           : IsMulti ? "Its plates: print them again, or the others (right-click for more)"
-                           : "Print it again with the same settings: pick the printer (right-click for more)";
+        /// <summary>Settings were kept after a good print of one of its plates: a click opens the print window with them.</summary>
+        public bool HasKept => Project.Plates.Any(pl => pl.LastPrint != null);
+        public string Tip => !HasKept ? "Open it in the slicer (right-click for more)"
+                           : IsMulti ? "Its plates, with the settings you kept: pick the printer (right-click → Open in Forge Slicer to change them)"
+                           : "Print it with the settings you kept: pick the printer (right-click → Open in Forge Slicer to change them)";
         ImageSource? _cover;
         public ImageSource? Cover { get => _cover; set => Set(ref _cover, value); }
         bool _selected;
@@ -725,9 +726,24 @@ public partial class GalleryView : UserControl
             ShowSelection();
             return;
         }
-        // Never printed: the slicer, to get its settings right first. (A project with only sliced files has nothing for it to open.)
-        if (!c.EverPrinted && !Running(c) && SlicerView.SlicerExe != null && await OpenInSlicerAsync(c)) return;
-        if (c.AgainVisibility == Visibility.Visible) PrintAgain(c);
-        else OpenWindow(c);
+        // Settings kept after a good print: the print window with them (pick the printer, plate, toolheads). Otherwise
+        // only the slicer, never the print window: right-click → Open in slicer is the slicer way for a kept one too.
+        if (c.HasKept)
+        {
+            if (c.AgainVisibility == Visibility.Visible) PrintAgain(c);
+            else OpenWindow(c);   // several plates: its plates, each with Print again where kept
+            return;
+        }
+        if (Running(c))
+        {
+            CountText.Text = $"{c.Name} is printing or waiting in the queue: see it on the Queue tab.";
+            return;
+        }
+        if (SlicerView.SlicerExe == null)
+        {
+            CountText.Text = $"{SlicerProfiles.SlicerName} isn't set up on this PC, so {c.Name} can't open in it.";
+            return;
+        }
+        await OpenInSlicerAsync(c);   // says why on the status line when it can't
     }
 }
