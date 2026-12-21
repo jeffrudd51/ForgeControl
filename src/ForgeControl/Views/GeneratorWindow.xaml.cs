@@ -352,7 +352,12 @@ public partial class GeneratorWindow : Window, IMakerHost
         {
             var status = new Progress<string>(s => Show(Note, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
             await PrintService.StartAsync(p, _made.Gcode, status, new Progress<double>(v => UploadProgress.Value = v));
-            Show(Note, $"Printing on {p.Name} (about {Minutes(_made.Minutes)}).", Colors2.Green);
+            Log.Info($"Make: {_made.Title} started on {p.Name}; closing the make windows and showing the Printers tab");
+            // It's printing: the make windows have done their job, and the printer's card is where to watch it.
+            foreach (var w in Application.Current.Windows.OfType<MakeWindow>().ToList()) w.Close();
+            (Application.Current.MainWindow as MainWindow)?.ShowPrinters();
+            Close();
+            return;
         }
         catch (Exception ex)
         {

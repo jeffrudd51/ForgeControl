@@ -54,7 +54,7 @@ public partial class MakeWindow : Window
         {
             List.Children.Add(new TextBlock
             {
-                Text = group.Heading, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 10, 0, 0),
+                Text = group.Heading, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(6, 14, 0, 2),
             });
             var row = new WrapPanel();
             foreach (var make in group.Makes) row.Children.Add(Card(make));
@@ -62,30 +62,27 @@ public partial class MakeWindow : Window
         }
     }
 
-    Border Card(Make make)
+    /// <summary>One tile: the whole thing is the button that opens the make's own window.</summary>
+    Button Card(Make make)
     {
         var panel = new StackPanel();
-        // The picture is the card's background, so the border's rounded corners clip it.
+        // The picture is a rounded border's background, so its corners are clipped.
         panel.Children.Add(new Border
         {
-            Height = 126, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 10),
-            Background = new ImageBrush(new BitmapImage(new Uri($"pack://application:,,,/Assets/{make.Picture}"))) { Stretch = Stretch.UniformToFill },
+            Height = 106, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, 0, 0, 8),
+            Background = new ImageBrush(new BitmapImage(new Uri($"pack://application:,,,/ForgeControl;component/Assets/{make.Picture}"))) { Stretch = Stretch.UniformToFill },
         });
-        panel.Children.Add(new TextBlock { Text = make.Title, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = make.Title, FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         panel.Children.Add(new TextBlock
         {
             Text = make.About, Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 5, 0, 12), MinHeight = 32,
+            TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 34, Margin = new Thickness(0, 3, 0, 0),
         });
-        var go = new Button
-        {
-            Content = "Make…", Padding = new Thickness(14, 5, 14, 5),
-            HorizontalAlignment = HorizontalAlignment.Left, ToolTip = $"Open {make.Title}",
-        };
+        var tile = new Button { Style = (Style)FindResource("Tile"), Content = panel, ToolTip = make.About };
+        System.Windows.Automation.AutomationProperties.SetName(tile, make.Title);
         // Owned by the main window, not by this one: closing the picker must not close the make window.
-        go.Click += (_, _) => new GeneratorWindow(make.Kind) { Owner = Owner ?? this }.Show();
-        panel.Children.Add(go);
-        return new Border { Style = (Style)FindResource("Card"), Width = 238, Child = panel };
+        tile.Click += (_, _) => new GeneratorWindow(make.Kind) { Owner = Owner ?? this }.Show();
+        return tile;
     }
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();

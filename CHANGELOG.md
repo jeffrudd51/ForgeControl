@@ -3,6 +3,24 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.58: A Holder for Lithophanes, and Tidier Tools
+
+### Highlights
+
+- **A lithophane holder.** Tick the holder in Lithophane for a base the picture slides into, with a shelf behind it for
+  an LED tea light.
+- **Tools as tiles.** Each tool on the Tools tab is one tile: click anywhere on it to open it.
+- **Make something as tiles.** Each thing to make is one tile with its picture: click it to open it.
+
+### Changes and fixes
+
+- Once a make is sent to the printer, its windows close and the Printers tab shows it printing.
+- The Tools tab lists only a test that has printed and waits for your result.
+
+### Clean-up
+
+- More tests for the lithophane holder and the Tools layout.
+
 ## 0.1.0-alpha.57: Print Options, Ratings and a Picture to Share
 
 ### Highlights

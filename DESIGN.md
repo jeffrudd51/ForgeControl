@@ -213,8 +213,8 @@ printer of the project's pool), an `Order` (one order across every project), whe
 
 ## 9. Calibration
 
-Two ways in: the wizard (`Tools → Calibration wizard…`, the right pane of the main window, with the Slicer tab on
-its left) and single tests (`Tools → One test…`). The wizard is a `UserControl` (`CalibrationWizardPane`), not a
+Two ways in: the wizard (`Tools → Filament calibration`, the right pane of the main window, with the Slicer tab on
+its left) and single tests (`Tools → One calibration test`). The wizard is a `UserControl` (`CalibrationWizardPane`), not a
 window: it shares the right column with the Claude panel, one at a time (`MainWindow.LayoutSidePanes`), and each
 pane keeps its own width. Both make a `CalibrationJob` (kind, printer, toolhead, spool, preset, gcode, minutes, grams, made, printed,
 saved), kept in `calibration\jobs.json`; the last 20 stay.

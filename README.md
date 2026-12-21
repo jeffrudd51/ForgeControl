@@ -428,28 +428,27 @@ The list is kept on the server; paired PCs show the same.
 
 ## Tools
 
-**Tools** in the top bar holds the calibration wizard, the single tests, the process wizard, the filament path
-calibration, the filament swatch and **Make something**.
+**Tools** in the top bar is a set of tiles: click one to open it.
 
-- **Calibration wizard…**: every filament test in order, for one spool. See
+- **Filament calibration**: the wizard, every filament test in order, for one spool. See
   [Calibrating a filament](#calibrating-a-filament).
-- **One test…**: pick the printer, the toolhead with the spool, its filament preset and a test. Do the tests in the
+- **One calibration test**: pick the printer, the toolhead with the spool, its filament preset and a test. Do the tests in the
   order they're numbered (first layer, temperature, cooling, flow, fine flow, pressure advance, retraction, max flow,
   ironing): each builds on the ones before. Tests already saved into the chosen preset are ticked (the first-layer
   test once per printer), and the next one is picked for you. ForgeControl makes a small test print with that preset;
   nothing prints until you press Print. Each result step says what to look for, then **Enter what you see** saves the
   value into the preset with a note of where it came from (a built-in preset gets a copy of yours instead). **Ask
   Claude** looks at the print through the camera (and your phone photos) and says what to pick.
-- **Process settings wizard…**: pick a layer height, what matters most (best looking, balanced, fastest), how strong,
+- **Process settings wizard**: pick a layer height, what matters most (best looking, balanced, fastest), how strong,
   and supports, ironing and brim. It shows what it changes, built on Snapmaker's own U1 preset for that height, and
   saves a named process preset (synced to your other PCs).
-- **Calibrate filament paths…**: measures how far each ACE slot feeds to its toolhead and back, so loads and swaps
+- **Filament path calibration**: measures how far each ACE slot feeds to its toolhead and back, so loads and swaps
   stop short or overshoot less. A toolhead with filament in it is unloaded first. Save for this slot, then restart
   Klipper when all are done. Needs the newer MultiACE firmware.
-- **Filament swatch…**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
+- **Filament swatch**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
   ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.
-- **Make something…**: a window with a picture of each thing it makes: a name plate, a box with a lid (drop-in or
-  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane, or a model made from a photo.
+- **Make something**: a window with a tile for each thing it makes (click one to open it): a name plate, a box with a lid (drop-in or
+  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane (with a holder and room for a tea light behind it), or a model made from a photo.
   Each opens its own window with the sizes and a preview. Also:
   - **Gridfinity**: bins and baseplates on the open Gridfinity grid, with compartments, a label shelf, a curved front and
     magnet holes. They fit other people's Gridfinity prints.
@@ -470,15 +469,15 @@ calibration, the filament swatch and **Make something**.
     filament and light parts rise to the lightest; each filament prints from its own toolhead, so there are no color
     changes. Set each filament's see-through (1 mm for a dark color, 3 mm for white) to preview how the layers blend.
 - **Make it** lays out a swatch or a make and slices it with your presets; then Print, or Open in Forge Slicer to change
-  anything first.
+  anything first. Once Print has sent it, the make windows close and the Printers tab shows it printing.
 
-At the bottom, **Test prints** lists the tests that are made but have no result yet: **Print…** or **Enter result…**,
-and **Remove**. A test that finished while ForgeControl was closed waits here for its result, once the printer's
-history shows it finished.
+Under the tiles, **Waiting for your result** lists a test that has printed but has no result yet: **Enter result…** or
+**Remove**. A test that finished while ForgeControl was closed shows up here too, once the printer's history shows it
+finished.
 
 ## Calibrating a filament
 
-**Tools → Calibration wizard…** (or the note on a printer's camera) opens the wizard in the right pane, beside the
+**Tools → Filament calibration** (or the note on a printer's camera) opens the wizard in the right pane, beside the
 Slicer tab, and takes a spool from new to tuned, step by step: temperature, flow, fine flow, pressure advance,
 retraction, ironing, cooling, and (optional) max speed. Pick the printer and toolhead; the spool's preset is picked for
 you. **The printer** instead does the first layer (Z offset) and toolhead alignment, which the U1 runs on its own

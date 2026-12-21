@@ -64,7 +64,7 @@ public class PrinterCardUiTests
     }
 
     /// <summary>One window thread with the app's resources, shared by the tests that need a real control.</summary>
-    static class UiHost
+    internal static class UiHost
     {
         static readonly object Gate = new();
         static Dispatcher? _dispatcher;

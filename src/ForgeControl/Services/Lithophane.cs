@@ -20,7 +20,8 @@ public static class Lithophane
     /// holds the panel up, and grows with its height. With <paramref name="lying"/> the panel is built flat on the bed
     /// instead (the picture faces up), so it cannot tip; the layer steps show a little more.
     /// </summary>
-    public static List<GeneratedPart> Make(string photo, double widthMm, double minMm, double maxMm, bool frame, bool lying = false)
+    public static List<GeneratedPart> Make(string photo, double widthMm, double minMm, double maxMm, bool frame, bool lying = false,
+                                           bool holder = false)
     {
         if (!File.Exists(photo)) throw new InvalidOperationException($"There's no picture at {photo}.");
         if (widthMm is < 20 or > 300) throw new InvalidOperationException("The width is 20 to 300 mm.");
@@ -40,8 +41,11 @@ public static class Lithophane
 
         // The flange wraps the panel's lowest 3 mm. Without a frame that would cover the bottom of the picture, so the
         // picture starts above the flange and the panel is 3 mm taller.
+        // With a holder the panel has a plain tab at the bottom instead: it slides into the holder's slot, so none of
+        // the picture is hidden, and the panel prints lying flat (no feet to stand on).
         const double border = 4, flangeMm = 3;
-        var lift = frame ? 0 : flangeMm;
+        if (holder) lying = true;
+        var lift = holder ? HolderSlot : frame ? 0 : flangeMm;
         var pictureH = h;
         h += lift;
 
@@ -62,7 +66,7 @@ public static class Lithophane
         for (var i = 0; i < nx; i++)
         {
             double x = i * dx, z = j * dz;
-            var t = frame && (x < border || x > w - border || z < border || z > h - border)
+            var t = (holder && z < lift) || (frame && (x < border || x > w - border || z < lift + border || z > h - border))
                 ? T
                 : Thickness(cells, x / w, (z - lift) / pictureH, minMm, T);
             y[i, j] = T - t;
@@ -112,7 +116,15 @@ public static class Lithophane
         if (lying)
         {
             // Flat on the bed: no flange and no feet, because the panel lies down.
-            return new List<GeneratedPart> { new("lithophane", Lying(m, T)) };
+            var flat = new List<GeneratedPart> { new("lithophane", Lying(m, T)) };
+            if (holder)
+            {
+                var stand = Holder(w, T);
+                if (!FitsOnePlate((w, h), Size(stand)))
+                    throw new InvalidOperationException("The panel and its holder don't fit on one plate together. Use a smaller width.");
+                flat.Add(new("holder", stand, 1, "holder"));
+            }
+            return flat;
         }
         m.Box(0, -4, 0, w, T + 1, flangeMm);
         var foot = Math.Max(0.15 * h, 8);
@@ -133,6 +145,46 @@ public static class Lithophane
         var local = new Mesh().Prism(profile.Select(p => (p.Y, p.Z)).ToList(), 0, w);
         foreach (var t in local.Faces)
             m.Triangle((t[0].Z, t[0].X, t[0].Y), (t[1].Z, t[1].X, t[1].Y), (t[2].Z, t[2].X, t[2].Y));
+    }
+
+    /// <summary>How deep the holder's slot is: the panel's plain tab is this tall.</summary>
+    public const double HolderSlot = 6;
+    /// <summary>The slot's play: 0.2 mm on each side of the panel, and at each end.</summary>
+    public const double HolderPlay = 0.4;
+    /// <summary>The shelf behind the slot, room for an LED tea light (38 mm) to stand behind the picture.</summary>
+    public const double HolderShelf = 45;
+
+    /// <summary>
+    /// A holder for a panel <paramref name="w"/> wide and <paramref name="T"/> thick: a base with a slot the panel's tab
+    /// slides into (front at y = 0), and a flat shelf behind it for a tea light or a small LED.
+    /// </summary>
+    internal static Mesh Holder(double w, double T)
+    {
+        const double wall = 5, floor = 3;
+        double sx = w + HolderPlay, sy = T + HolderPlay, top = floor + HolderSlot;
+        double xEnd = sx + 2 * wall, yBack = wall + sy + wall, yEnd = yBack + HolderShelf;
+        var m = new Mesh();
+        m.Box(0, 0, 0, xEnd, yEnd, floor);                       // the base and the shelf
+        m.Box(0, 0, floor, xEnd, wall, top);                     // in front of the panel
+        m.Box(0, wall + sy, floor, xEnd, yBack, top);            // behind the panel
+        m.Box(0, wall, floor, wall, wall + sy, top);             // the two ends of the slot
+        m.Box(wall + sx, wall, floor, xEnd, wall + sy, top);
+        return m;
+    }
+
+    /// <summary>A mesh's footprint on the bed (X by Y).</summary>
+    static (double W, double D) Size(Mesh m)
+    {
+        var v = m.Faces.SelectMany(f => f).ToList();
+        return (v.Max(p => p.X) - v.Min(p => p.X), v.Max(p => p.Y) - v.Min(p => p.Y));
+    }
+
+    /// <summary>Whether two footprints fit side by side or one behind the other on a U1's plate, with room between.</summary>
+    internal static bool FitsOnePlate((double W, double D) a, (double W, double D) b)
+    {
+        const double plate = 250, gap = 10;
+        return (a.W + gap + b.W <= plate && Math.Max(a.D, b.D) <= plate)
+            || (a.D + gap + b.D <= plate && Math.Max(a.W, b.W) <= plate);
     }
 
     /// <summary>The panel turned to lie on its back: the picture faces up, and the thickness is in Z.</summary>

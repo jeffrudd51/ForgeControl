@@ -88,6 +88,37 @@ public class LithophaneTests
     }
 
     [Fact]
+    public void A_holder_comes_with_a_slot_that_fits_the_panels_tab()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-litho-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var parts = Lithophane.Make(HalfAndHalf(dir), 100, 0.8, 3, frame: true, holder: true);
+            Assert.Equal(2, parts.Count);
+            Assert.Equal("holder", parts[1].Group);
+            // The panel lies flat: 3 mm thick in Z, 100 wide, the picture's 100 plus the 6 mm tab long, no feet.
+            var panel = Vertices(parts[0].Mesh);
+            Assert.Equal(0, panel.Min(p => p.Z), 3);
+            Assert.InRange(panel.Max(p => p.Z), 2.99, 3.01);
+            Assert.InRange(panel.Max(p => p.X) - panel.Min(p => p.X), 99.5, 100.5);
+            Assert.InRange(panel.Max(p => p.Y) - panel.Min(p => p.Y), 105.5, 106.5);
+            // The tab is the full thickness all the way across.
+            Assert.All(panel.Where(p => p.Y - panel.Min(q => q.Y) < 5.5 && p.Z > 0.01), p => Assert.InRange(p.Z, 2.99, 3.01));
+            // The holder: 5 mm walls round a slot 0.4 mm wider and thicker than the panel, 6 mm deep, on a 3 mm floor.
+            var stand = Vertices(parts[1].Mesh);
+            Assert.InRange(stand.Max(p => p.X), 110.39, 110.41);                    // 100.4 + 2 x 5
+            Assert.InRange(stand.Max(p => p.Y), 5 + 3.4 + 5 + 45 - 0.01, 58.41);
+            Assert.InRange(stand.Max(p => p.Z), 8.99, 9.01);
+            Assert.Equal(0, stand.Min(p => p.Z), 3);
+            // A panel this big and its holder can't share a plate: a plain message, not a slicer error.
+            var big = Assert.Throws<InvalidOperationException>(() => Lithophane.Make(HalfAndHalf(dir), 220, 0.8, 3, frame: true, holder: true));
+            Assert.Contains("smaller width", big.Message);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void Dark_parts_are_thicker_than_light_parts()
     {
         var dir = Path.Combine(Path.GetTempPath(), "fc-litho-" + Guid.NewGuid().ToString("N")[..8]);

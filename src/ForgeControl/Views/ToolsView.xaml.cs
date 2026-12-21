@@ -6,7 +6,7 @@ using ForgeControl.ViewModels;
 
 namespace ForgeControl.Views;
 
-/// <summary>The Tools tab: calibration (and later other helpers), plus the test prints waiting for a result.</summary>
+/// <summary>The Tools tab: a tile per tool, and below them only the test prints that printed and wait for a result.</summary>
 public partial class ToolsView : UserControl
 {
     public ToolsView()
@@ -51,7 +51,8 @@ public partial class ToolsView : UserControl
     void BuildList()
     {
         JobList.Children.Clear();
-        var jobs = Calibration.Jobs();
+        // Saved tests are history and unprinted ones wait in the wizard: only a printed test needs what you saw.
+        var jobs = Calibration.Jobs().Where(j => j.Printed != null && j.Saved == null).ToList();
         JobsHeader.Visibility = jobs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var j in jobs)
         {
@@ -64,16 +65,13 @@ public partial class ToolsView : UserControl
             text.Children.Add(new TextBlock
             {
                 Style = (Style)FindResource("Caption"),
-                Text = j.Saved is { } s ? $"Saved in \"{SlicerProfiles.Pretty(j.SavedAs ?? j.Filament)}\" on {s:MMM d, h:mm tt}"
-                     : j.Printed is { } p ? $"Printed {p:MMM d, h:mm tt}: enter what you see to save the value"
-                     : $"Made {j.Made:MMM d, h:mm tt}, not printed yet",
+                Text = $"Printed {j.Printed:MMM d, h:mm tt}: enter what you see to save the value",
             });
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            if (j.Saved == null)
             {
-                var open = new Button { Content = j.Printed != null ? "Enter result…" : "Print…", Padding = new Thickness(12, 4, 12, 4) };
-                if (j.Printed != null) open.Style = (Style)FindResource("AccentButtonStyle");
+                var open = new Button { Content = "Enter result…", Padding = new Thickness(12, 4, 12, 4) };
+                open.Style = (Style)FindResource("AccentButtonStyle");
                 var job = j;
                 open.Click += (_, _) =>
                 {
@@ -84,7 +82,7 @@ public partial class ToolsView : UserControl
                 buttons.Children.Add(open);
             }
             var remove = new Button { Content = "Remove", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0),
-                                      ToolTip = "Take it off this list (a value already saved stays in the preset)" };
+                                      ToolTip = "Forget this test without saving a value" };
             var gone = j;
             remove.Click += (_, _) => Calibration.Forget(gone);
             buttons.Children.Add(remove);

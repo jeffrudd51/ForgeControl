@@ -24,6 +24,7 @@ public class NewMakersLiveTests
     [InlineData("adapter")]
     [InlineData("painting")]
     [InlineData("terrain")]
+    [InlineData("holder")]
     public async Task It_slices(string what)
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
@@ -45,6 +46,7 @@ public class NewMakersLiveTests
             "clip" => Mechanical.SpoolClip(2.6),
             "adapter" => Mechanical.SpoolAdapter(53, 12, 8, true),
             "painting" => LivePainting(work),
+            "holder" => Lithophane.Make((LivePainting(work), Path.Combine(work, "painting-photo.png")).Item2, 100, 0.8, 3, true, holder: true),
             "terrain" => Terrain.Make(Terrain.FromSavedTiles(Env("FORGECONTROL_MAKE_TERRAIN")!, at[0], at[1], at[2], "Terrain"),
                                       new(150, at[2], 1.4, false, "FORGE", font, Terrain.SecondColor.Contours, ContourEvery: 100)),
             _ => CityMap.Make(CityMap.Parse(File.ReadAllText(Env("FORGECONTROL_MAKE_MAP")!), "", at[0], at[1], at[2]), new(150, at[2], 1, false, "CHICAGO", font, true)),
@@ -53,7 +55,8 @@ public class NewMakersLiveTests
         var print = await Generators.SliceAsync("Live " + what, parts, machine, Env("FORGECONTROL_CONVERT_PROCESS")!,
             Enumerable.Repeat(Env("FORGECONTROL_CONVERT_FILAMENT")!, colors).ToList(), Enumerable.Range(0, colors).ToList(), 4,
             // The painting's bands are whole 0.12 mm layers: the window sets the process and the object to that, as here.
-            what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.12"; } : null,
+            what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.12"; }
+            : what == "holder" ? Generators.LithophaneProcess : null,
             null, CancellationToken.None, workRoot: work,
             afterJoin: what == "painting" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.12) : null);
         var gcode = File.ReadAllText(print.Gcode);
