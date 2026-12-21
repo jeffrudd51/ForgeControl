@@ -19,8 +19,12 @@ public sealed class MoonrakerClient : IAsyncDisposable
     {
         "webhooks", "print_stats", "display_status", "virtual_sdcard", "pause_resume", "idle_timeout",
         "heater_bed", "extruder", "extruder1", "extruder2", "extruder3", "toolhead",
-        "temperature_sensor cavity", "print_task_config", "ace", "exception_manager", "led cavity_led", "mmu",
+        "temperature_sensor cavity", "print_task_config", "ace", "exception_manager", "led cavity_led", "mmu", "exclude_object",
     };
+
+    /// <summary>The objects to subscribe to: all of them until the printer's list is known, then only those it has.</summary>
+    internal static IEnumerable<string> ObjectsToSubscribe(IReadOnlySet<string>? known) =>
+        SubscribedObjects.Where(o => known == null || known.Contains(o));
 
     public string Host { get; }
     public Uri HttpBase { get; }
@@ -124,8 +128,7 @@ public sealed class MoonrakerClient : IAsyncDisposable
         }
         catch { /* a slow answer: keep what it said before */ }
         var objs = new JsonObject();
-        foreach (var o in SubscribedObjects)
-            if (KnownObjects == null || KnownObjects.Contains(o)) objs[o] = null;
+        foreach (var o in ObjectsToSubscribe(KnownObjects)) objs[o] = null;
         // The bed mesh the printer measured (for the first-layer test); just these fields, not its stored profiles.
         if (KnownObjects == null || KnownObjects.Contains("bed_mesh"))
             objs["bed_mesh"] = new JsonArray("probed_matrix", "mesh_min", "mesh_max", "profile_name");

@@ -8,7 +8,7 @@ How ForgeControl is built and why. This describes the app as it is (0.1.0-alpha.
 - **Native Windows, no browser.** Nothing gets cut off and nothing needs zooming, from a half-screen snap up to a 4K
   monitor. No nginx, sidecar or proxy to keep alive.
 - **Every printer, always**, straight from the printer, wherever the PC is (Tailscale).
-- **A Library of good prints**, each ready to print again in one click on any printer.
+- **A Library of good prints**, each ready to print again on any printer with the settings it last printed with.
 - **Small storage.** Only prints you keep are saved; failed and unwanted prints leave nothing behind.
 - **Nothing starts by itself.** Every print, and every next plate, starts because you said the bed is clear.
 - **Projects are made in Forge Slicer.** ForgeControl prints them as sliced and only adapts them to the printer (§7).
@@ -80,6 +80,8 @@ src/ForgeControl/
                        WindowHelper, HelpText
   Services/
     MoonrakerClient, MultiAceApi                  talking to a printer
+    PrinterFeatures, Mmu, KobraCheck              what a printer offers (U1 or Kobra), the Kobra's ACE slots and
+                                                  ttg map, and what may be sent to a Kobra (§20)
     CameraFeed, WebRtcSession, H264Decoder,       a printer's camera: WebRTC H.264, MJPEG fallback, USB camera
       MjpegStream
     PrinterFiles, GcodeHeader                     files, history, heaters; the OrcaSlicer line added on upload
@@ -90,12 +92,14 @@ src/ForgeControl/
     Reslicer, GcodeRemap, SlicerProfiles,         fitting a plate to a printer (§7), the presets the slicer uses,
       SlicerFilaments, FilamentPicks                which preset a spool prints with
     PlateRuns, PrintService                       printing from the Library, queues (§8)
+    QuickPrint (+ QuickPrintBar)                  printing without a window: Print in the slicer
     ProjectConverter (+ ConvertWindow)            another printer's .3mf → U1 plates: objects moved from the source
                                                   bed's plate grid to the U1's, project_settings.config replaced by
                                                   {printable_area} only, Forge Slicer CLI --load-settings machine
                                                   --export-3mf, then the U1 process + your filaments written into
                                                   project_settings.config in the project's own shapes (only keys it
                                                   has; exclude_object kept), then --slice 0
+    FeatureSwitch                                 features that are built but switched off for now
     SplitToFit, MeshSplit                         a model too big for the bed, cut into pieces that fit
     DownloadWatcher, DownloadImport               new files in Downloads, offered to the Library
     Calibration, CalibrationWizard,               test prints, their rules, what counts as done, the first-layer test,
@@ -274,6 +278,12 @@ and the time the longest, and the dryer window offers it as **Use this**.
 - **`Generators`** makes a filament swatch, a name plate (optionally two colours) or a box with a drop-in or hinged
   lid, lays it out and slices it with your presets, then renumbers it to the toolheads you pick. The result can be
   printed or opened in Forge Slicer.
+- **`Solids`** has the closed shapes the newer makers share (a skin through a chain of outlines, any flat shape with
+  holes, a grid of squares). **`Organizers`** makes Gridfinity bins and baseplates and drawer trays,
+  **`QrSigns`** QR signs (with our own encoder, `QrCode`), and **`CityMap`** a piece of a town.
+- **`CityMap`** asks OpenStreetMap's Nominatim for the place and Overpass for the map, only when the user clicks Get
+  the map. Both are free, shared servers: one request a click, a wait that doubles when they are busy, and the credit
+  in the window. A QR sign's text can be a Wi-Fi password, so it goes into no title, file name, setting or log.
 - **`Sculpt`** turns a list of soft shapes (spheres, ellipsoids, tapered capsules, boxes, rings, cones, wedges, tubes,
   with `subtract`, `blend`, `mirror`, `colour` and textures) into one smooth closed mesh and preview pictures. It is
   Claude's tool for organic parts.
@@ -282,6 +292,12 @@ and the time the longest, and the dryer window offers it as **Use this**.
 - **`SplitToFit` + `MeshSplit`** cut a single-part model that is bigger than the U1's bed into pieces that fit, with
   pin holes across each cut and a plate of pins. Only for projects saved by the slicer (one mesh per object) and
   single-colour models; anything else goes to the slicer's own Cut tool.
+- The pictures in Make something are drawn from the real models by the `MakePictures` test (set
+  `FORGECONTROL_MAKE_PICTURES` to a folder to run it), so they always match what is made. The photo
+  and lithophane cards start from our own anvil and hammer, built in that test, so there is nobody to credit.
+- **Switched off for now** (`FeatureSwitch`, 2026-12-20): Split to fit and the flip print (`FlipPrint`: upright, pause,
+  turn it over for the words). The code and its tests stay; `SplitToFit` still measures
+  models against the bed and reads their meshes. Set the switch to true and put the Help and README lines back to return one.
 - **`DesignControl`** drives the Slicer tab's Design (parametric CAD) tab for Claude over a named pipe that only this
   Windows user can open, with one JSON-RPC request per line.
 - **`DownloadWatcher`** watches the Downloads folder and offers a new 3MF/STL/STEP/OBJ/zip as a bar in the Library;
@@ -381,7 +397,47 @@ section lists them for the user; the tests use the same ones.
   or tokens.
 - **Alerts** are shown once and kept for the bell (`AlertLog`: the last 50, 3 days), so a closed card is not lost.
 
-## 19. Open items
+## 19. Anycubic Kobra printers (experimental)
+
+A Kobra on Rinkhals speaks Moonraker, so it uses the same `MoonrakerClient` and the same card; `PrinterConfig.Kind`
+("u1", the default, or "kobra", picked in `PrintersEditor`) changes what is shown and allowed. Nothing has been tried on
+a real printer yet; the tests read the recorded S1 files in `tests/ForgeControl.Tests/Data/kobra-s1` (no addresses or
+serials).
+
+- **Features.** `PrinterFeatures.From(kind, objects)` sets every flag from the kind and `printer.objects.list`:
+  `MultiAce` is U1-only, `Ace` is a Kobra with an `mmu` object, `WebRtcCamera` and `ExcludeObject` are U1-only,
+  `NozzleCheck` is on for both, and `Calibration` is U1-only. `MoonrakerClient` subscribes only to objects the printer
+  lists (the `mmu` subscription never goes to a U1). The card makes one toolhead for a Kobra, reads `Nozzle_diameter`
+  and `Nozzle_material` (capital N on GoKlipper; never High Flow), and takes its camera URL from the kind: Rinkhals'
+  MJPEG `/webcam/?action=stream` (snapshots `?action=snapshot`), no WebRTC, no USB camera. The card, status and
+  printer report tolerate missing objects (no `extruder1`–`extruder3`, no MultiACE objects).
+- **Slots and the ttg map.** `Services/Mmu.cs` reads Happy Hare's `mmu` object: `num_gates`, `ttg_map`, and each gate's
+  `gate_status` (0 empty, 1 loaded, anything else unknown), material, filament name, vendor and colour (RRGGBBAA,
+  alpha dropped). A Kobra's `AceUnits` are filled in units of 4 ("ACE 1", "ACE 2") through the card's existing slot
+  rows, read-only. `MmuState.GateForTool(tool)` is the one lookup from a slicer tool to a gate: `TtgMap[tool]` when
+  it is in range of `NumGates`, else null. `TtgText` / `TtgTextForUnit` print "T0 → ACE 1 slot 1" on the card and in
+  the slot window. ForgeControl only reads the map; it never writes `MMU_TTG_MAP` yet (Job 18, after a test on the
+  real printer).
+- **What is hidden.** A Kobra's card hides Dryer, Unload all and Eject all; the slot window hides every editing, load
+  and unload control (and `FillCurrent` / the editing lists are skipped for a Kobra); the printer window hides the
+  MultiACE button, page and tab and Firmware Config; the calibration pill and wizard are hidden and the calibration
+  window says "This printer doesn't offer that."; Skip a part is off (`ExcludeObject` is U1-only); the 5th-colour
+  free-head mapping and `GcodeRemap` are skipped; Z offset, MultiACE updates, slot saves, locks and Pressure Advance
+  return or throw "This printer doesn't offer that." rather than sending a U1 macro. `ResetToolMapAsync` never runs
+  for a Kobra.
+- **Refusals.** `Services/KobraCheck.cs` is the gate every print path goes through (Print window, queue, phone,
+  Claude, generators): a gcode whose model (`device_type` first, else the printer part of `printer_settings_id`) is
+  missing or differs from the Kobra's is refused ("This was sliced for …, not …"), and a gcode that uses more than
+  one tool is refused with the single-colour sentence. The nozzle size is compared directly with the printer's one
+  nozzle (a 0.2 file on a 0.4 is refused with Job 13's sentence; a file without a nozzle size or a printer whose
+  nozzle is unknown warns instead). `Reslicer`, the Print window and the queue say the model refusal earlier; a Kobra
+  plate of the same model is sent as sliced, and a U1 plate is never re-sliced for a Kobra. In the Print window the
+  one-colour filament check maps the plate's T0 through `ttg_map` and compares that gate with `FilamentCheck`'s
+  material rules; it never uses the U1's `ace` slot code. `SlicerProfiles.MachineFor(printer)` names the Kobra
+  machine preset "<model> <nozzle> nozzle" from the reported model and fitted nozzle; `OrcaSlicer/trim-profiles.ps1`
+  keeps the `Anycubic` profiles in the slicer.
+
+## 20. Open items
 
 - The installer is unsigned (SmartScreen asks once).
 - The camera's no-gap hourly swap has been proven for about two hours at a time; a full 24-hour run has not been

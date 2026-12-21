@@ -30,15 +30,14 @@ public static class Makers
     }
 
     /// <summary>
-    /// A cookie cutter with a rim and an optional name on a tab outside it. Shape: "round", "heart" or "star".
+    /// A cookie cutter with a rim. Shape: "round", "heart" or "star".
     /// <paramref name="widthMm"/> is the full width across the rim, so the cutter cuts a cookie a little narrower.
     /// </summary>
-    public static List<GeneratedPart> CookieCutter(string shape, double widthMm, double wallMm, double heightMm, string name, string font)
+    public static List<GeneratedPart> CookieCutter(string shape, double widthMm, double wallMm, double heightMm)
     {
         if (widthMm is < 30 or > 200) throw new InvalidOperationException("Width is 30 to 200 mm.");
         if (wallMm is < 0.8 or > 3) throw new InvalidOperationException("Wall is 0.8 to 3 mm.");
         if (heightMm is < 8 or > 40) throw new InvalidOperationException("Height is 8 to 40 mm.");
-        font = string.IsNullOrWhiteSpace(font) ? "Segoe UI" : font;
 
         // The cutting line is inside the rim by the wall and the 2 mm lip.
         var outline = Outline(shape, widthMm - wallMm - 4);
@@ -58,29 +57,13 @@ public static class Makers
         var inner = Offset(outline, -half);
         lip = Offset(outline, half + 2);
         var mesh = new Mesh();
-        // The lip and the tab are on the bed, so both print with nothing under them in the air, and the cutting edge
-        // is at the top. Turn the cutter over to press it: the words then face up, clear of the dough.
+        // The lip is on the bed, so it prints with nothing under it in the air, and the cutting edge is at the top.
+        // Turn the cutter over to press it.
         Loop(mesh, outer, inner, 0, heightMm);
         Wall(mesh, lip, 0, 2);
         Annulus(mesh, lip, outer, 0, up: false);
         Annulus(mesh, outer, lip, 2, up: true);
 
-        name = (name ?? "").Trim();
-        if (name.Length > 0)
-        {
-            // A flag on the rim at the widest point, outside the cutting line: it joins the 2 mm lip solidly, and its
-            // words sit on the flag, above the bed.
-            var tip = lip.OrderByDescending(p => p.X).First();
-            var yAt = tip.Y;
-            const double tabW = 30, tabH = 12, tabZ = 2.4;
-            var x0 = tip.X - 2;   // over the whole lip at its widest point
-            var tab = new Mesh().Prism(Mesh.RoundedRect(x0, yAt - tabH / 2, x0 + tabW, yAt + tabH / 2, 3), 0, tabZ);
-            var cap = 5.0;
-            var (tw, th) = TextMesh.Measure(name, cap, font);
-            if (tw > tabW - 4) { cap *= (tabW - 4) / tw; (tw, th) = TextMesh.Measure(name, cap, font); }
-            if (tw > 0) tab.AddText(name, x0 + (tabW - tw) / 2, yAt - th / 2, tabZ - 0.4, tabZ + Raise, cap, font);
-            mesh.Merge(tab);
-        }
         return new() { new("cookie cutter", mesh) };
     }
 
@@ -164,7 +147,29 @@ public static class Makers
             var miter = Math.Min(2 / len, 3);
             result.Add((cur.X + nx / len * d * miter, cur.Y + ny / len * d * miter));
         }
+        Uncross(result);
         return result;
+    }
+
+    /// <summary>
+    /// Moved outward, the two sides of a notch (the top of a heart) run through each other and leave a spur on the far
+    /// side. The points of that little loop all go to where the sides meet, so the count stays the same for the walls.
+    /// </summary>
+    static void Uncross(List<(double X, double Y)> p)
+    {
+        var n = p.Count;
+        for (var i = 0; i < n; i++)
+            for (var span = n / 3; span >= 2; span--)
+            {
+                var j = (i + span) % n;
+                var (a, b, c, d) = (p[i], p[(i + 1) % n], p[j], p[(j + 1) % n]);
+                double rx = b.X - a.X, ry = b.Y - a.Y, sx = d.X - c.X, sy = d.Y - c.Y, cross = rx * sy - ry * sx;
+                if (Math.Abs(cross) < 1e-12) continue;
+                double t = ((c.X - a.X) * sy - (c.Y - a.Y) * sx) / cross, u = ((c.X - a.X) * ry - (c.Y - a.Y) * rx) / cross;
+                if (t is <= 1e-9 or >= 1 - 1e-9 || u is <= 1e-9 or >= 1 - 1e-9) continue;
+                for (var k = 1; k <= span; k++) p[(i + k) % n] = (a.X + rx * t, a.Y + ry * t);
+                break;
+            }
     }
 
     /// <summary>An edge's outward normal (the outline is counter-clockwise).</summary>

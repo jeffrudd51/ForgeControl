@@ -1,0 +1,12 @@
+<UserControl x:Class="ForgeControl.Views.QuickPrintBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- One line about a print that was just asked for: it's going, it started, or what's in the way and the one button for it. -->
+    <DockPanel>
+        <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="✕" Padding="8,2" Margin="8,0,0,0" Visibility="Collapsed"
+                Click="Close_Click" ToolTip="Not now" AutomationProperties.Name="Not now"/>
+        <Button x:Name="ActionButton" DockPanel.Dock="Right" Padding="12,2" Margin="8,0,0,0" Visibility="Collapsed" Click="Action_Click"/>
+        <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="120" Height="4" Margin="8,0,0,0" Maximum="1" Visibility="Collapsed"/>
+        <TextBlock x:Name="Line" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    </DockPanel>
+</UserControl>

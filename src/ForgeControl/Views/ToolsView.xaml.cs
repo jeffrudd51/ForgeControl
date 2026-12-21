@@ -12,6 +12,7 @@ public partial class ToolsView : UserControl
     public ToolsView()
     {
         InitializeComponent();
+        if (!FeatureSwitch.MakeSomething) MakeCard.Visibility = System.Windows.Visibility.Collapsed;
         Calibration.Changed += () => Dispatcher.BeginInvoke(Reload);
         Loaded += (_, _) => Reload();
     }

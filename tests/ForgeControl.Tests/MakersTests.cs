@@ -51,7 +51,7 @@ public class MakersTests
     [InlineData("star")]
     public void A_cookie_cutter_is_as_wide_as_asked_and_as_tall_as_asked_and_hollow(string shape)
     {
-        var part = Assert.Single(Makers.CookieCutter(shape, 80, 1.2, 20, "", "Segoe UI"));
+        var part = Assert.Single(Makers.CookieCutter(shape, 80, 1.2, 20));
         Assert.Equal("cookie cutter", part.Name);
 
         var (x0, x1) = Extent(part.Mesh, 'x');
@@ -66,26 +66,10 @@ public class MakersTests
     }
 
     [Fact]
-    public void A_name_sits_on_a_tab_outside_the_cutting_line()
-    {
-        var plain = Makers.CookieCutter("round", 80, 1.2, 20, "", "Segoe UI").Single().Mesh;
-        var named = Makers.CookieCutter("round", 80, 1.2, 20, "Ann", "Segoe UI").Single().Mesh;
-        var (_, plainX) = Extent(plain, 'x');
-        var (_, namedX) = Extent(named, 'x');
-        Assert.True(namedX > plainX + 20);          // the 30 mm tab, less the 1 mm overlap and the wall
-        // The tab and its words are at the bed end: nothing out there reaches the cutter's height, and the tab
-        // itself starts on the bed, so it prints with nothing under it in the air.
-        var tabZ = Verts(named).Where(p => p.X > plainX + 1).Select(p => (double)p.Z).ToList();
-        Assert.InRange(tabZ.Max(), 3.4, 4.0);
-        Assert.InRange(tabZ.Min(), 0, 0.01);
-        Assert.True(named.Triangles > plain.Triangles);
-    }
-
-    [Fact]
     public void The_wall_is_as_thick_as_asked_at_a_star_point()
     {
         const double wall = 1.2;
-        var m = Makers.CookieCutter("star", 80, wall, 20, "", "Segoe UI").Single().Mesh;
+        var m = Makers.CookieCutter("star", 80, wall, 20).Single().Mesh;
 
         // The star has a point straight up. At the cutting edge (the top of the walls) that point is two vertices on
         // the middle line: the outside of the wall, and the inside.
@@ -105,13 +89,25 @@ public class MakersTests
     static double Sq((float X, float Y, float Z) a, (float X, float Y, float Z) b) =>
         (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
 
+    [Theory]
+    [InlineData(40)]
+    [InlineData(80)]
+    [InlineData(160)]
+    public void The_lip_leaves_no_spur_inside_a_hearts_notch(double width)
+    {
+        var mesh = Makers.CookieCutter("heart", width, 1.2, 20)[0].Mesh;
+        // The notch is at the top middle. Nothing near the bed may reach further into the heart than the wall does.
+        double Lowest(Func<float, bool> at) => mesh.Faces.SelectMany(t => t).Where(v => at(v.Z) && Math.Abs(v.X) < width * 0.05 && v.Y > 0).Min(v => (double)v.Y);
+        Assert.True(Lowest(z => z is > 1.9f and < 2.1f) > Lowest(z => z > 19.9f) - 0.01);
+    }
+
     [Fact]
     public void Bad_cookie_cutter_settings_are_refused()
     {
-        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("square", 80, 1.2, 20, "", "Segoe UI"));
-        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("round", 20, 1.2, 20, "", "Segoe UI"));
-        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("round", 80, 5, 20, "", "Segoe UI"));
-        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("round", 80, 1.2, 50, "", "Segoe UI"));
+        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("square", 80, 1.2, 20));
+        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("round", 20, 1.2, 20));
+        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("round", 80, 5, 20));
+        Assert.Throws<InvalidOperationException>(() => Makers.CookieCutter("round", 80, 1.2, 50));
     }
 
     /// <summary>Is the point (x, y) inside this triangle, seen from above? Flat walls are skipped.</summary>

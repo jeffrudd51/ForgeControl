@@ -19,7 +19,12 @@ public sealed record PhonePrinter(string Name, bool Online, string Status, strin
                                   string Error, string? NextUp, bool HasLight, bool LightOn, string Snapshot, string Stream,
                                   List<PhoneTool> Tools, bool CanStart, string? UsbSnapshot = null, string? UsbStream = null,
                                   bool CanMove = false, List<PhoneMove>? Moves = null,
-                                  string? Ace = null, string? AceFile = null, bool AceBusy = false);
+                                  string? Ace = null, string? AceFile = null, bool AceBusy = false, PhoneSkip? Skip = null);
+/// <summary>One part of the running print for the phone's map: name, readable label, state, outline (flat x,y pairs, mm).</summary>
+public sealed record PhoneSkipPart(string Name, string Label, bool Printing, bool Skipped, double[] Points);
+/// <summary>The running print's parts for the phone (null when the file has no labels): the bed (mm) and which print it is.</summary>
+public sealed record PhoneSkip(List<PhoneSkipPart> Parts, double MinX, double MinY, double MaxX, double MaxY, string File, string Start);
+public sealed record PhoneSkipRequest(string Printer, string? Part, string? File, string? Start);
 public sealed record PhoneStatus(string Server, string Version, List<PhonePrinter> Printers, int Queued, PhoneAlertSetup? Alerts,
                                  List<PendingJob>? Pending = null);
 /// <summary>From the phone's filament sheet: "load", "unload", "unloadall" or "save" (with the slot's new filament).</summary>
@@ -59,10 +64,22 @@ public static class PhoneServer
         foreach (var path in TouchIconPaths)
             app.MapGet(path, async () => Results.File(await Ui(() => TouchIcon.Value), "image/png"));
 
-        app.MapGet("/api/phone/status", () => Ui(() => new PhoneStatus(HubServer.HubName, Installer.Version,
-            TheApp.Printers.Select(p => Describe(p, s)).ToList(), App.Runs.TotalWaiting,
-            PhoneAlerts.SubscribeLink(s) is { } link ? new PhoneAlertSetup(PhoneAlerts.ServerName(s), s.Notifications.PhoneTopic!, link) : null,
-            HubActions.PendingList(s))));
+        app.MapGet("/api/phone/status", () => Ui(async Task<PhoneStatus> () =>
+        {
+            var printers = new List<PhonePrinter>();
+            foreach (var p in TheApp.Printers.ToList()) printers.Add(await DescribeAsync(p, s));
+            return new PhoneStatus(HubServer.HubName, Installer.Version, printers, App.Runs.TotalWaiting,
+                PhoneAlerts.SubscribeLink(s) is { } link ? new PhoneAlertSetup(PhoneAlerts.ServerName(s), s.Notifications.PhoneTopic!, link) : null,
+                HubActions.PendingList(s));
+        }).Unwrap());
+
+        app.MapPost("/api/phone/skip", (PhoneSkipRequest r, HttpContext ctx) => Ui(async Task<IResult> () =>
+        {
+            if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } p)
+                return Results.Json(new HubError($"There's no printer called {r.Printer}."), statusCode: 404);
+            var why = await SkipAsync(p, r);
+            return why != null ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(new SaveReply("", "Done."));
+        }).Unwrap());
 
         app.MapPost("/api/phone/slot", (PhoneSlotRequest r, HttpContext ctx) => Ui(() => Slot(r, (ctx.Items["client"] as PairedClient)?.Name)).Unwrap());
 
@@ -176,10 +193,31 @@ public static class PhoneServer
 
     static PhoneSliceView Clear() { PhoneSlicer.Clear(); return PhoneSlicer.View(); }
 
-    static PhonePrinter Describe(PrinterViewModel p, AppSettings s)
+    /// <summary>
+    /// The phone's skip: the part name and the print are checked against the printer's state, never the page's word.
+    /// Returns null when the printer confirmed, else the reason the page shows.
+    /// </summary>
+    public static async Task<string?> SkipAsync(PrinterViewModel p, PhoneSkipRequest r)
+    {
+        var result = await p.SkipPartAsync(r.Part ?? "", new SkipParts.PrintIdentity(r.File ?? "", r.Start ?? ""));
+        return result.Ok ? null : result.Message;
+    }
+
+    static async Task<PhoneSkip?> SkipInfoAsync(PrinterViewModel p)
+    {
+        if (!p.HasSkipParts) return null;
+        var id = await SkipParts.ShownIdentityAsync(p);
+        var bed = p.SkipBed;
+        var parts = p.SkipList.Select(x => new PhoneSkipPart(x.Name, x.Label, x.Printing, x.Skipped,
+            x.Points.SelectMany(pt => new[] { pt.X, pt.Y }).ToArray())).ToList();
+        return new PhoneSkip(parts, bed.MinX, bed.MinY, bed.MaxX, bed.MaxY, id.File, id.Start);
+    }
+
+    static async Task<PhonePrinter> DescribeAsync(PrinterViewModel p, AppSettings s)
     {
         var cfg = s.Printers.FirstOrDefault(c => c.Name == p.Name);
         var web = cfg == null ? "" : $"http://{cfg.Host}:{cfg.WebPort}";
+        var skip = await SkipInfoAsync(p);
         return new PhonePrinter(p.Name, p.IsOnline, p.StatusText, p.HasJob ? p.JobTitle : "", p.HasJob ? p.JobSubtitle : "",
             p.Progress, p.TimeLeftText, p.EtaText, p.BedText, p.ChamberText, p.CanPause, p.CanResume, p.CanCancel, p.Busy,
             p.ErrorText, p.HasNextUp ? p.NextUpText : null, p.HasLight, p.LightOn,
@@ -195,7 +233,7 @@ public static class PhoneServer
             p.CanMoveFilament, p.Moves.Select(m => new PhoneMove(m.Label, m.Status, m.Error)).ToList(),
             // MultiACE: the card's update line ("MultiACE 2.01 available", "Updating firmware…", a note), and the image it
             // installs, so the phone can ask before it starts.
-            p.HasAceUpdate ? p.AceUpdateText : null, p.AceOfferFile, p.AceUpdating);
+            p.HasAceUpdate ? p.AceUpdateText : null, p.AceOfferFile, p.AceUpdating, skip);
     }
 
     /// <summary>The phone's filament sheet: set a slot's filament, load or unload a head, unload all. Moves go into the

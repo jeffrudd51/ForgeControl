@@ -350,14 +350,13 @@ public class CalibrationTests
         // PETG has no Cool Plate temperature: with it the slicer says "Cool Plate does not support filament 1" and
         // makes nothing. That stopped a whole calibration.
         var petg = new JsonObject { ["cool_plate_temp"] = new JsonArray("0"), ["textured_plate_temp"] = new JsonArray("80") };
-        Assert.Equal("Textured PEI Plate", ProjectConverter.BedType("", "Cool Plate", new[] { petg }));
-        // The printer profile's own plate stays when the filament can use it.
+        Assert.Equal("Textured PEI Plate", ProjectConverter.BedType("Cool Plate", "", new[] { petg }));
         var pla = new JsonObject { ["cool_plate_temp"] = new JsonArray("35"), ["textured_plate_temp"] = new JsonArray("55") };
-        Assert.Equal("Cool Plate", ProjectConverter.BedType("", "Cool Plate", new[] { pla }));
+        // Nothing picked: Textured PEI. One picked in the slicer stays when the filament can use it.
+        Assert.Equal("Textured PEI Plate", ProjectConverter.BedType("", "", new[] { pla }));
+        Assert.Equal("Cool Plate", ProjectConverter.BedType("Cool Plate", "", new[] { pla }));
         // Several filaments: the plate must suit every one of them.
-        Assert.Equal("Textured PEI Plate", ProjectConverter.BedType("", "Cool Plate", new[] { petg, pla }));
-        // The project's own plate comes first.
-        Assert.Equal("Textured PEI Plate", ProjectConverter.BedType("Textured PEI Plate", "Cool Plate", new[] { petg, pla }));
+        Assert.Equal("Textured PEI Plate", ProjectConverter.BedType("Cool Plate", "", new[] { petg, pla }));
     }
 
     [Fact]

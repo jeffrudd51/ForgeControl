@@ -91,7 +91,26 @@ public partial class InstallWindow : Window
         try
         {
             StatusText.Text = "Closing ForgeControl…";
-            var closed = await Task.Run(() => Installer.CloseRunningCopy(TimeSpan.FromSeconds(15)));
+            // The old copy waits while the Slicer tab has unsaved work: wait with it, with no time limit while it waits.
+            var closed = false;
+            var giveUp = DateTime.UtcNow.AddSeconds(15);
+            var waitingSaid = false;
+            while (!(closed = await Task.Run(() => Installer.CloseRunningCopy(TimeSpan.FromSeconds(1)))))
+            {
+                if (Services.UpdateWait.IsWaiting)
+                {
+                    if (!waitingSaid)
+                    {
+                        waitingSaid = true;
+                        StatusText.Text = _uninstall
+                            ? "Waiting for the slicer: save or close your work in the Slicer tab. ForgeControl closes as soon as you do."
+                            : "Waiting for the slicer: save or close your work in the Slicer tab. The update installs as soon as you do.";
+                    }
+                    giveUp = DateTime.UtcNow.AddSeconds(15);   // once it stops waiting, the usual 15 s applies
+                    continue;
+                }
+                if (DateTime.UtcNow >= giveUp) break;
+            }
             if (!closed)
             {
                 StatusText.Text = "ForgeControl is still running. Please close it from its tray icon (right-click › Exit) and try again.";

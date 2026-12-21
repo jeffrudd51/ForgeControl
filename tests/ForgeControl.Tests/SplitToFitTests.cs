@@ -36,7 +36,7 @@ public class SplitToFitTests : IDisposable
     }
 
     /// <summary>A Bambu Studio–style project: a 400 mm bar and a 20 mm cube on plate 1.</summary>
-    string Project(bool twoParts = false)
+    string Project(bool twoParts = false, bool twoPlates = false)
     {
         var file = Path.Combine(_dir, "bar.3mf");
         using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
@@ -55,7 +55,7 @@ public class SplitToFitTests : IDisposable
             "  <object id=\"4\" type=\"model\">\n   <components>\n    <component p:path=\"/3D/Objects/cube_3.model\" objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 0 0 0\"/>\n   </components>\n  </object>\n" +
             " </resources>\n <build>\n" +
             "  <item objectid=\"2\" transform=\"1 0 0 0 1 0 0 0 1 135 135 20\" printable=\"1\"/>\n" +
-            "  <item objectid=\"4\" transform=\"1 0 0 0 1 0 0 0 1 135 220 10\" printable=\"1\"/>\n" +
+            $"  <item objectid=\"4\" transform=\"1 0 0 0 1 0 0 0 1 {(twoPlates ? 459 : 135)} {(twoPlates ? 135 : 220)} 10\" printable=\"1\"/>\n" +
             " </build>\n</model>\n");
         Put("3D/Objects/bar_1.model", Box(1, -200, -30, -20, 200, 30, 20));
         Put("3D/Objects/cube_3.model", Box(3, -10, -10, -10, 10, 10, 10));
@@ -71,6 +71,7 @@ public class SplitToFitTests : IDisposable
             "    <part id=\"1\" subtype=\"normal_part\">\n      <metadata key=\"name\" value=\"Cube\"/>\n    </part>\n  </object>\n" +
             "  <plate>\n    <metadata key=\"plater_id\" value=\"1\"/>\n    <metadata key=\"plater_name\" value=\"\"/>\n" +
             "    <model_instance>\n      <metadata key=\"object_id\" value=\"2\"/>\n      <metadata key=\"instance_id\" value=\"0\"/>\n    </model_instance>\n" +
+            (twoPlates ? "  </plate>\n  <plate>\n    <metadata key=\"plater_id\" value=\"2\"/>\n    <metadata key=\"plater_name\" value=\"\"/>\n" : "") +
             "    <model_instance>\n      <metadata key=\"object_id\" value=\"4\"/>\n      <metadata key=\"instance_id\" value=\"0\"/>\n    </model_instance>\n" +
             "  </plate>\n</config>\n");
         Put("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n" +
@@ -80,6 +81,45 @@ public class SplitToFitTests : IDisposable
             " <Relationship Target=\"/3D/3dmodel.model\" Id=\"rel-1\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/>\n</Relationships>\n");
         Put("Metadata/project_settings.config", "{\"printable_area\":[\"0x0\",\"270x0\",\"270x270\",\"0x270\"],\"printer_model\":\"Bambu Lab X1 Carbon\"}");
         return file;
+    }
+
+    [Fact]
+    public void Split_to_fit_is_not_offered_while_it_is_switched_off()
+    {
+        Assert.False(FeatureSwitch.SplitToFit);
+        var message = ProjectConverter.TooBigMessage(Project(), U1);
+        Assert.Contains("too big for the U1", message);
+        Assert.DoesNotContain("Split to fit", message);
+        var help = ForgeControl.Views.HelpText.Sections.SelectMany(s => s.Items).ToList();
+        Assert.DoesNotContain(help, t => t.Contains("Split to fit") || t.Contains("flip print"));
+    }
+
+    /// <summary>
+    /// Really converts: a plate with a 400 mm bar on it still goes into the Library (needs the slicer and a throwaway
+    /// settings folder: FORGECONTROL_CONVERT_MACHINE, _PROCESS and _FILAMENT as in ConvertLiveTests).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_model_too_big_for_the_bed_does_not_stop_the_conversion(bool twoPlates)
+    {
+        string? Env(string n) => Environment.GetEnvironmentVariable("FORGECONTROL_CONVERT_" + n) is { Length: > 0 } v ? v : null;
+        if (Env("MACHINE") is not { } machine || Env("PROCESS") is not { } process || Env("FILAMENT") is not { } filament) return;
+        var src = ProjectConverter.Inspect(Project(twoPlates: twoPlates));
+        var r = await ProjectConverter.ConvertAsync(src, machine, process, [filament, filament]);
+        Assert.Contains("Bar", r.Problem);
+        Assert.Contains("too big", r.Problem);
+        Assert.True(File.Exists(r.Project));
+        Assert.Equal(2, ProjectConverter.CountModels(r.Project));      // nothing left out
+        Assert.True(ProjectConverter.Inspect(r.Project).IsU1);
+        // The good plate is sliced and keeps its own number.
+        if (!twoPlates) Assert.Empty(r.Gcodes);
+        else
+        {
+            Assert.Equal("plate_2.gcode", Path.GetFileName(Assert.Single(r.Gcodes)));
+            Assert.Equal("Plate 2", Assert.Single(r.PlateNames));
+            Assert.StartsWith("Plate 1 of 2: ", r.Problem);
+        }
     }
 
     [Fact]

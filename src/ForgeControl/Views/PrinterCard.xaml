@@ -387,6 +387,14 @@
             <!-- Actions -->
             <DockPanel Grid.Row="5" Margin="0,8,0,0" LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Click="Skip_Click" Margin="6,0,0,0" Padding="14,6" AutomationProperties.Name="Skip a part"
+                            Visibility="{Binding HasSkipParts, Converter={StaticResource BoolToVis}}"
+                            ToolTip="Skip a failed part and carry on with the rest of the plate">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE711;" Margin="0,2,8,0"/>
+                            <TextBlock Text="Skip a part…"/>
+                        </StackPanel>
+                    </Button>
                     <Button Command="{Binding PauseCommand}" Margin="6,0,0,0" Padding="14,6" AutomationProperties.Name="Pause"
                             Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}">
                         <StackPanel Orientation="Horizontal">

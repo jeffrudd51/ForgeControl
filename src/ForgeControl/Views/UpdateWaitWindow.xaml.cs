@@ -16,9 +16,16 @@ public partial class UpdateWaitWindow : Window
     public UpdateWaitWindow()
     {
         InitializeComponent();
-        // Closing can take a while (the slicer may be asking about unsaved work): say so once, then stay quiet.
+        // Closing can take a while: the old copy waits while the Slicer tab has unsaved work (its update bar says so).
+        // Look again every 30 s: while it waits, say what it waits for; otherwise say the old copy is still awake.
         _late.Tick += (_, _) =>
         {
+            if (Services.UpdateWait.IsWaiting)
+            {
+                Headline.Text = "Waiting for the slicer";
+                Detail.Text = Services.UpdateWait.Line;
+                return;
+            }
             _late.Stop();
             Headline.Text = "ForgeControl did not close";
             Detail.Text = "The old copy is still awake. Close its window, or choose Exit in its tray icon, and the update carries on.";

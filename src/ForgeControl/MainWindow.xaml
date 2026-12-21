@@ -112,6 +112,9 @@
             <Button x:Name="UpdateButton" DockPanel.Dock="Right" Margin="14,0,0,0" Padding="12,5" Visibility="Collapsed"
                     Style="{DynamicResource AccentButtonStyle}" Click="Update_Click"
                     ToolTip="The server runs a newer ForgeControl: update this PC to it (settings and pairing stay)."/>
+            <TextBlock x:Name="UpdateWaiting" DockPanel.Dock="Right" Margin="14,0,0,0" MaxWidth="340" TextWrapping="Wrap"
+                       VerticalAlignment="Center" FontWeight="SemiBold" Visibility="Collapsed"
+                       Text="Save or close your work in the Slicer tab; the update installs as soon as you do."/>
             <TextBlock x:Name="SummaryText" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
         </DockPanel>
 

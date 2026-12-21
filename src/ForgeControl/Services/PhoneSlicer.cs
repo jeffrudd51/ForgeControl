@@ -249,6 +249,15 @@ public static class PhoneSlicer
         return null;
     }
 
+    /// <summary>A project sliced for the phone, with each known head's real nozzle (Job 13's per-head path).</summary>
+    internal static Task<ConvertResult> ConvertForPhoneAsync(ConvertSource src, PrinterViewModel printer, string process, IReadOnlyList<string> filaments,
+                                                              IProgress<string>? progress, CancellationToken ct, JsonObject? changes,
+                                                              Func<ConvertSource, string, string, IReadOnlyList<string>, IProgress<string>?, CancellationToken, JsonObject?, IReadOnlyList<Nozzle?>?, Task<ConvertResult>>? convert = null)
+    {
+        var machine = SlicerProfiles.MachineFor(printer)!;
+        return (convert ?? ProjectConverter.ConvertAsync)(src, machine, process, filaments, progress, ct, changes, NozzleSetup.Of(printer));
+    }
+
     static async Task RunAsync(PrinterViewModel printer, PhoneSliceStart r, CancellationTokenSource cts)
     {
         var file = _file;
@@ -264,9 +273,10 @@ public static class PhoneSlicer
             if (_kind == "project")
             {
                 var src = await Task.Run(() => ProjectConverter.Inspect(file));
-                var machine = SlicerProfiles.MachineFor(printer)!;
-                var result = await ProjectConverter.ConvertAsync(src, machine, r.Process, r.Colours.Select(c => c.Preset.Trim()).ToList(),
-                                                                 progress, cts.Token, Changes(r));
+                var result = await ConvertForPhoneAsync(src, printer, r.Process, r.Colours.Select(c => c.Preset.Trim()).ToList(),
+                                                         progress, cts.Token, Changes(r));
+                // The phone prints it there and then: a plate that needs the slicer can't be put right on it.
+                if (result.Problem is { } problem) throw new InvalidOperationException($"{problem} Put it right in {SlicerProfiles.SlicerName} on the PC first.");
                 (gcodes, names, project) = (result.Gcodes, result.PlateNames, result.Project);
                 if (perm != null)
                 {

@@ -259,9 +259,8 @@ public static class Calibration
         ApplyTestNozzles(machine, printerName, nozzles, head);
         var process = SlicerProfiles.Flatten("process", BaseProcess);
         var fil = SlicerProfiles.Flatten("filament", filament);
-        // A build plate this filament has a temperature for. Without it the slicer uses its own default, Cool Plate,
-        // and refuses PETG and the like: "Cool Plate does not support filament 1".
-        machine["curr_bed_type"] = ProjectConverter.BedType("", machine["default_bed_type"]?.ToString() ?? "", new[] { fil });
+        // Without a bed type the slicer uses its own default, Cool Plate.
+        machine["curr_bed_type"] = ProjectConverter.BedType("", machineName, new[] { fil });
 
         var job = new CalibrationJob
         {

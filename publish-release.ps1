@@ -220,9 +220,27 @@ if ($UpdateServer) {
     & schtasks /run /tn $task | Out-Null
     if ($LASTEXITCODE) { throw "Couldn't start the one-shot update task." }
     Start-Sleep 5
-    foreach ($i in 1..90) {
+    # The old copy waits while the Slicer tab has unsaved work (it shows a line in its update bar and writes
+    # %LOCALAPPDATA%\ForgeControl\update-waiting-slicer.txt): say so, and give up after 10 minutes with that reason
+    # (ending the setup so the old copy stops waiting too). Without that wait the install gets 3 minutes.
+    $waitFile = Join-Path $env:LOCALAPPDATA 'ForgeControl\update-waiting-slicer.txt'
+    $started = Get-Date
+    $waitingSince = $null
+    while ($true) {
+        $setup = @(Get-Process | Where-Object { $_.ProcessName -like 'ForgeControl-Setup*' })
+        if ($setup.Count -eq 0) { break }
+        if (Test-Path $waitFile) {
+            if (-not $waitingSince) {
+                $waitingSince = Get-Date
+                Write-Host 'Waiting for the slicer: this PC has unsaved work in its Slicer tab. Save or close it there; the update installs as soon as you do.'
+            } elseif (((Get-Date) - $waitingSince).TotalSeconds -ge 600) {
+                & cmd /c "schtasks /end /tn `"$task`" 2>nul" | Out-Null
+                & cmd /c "schtasks /delete /tn `"$task`" /f 2>nul" | Out-Null
+                $setup | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction Stop } catch { } }
+                throw "Gave up updating this PC after 10 minutes: the update was still waiting for the slicer. Save or close your work in the Slicer tab on this PC, then publish (or run the setup) again."
+            }
+        } elseif (((Get-Date) - $started).TotalSeconds -ge 180) { break }
         Start-Sleep 2
-        if (-not (Get-Process -Name 'ForgeControl-Setup' -ErrorAction SilentlyContinue)) { break }
     }
     & cmd /c "schtasks /delete /tn `"$task`" /f 2>nul" | Out-Null
     if (Test-Path $install) {

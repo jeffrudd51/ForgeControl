@@ -39,7 +39,7 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Grid Width="196" Margin="6">
-                            <Button Style="{StaticResource TileButton}" Margin="0" Click="Plate_Click" ToolTip="Print just this plate"
+                            <Button Style="{StaticResource TileButton}" Margin="0" Click="Plate_Click" ToolTip="Print just this plate: pick the printer and toolheads"
                                     AutomationProperties.Name="{Binding Title}">
                                 <StackPanel Margin="10">
                                     <Border Height="150" CornerRadius="6" Background="{DynamicResource SubtleFillColorTertiaryBrush}">
@@ -61,6 +61,9 @@
                                     </ItemsControl>
                                     <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontSize="12" FontWeight="SemiBold"
                                                Margin="0,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
+                                    <Button Content="Print again" Click="Again_Click" HorizontalAlignment="Stretch" Padding="8,3" Margin="0,8,0,0"
+                                            Visibility="{Binding AgainVisibility}" AutomationProperties.Name="{Binding Title, StringFormat='Print {0} again'}"
+                                            ToolTip="With the settings it last printed with: pick the printer, and the toolheads if its filaments don't match"/>
                                 </StackPanel>
                             </Button>
                             <CheckBox IsChecked="{Binding Selected}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,14,0,0"

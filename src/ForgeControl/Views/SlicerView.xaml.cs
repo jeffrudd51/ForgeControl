@@ -26,13 +26,23 @@ public partial class SlicerView : UserControl
 
     /// <summary>The window the slicer sits in (zero until the tab is first laid out).</summary>
     public IntPtr Container => _host.Container;
+
+    /// <summary>The slicer is open and its window title starts with '*' (its project has unsaved changes).</summary>
+    public bool HasUnsavedWork
+    {
+        get
+        {
+            if (_process is not { HasExited: false } || _host.Child == IntPtr.Zero) return false;
+            return UpdateWait.Unsaved(SlicerHost.WindowTitle(_host.Child));
+        }
+    }
     DispatcherTimer? _waiter;
     DispatcherTimer? _picks;   // keeps SlicerFilaments' file current while the slicer runs
 
     public SlicerView()
     {
         InitializeComponent();
-        ShowPrintBar(PrintHint);
+        Bar.Hint = PrintHint;
         ShowInstallerNote();
         // The moving bar shows only while the slicer is starting, not under "it closed" and the like
         System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
@@ -149,6 +159,8 @@ public partial class SlicerView : UserControl
     ProjectInfo? Known(string root, string file)
     {
         if (ProjectOf(root, file) is { } p) return p;
+        // A working copy opened from the Library, even when it was saved since (its contents no longer match the project's).
+        if (SlicerWatch.ProjectFor(file)?.Local is { } opened && ProjectStore.Load(opened) is { } from) return from;
         if (_made.TryGetValue(file, out var folder) && ProjectStore.Load(folder) is { } made) { made.Folder = folder; return made; }
         // After a restart the map above is empty: the file's contents find the project it went into last time.
         return ProjectStore.FindBySource(root, file);
@@ -165,67 +177,14 @@ public partial class SlicerView : UserControl
 
     // ---- Print straight to the slicer's printer --------------------------------------------------
 
-    const string PrintHint = "Print sends the plate straight to the printer picked in the slicer when its filaments are loaded. Clear its bed first.";
-
-    /// <summary>
-    /// The printer Print in the slicer can send to without asking anything: the one whose slicer profile the plate was
-    /// sliced with, free, sent as sliced, every filament on its own toolhead with that material loaded and enough on the
-    /// spool. Otherwise null and why (then the print window opens, where those choices are made).
-    /// </summary>
-    public static (PrinterViewModel? Printer, ReslicePlan? Plan, string Why) DirectPrinter(ProjectInfo project, int plate, IEnumerable<PrinterViewModel> printers)
-    {
-        if (plate < 0 || plate >= project.Plates.Count) return (null, null, "no such plate");
-        var gcode = project.PlateGcode(plate);
-        if (!File.Exists(gcode)) return (null, null, "the gcode is missing");
-        var machine = GcodeSettings.Read(gcode).Printer;
-        if (machine.Length == 0) return (null, null, "the plate doesn't say which printer profile it was sliced with");
-        var mine = printers.Where(p => string.Equals(SlicerProfiles.MachineFor(p), machine, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (mine.Count != 1) return (null, null, mine.Count == 0 ? $"no printer uses the {machine} profile" : $"{mine.Count} printers use the {machine} profile");
-        var p = mine[0];
-        if (!p.CanStartPrint) return (null, null, $"{p.Name}: {PrintProjectWindow.PrinterState(p).ToLowerInvariant()}");
-        if (Reslicer.SavedSince(project, plate) != null) return (null, null, "the slicer project was saved after this plate was sliced");
-        var plan = Reslicer.Plan(project, plate, p);
-        if (plan.Problem != null || plan.Action != ReslicePlan.Mode.AsSliced) return (null, null, plan.Problem ?? plan.Summary);
-        var needed = project.Plates[plate].Filaments.OrderBy(f => f.Tool).ToList();
-        if (needed.Count == 0) return (null, null, "no filament details were saved with the plate");
-        var heads = p.Tools.Count > 0 ? p.Tools.Count : 4;
-        if (needed.Any(f => f.Tool >= heads)) return (null, null, $"it uses more filaments than {p.Name} has toolheads");
-        var none = new Dictionary<int, int>();
-        if (PrintProjectWindow.Mismatches(p, needed, none) is var bad and > 0) return (null, null, $"{bad} filament(s) don't match what's loaded on {p.Name}");
-        if (PrintProjectWindow.ShortSpools(p, needed, none).Count > 0) return (null, null, $"a spool on {p.Name} may run out");
-        return (p, plan, "");
-    }
-
-    ProjectInfo? _printProject;
-    int _printPlate;
-
-    void ShowPrintBar(string text, bool error = false, double? progress = null, bool windowButton = false)
-    {
-        PrintText.Text = text;
-        PrintText.Foreground = error ? Colors2.Red : (System.Windows.Media.Brush)FindResource("TextFillColorSecondaryBrush");
-        PrintProgress.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
-        if (progress is { } v) PrintProgress.Value = v;
-        PrintWindowButton.Visibility = windowButton ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    void PrintWindow_Click(object sender, RoutedEventArgs e)
-    {
-        if (_printProject is { } project && Window.GetWindow(this) is { } owner)
-        {
-            if (_printRemote != null) PrintProjectWindow.Open(owner, project, _printPlate, ((App)Application.Current).Printers, _printRemote);
-            else ((App)Application.Current).OpenPlatePrint(owner, project, _printPlate);
-        }
-        ShowPrintBar(PrintHint);
-    }
-
-    string? _printRemote;
+    const string PrintHint = "Print sends the plate straight to the printer picked in the slicer. Clear its bed first.";
 
     /// <summary>
     /// Client: the sliced plate goes into the server's Library (a new project the first time, then added plates, with the
-    /// slicer project kept up to date so it can be re-sliced there), and the print window opens on the server's copy, so
-    /// Print, Add to queue and the record all happen on the server.
+    /// slicer project kept up to date so it can be re-sliced there), and the server prints it, so the queue and the
+    /// record are all there.
     /// </summary>
-    async Task PrintOnServerAsync(Window? owner, string projectFile, string copy, string sliced, int plate, string name)
+    async Task<bool> PrintOnServerAsync(string projectFile, string copy, string sliced, int plate, string name)
     {
         var server = App.Settings.HubName ?? "the server";
         try
@@ -233,10 +192,12 @@ public partial class SlicerView : UserControl
             var plates = await Task.Run(() => PlateImporter.Read([sliced]));
             if (plates.Count == 0) throw new InvalidOperationException("The slicer handed over no sliced plate.");
             if (plate > 0 && plates.Count == 1 && plates[0].Name == PlateImporter.NameFromFile(sliced)) plates[0].Name = $"Plate {plate}";
-            var status = new Progress<string>(s => ShowPrintBar(s, progress: 0));
-            ShowPrintBar($"Sending the plate to {server}'s Library…", progress: 0);
+            var status = new Progress<string>(s => Bar.Say(s, progress: 0));
+            Bar.Say($"Sending the plate to {server}'s Library…", progress: 0);
 
             string folder;
+            // Opened from the server's Library, or made from here before: the same project.
+            if (SlicerWatch.ProjectFor(projectFile)?.Remote is { } opened) _madeRemote[projectFile] = opened;
             if (_madeRemote.TryGetValue(projectFile, out var known))
             {
                 try
@@ -267,47 +228,38 @@ public partial class SlicerView : UserControl
             project.Folder = HubClient.CacheFolder(folder);
             // New plates are added at the end: open the first of them.
             var first = Math.Max(0, project.Plates.Count - plates.Count);
-            Log.Info($"Slicer tab: {plates.Count} plate(s) of {name} into {folder} on {server}, opening the print window");
+            Log.Info($"Slicer tab: {plates.Count} plate(s) of {name} into {folder} on {server}");
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
-            (_printProject, _printPlate, _printRemote) = (project, first, folder);
-            ShowPrintBar($"In {server}'s Library as {folder}. {PrintHint}");
-            if (owner != null) PrintProjectWindow.Open(owner, project, first, ((App)Application.Current).Printers, folder);
+            var verdict = QuickPrint.ForSlicer(plates[0].GcodePath, plates[0].Filaments, ((App)Application.Current).Printers);
+            return await Bar.SendAsync(verdict, What(project, first),
+                async (_, _) =>
+                {
+                    var r = await HubClient.PrintAsync(folder, first, verdict.Printer!.Name, verdict.Moves.Count > 0 ? verdict.Moves : null);
+                    lock (HubClient.SentByMe) HubClient.SentByMe[verdict.Printer.Name] = r.RemoteFile;
+                },
+                async () =>
+                {
+                    var waiting = (await HubClient.QueueAsync(folder, first, verdict.Printer!.Name, verdict.Moves.Count > 0 ? verdict.Moves : null)).Waiting;
+                    App.SyncPendingSoon();
+                    return waiting;
+                });
         }
         catch (Exception ex)
         {
             Log.Warn("Slicer tab: sending the plate to the server failed", ex);
-            ShowPrintBar($"Couldn't send the plate to {server}: {ex.Message}", error: true);
+            Bar.Say($"Couldn't send the plate to {server}: {ex.Message}", error: true);
+            return false;
         }
     }
 
-    /// <summary>Sends the plate to <paramref name="p"/> with no window; a failure says why and offers the print window.</summary>
-    async Task PrintDirectAsync(ProjectInfo project, int plate, PrinterViewModel p, ReslicePlan plan)
-    {
-        (_printProject, _printPlate, _printRemote) = (project, plate, null);
-        ShowPrintBar($"Sending it to {p.Name}…", progress: 0);
-        try
-        {
-            await App.Runs.PrintOneAsync(project, plate, p, new Progress<string>(s => ShowPrintBar(s, progress: PrintProgress.Value)),
-                                         new Progress<double>(v => ShowPrintBar($"Sending it to {p.Name}…", progress: v)), plan);
-            Log.Info($"Slicer tab: printing {project.FolderName} plate {plate + 1} on {p.Name}, sent straight from Print");
-            ShowPrintBar($"Printing on {p.Name} (started {DateTime.Now:h:mm tt}).");
-            if (Application.Current.MainWindow is MainWindow main) { main.ShowPrinters(); main.ScrollTo(p.Name); }
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"Slicer tab: couldn't print straight on {p.Name}", ex);
-            ShowPrintBar($"It didn't start on {p.Name}: {ex.Message}", error: true, windowButton: true);
-        }
-    }
+    /// <summary>"Bunny", or "Bunny, plate 2" when the project has several.</summary>
+    static string What(ProjectInfo project, int plate) => project.Plates.Count > 1 ? $"{project.Title}, {project.PlateLabel(plate)}" : project.Title;
 
-    /// <summary>
-    /// Print in the slicer: the sliced plate goes into the Library (the project it came from, or a new one). When the
-    /// printer picked in the slicer is free and its filaments match (<see cref="DirectPrinter"/>), it prints there at once:
-    /// the click is the go-ahead, and the bar above the slicer asks for a clear bed before it. Otherwise ForgeControl's
-    /// print window opens on it, where you pick the printer, toolheads and spools, and print or queue it.
-    /// </summary>
     /// <summary>Client: slicer files → the server's Library project made from them, so later prints add plates to it.</summary>
     readonly Dictionary<string, string> _madeRemote = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the slicer called its untitled project when it was last printed.</summary>
+    string? _untitled;
 
     bool _handingOver;
     DateTime _handedOverAt = DateTime.MinValue;
@@ -322,25 +274,39 @@ public partial class SlicerView : UserControl
     async Task HandOverAsync(string projectFile, string copy, string sliced, int plate, string name)
     {
         _handingOver = true;
-        try { await PrintAsync(projectFile, copy, sliced, plate, name); }
-        finally { _handingOver = false; _handedOverAt = DateTime.Now; }
+        var started = false;
+        try { started = await PrintAsync(projectFile, copy, sliced, plate, name); }
+        // Only a print that started makes the next click a repeat: one that was stopped (an empty toolhead, say) may be
+        // put right and clicked again within seconds.
+        finally { _handingOver = false; _handedOverAt = started ? DateTime.Now : DateTime.MinValue; }
     }
 
-    async Task PrintAsync(string projectFile, string copy, string sliced, int plate, string name)
+    /// <summary>
+    /// Print in the slicer: the sliced plate goes into the Library (the project it came from, or a new one), then it
+    /// prints on the printer picked in the slicer. Nothing is asked: the click is the go-ahead, and the bar above the
+    /// slicer asks for a clear bed before it. When it can't start, that bar says why. True when it started.
+    /// </summary>
+    async Task<bool> PrintAsync(string projectFile, string copy, string sliced, int plate, string name)
     {
-        var owner = Window.GetWindow(this);
+        if (Bar.Busy) return false;
+        // Another untitled project than the one printed before (File › New in between): never into that one's place.
+        if (projectFile.Length == 0)
+        {
+            if (_untitled != name) { _made.Remove(""); _madeRemote.Remove(""); }
+            _untitled = name;
+        }
         // A client prints, queues and records on the server, like everything from the Library tab: the plate goes into the
         // server's Library. (In this PC's own Library, Add to queue went to a queue nothing shows or starts.)
-        if (App.Settings.IsClient) { await PrintOnServerAsync(owner, projectFile, copy, sliced, plate, name); return; }
+        if (App.Settings.IsClient) return await PrintOnServerAsync(projectFile, copy, sliced, plate, name);
         var root = App.Settings.ProjectsFolder;
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
-            Ask.Show(owner, "Printing from the Slicer tab keeps the plate in your Library first, and there's no Library folder yet. Choose one in the Library tab, then click Print again.",
-                     "Print", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            Bar.Say("Print keeps the plate in your Library first, and there's no Library folder yet. Choose one in the Library tab, then click Print again.", error: true);
+            return false;
         }
         try
         {
+            Bar.Say("Saving the plate in the Library…", progress: 0);
             var plates = await Task.Run(() => PlateImporter.Read([sliced]));
             if (plates.Count == 0) throw new InvalidOperationException("The slicer handed over no sliced plate.");
             // One plate on its own is named after the file: call it by its plate number, so each plate keeps its own place.
@@ -362,45 +328,74 @@ public partial class SlicerView : UserControl
             else
             {
                 var p = project;
-                var ownFile = ProjectOf(root, projectFile) != null;
-                first = await Task.Run(() => Place(p, plates, ownFile ? null : copy));
+                // The copy has what's in the slicer right now, saved there or not: the settings it prints with.
+                first = await Task.Run(() => Place(p, plates, copy, plate));
                 project = ProjectStore.Load(p.Folder) ?? p;
                 project.Folder = p.Folder;
             }
-            Log.Info($"Slicer tab: {plates.Count} plate(s) of {name} into {project.FolderName}, opening the print window");
+            JustSliced(project, plates.Count == project.Plates.Count ? Enumerable.Range(0, plates.Count) : [first]);
+            Log.Info($"Slicer tab: {plates.Count} plate(s) of {name} into {project.FolderName}");
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
             ProjectWindow.Refresh(project.Folder);
-            var (printer, plan, why) = DirectPrinter(project, first, ((App)Application.Current).Printers);
-            if (printer != null && plan != null) { await PrintDirectAsync(project, first, printer, plan); return; }
-            Log.Info($"Slicer tab: opening the print window ({why})");
-            (_printProject, _printPlate, _printRemote) = (project, first, null);
-            if (owner != null) ((App)Application.Current).OpenPlatePrint(owner, project, first);
+            var verdict = QuickPrint.ForSlicer(project.PlateGcode(first), project.Plates[first].Filaments, ((App)Application.Current).Printers);
+            var moves = verdict.Moves.Count > 0 ? verdict.Moves : null;
+            return await Bar.SendAsync(verdict, What(project, first),
+                (status, upload) => App.Runs.PrintOneAsync(project, first, verdict.Printer!, status, upload, moves: moves),
+                () => Task.FromResult(App.Runs.Enqueue(project, first, verdict.Printer!.Name, moves)));
         }
         catch (Exception ex)
         {
             Log.Warn("Slicer tab: print hand-off failed", ex);
-            Ask.Show(owner, "Couldn't get the plate ready to print: " + ex.Message, "Print", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Bar.Say("Couldn't get the plate ready to print: " + ex.Message, error: true);
+            return false;
         }
+    }
+
+    /// <summary>
+    /// The plates were sliced from the project kept with them, so their gcode is the newer file. (The slicer writes its
+    /// copy of the project when you click Print; over a minute after slicing, the plate looked out of date and the print
+    /// window opened.)
+    /// </summary>
+    static void JustSliced(ProjectInfo project, IEnumerable<int> plates)
+    {
+        foreach (var i in plates)
+            try { File.SetLastWriteTimeUtc(project.PlateGcode(i), DateTime.UtcNow); }
+            catch (Exception e) { Log.Warn($"Couldn't note when {project.FolderName}'s plate {i + 1} was sliced", e); }
+    }
+
+    /// <summary>
+    /// Which Library plate a plate from the slicer is, or -1 for a new one: the one with its name; else, when the project
+    /// has as many plates as the slicer's, the one with its <paramref name="number"/> (1-based, 0 = not known).
+    /// </summary>
+    internal static int PlateIndex(ProjectInfo p, string name, int number, int platesInSlicer)
+    {
+        bool Named(int i) => string.Equals(p.Plates[i].Name, name, StringComparison.OrdinalIgnoreCase);
+        var sameCount = number >= 1 && number <= p.Plates.Count && platesInSlicer == p.Plates.Count;
+        if (sameCount && Named(number - 1)) return number - 1;
+        var named = p.Plates.FindIndex(pl => string.Equals(pl.Name, name, StringComparison.OrdinalIgnoreCase));
+        return named >= 0 ? named : sameCount ? number - 1 : -1;
     }
 
     /// <summary>
     /// Sliced plates into an existing project: a plate of the same name is replaced (its old gcode is kept), others are
     /// added. <paramref name="model"/>: the project file to keep in the project too (when it isn't saved there already).
-    /// Returns the index of the first plate.
+    /// <paramref name="number"/>: the one plate's number in the slicer. Returns the index of the first plate.
     /// </summary>
-    static int Place(ProjectInfo p, List<ImportedPlate> plates, string? model)
+    static int Place(ProjectInfo p, List<ImportedPlate> plates, string? model, int number = 0)
     {
+        var inSlicer = 0;
         if (model != null)
         {
+            try { inSlicer = ProjectConverter.Inspect(model).PlateNames.Count; } catch { }
             var target = ProjectStore.SlicerProjectFile(p) ?? Path.Combine(p.Folder, "model", Path.GetFileName(model));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             ProjectStore.BackupModel(target);
             File.Copy(model, target, true);
         }
         var first = -1;
-        foreach (var ip in plates)
+        foreach (var (ip, i) in plates.Select((x, i) => (x, i)))
         {
-            var index = p.Plates.FindIndex(pl => string.Equals(pl.Name, ip.Name, StringComparison.OrdinalIgnoreCase));
+            var index = PlateIndex(p, ip.Name, plates.Count == 1 ? number : i + 1, inSlicer);
             if (index >= 0) p = ProjectStore.ReplacePlate(p, index, ip);
             else
             {
@@ -408,6 +403,13 @@ public partial class SlicerView : UserControl
                 ProjectStore.AddPlates(p, [ip]);
             }
             if (first < 0) first = index;
+        }
+        // Every plate in the slicer is sliced now: what the converter couldn't place has been put right.
+        if (plates.Count > 0 && p.Plates.Count >= inSlicer && ProjectStore.Load(p.Folder) is { ToFix: not null } now)
+        {
+            now.Folder = p.Folder;
+            now.ToFix = null;
+            ProjectStore.Write(now);
         }
         return Math.Max(first, 0);
     }
@@ -555,6 +557,7 @@ public partial class SlicerView : UserControl
         Directory.CreateDirectory(dataDir);
         Slicers.ImportForcaOnce();
         Slicers.TrimLogs();
+        Slicers.FitToForgeControl();
         psi.ArgumentList.Add("--datadir");
         psi.ArgumentList.Add(dataDir);
         // A file to open straight away (Open in slicer; FORGECONTROL_SLICER_OPEN is a test hook).
@@ -866,7 +869,20 @@ public class SlicerHost : HwndHost
         return found;
     }
 
+    /// <summary>A window's title (the slicer's starts with '*' while its project has unsaved changes).</summary>
+    public static string WindowTitle(IntPtr h)
+    {
+        if (h == IntPtr.Zero) return "";
+        var n = GetWindowTextLength(h);
+        if (n <= 0) return "";
+        var s = new System.Text.StringBuilder(n + 2);
+        GetWindowText(h, s, s.Capacity);
+        return s.ToString();
+    }
+
     delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int max);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr l);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);

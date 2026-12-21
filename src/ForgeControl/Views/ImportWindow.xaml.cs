@@ -73,9 +73,9 @@ public partial class ImportWindow : Window
 
     /// <summary>Plates the converter sliced: named as in the project, with the converted project kept as the model.</summary>
     public static void OpenConverted(Window owner, List<string> gcodes, List<string> plateNames, string convertedProject, string name,
-                                     ProjectInfo? addTo, string? remoteAddTo, string? original = null)
+                                     ProjectInfo? addTo, string? remoteAddTo, string? original = null, string? toFix = null)
     {
-        var w = new ImportWindow(gcodes, addTo, remoteAddTo, plateNames) { Owner = owner };
+        var w = new ImportWindow(gcodes, addTo, remoteAddTo, plateNames) { Owner = owner, _toFix = toFix };
         if (original != null) w._sourceFiles = new List<string> { original };
         w._models.Clear();
         if (addTo == null) w._models.Add(convertedProject);
@@ -83,6 +83,8 @@ public partial class ImportWindow : Window
         w.Show();
     }
 
+    /// <summary>What to put right in the slicer before it prints (from converting it): the project is saved all the same.</summary>
+    string? _toFix;
     readonly List<string>? _plateNames;
     /// <summary>The files this came from (the project before converting), recorded with it so importing them again is skipped.</summary>
     List<string>? _sourceFiles;
@@ -114,11 +116,11 @@ public partial class ImportWindow : Window
         }
         else
         {
-            var stem = Path.GetFileName(files[0]);
+            var stem = files.Count > 0 ? Path.GetFileName(files[0]) : "";
             foreach (var s in new[] { ".gcode.3mf", ".3mf", ".gcode" })
                 if (stem.EndsWith(s, StringComparison.OrdinalIgnoreCase)) { stem = stem[..^s.Length]; break; }
             NameBox.Text = NameCleaner.Clean(Regex.Replace(stem, @"_plate_\d+$", "", RegexOptions.IgnoreCase));
-            if (SourceModels.Find(files[0]) is { } src) _models.Add(src);
+            if (files.Count > 0 && SourceModels.Find(files[0]) is { } src) _models.Add(src);
             // A sliced .gcode.3mf is also the whole the slicer project: keep it so plates can be re-sliced later.
             foreach (var f in files.Where(f => f.EndsWith(".gcode.3mf", StringComparison.OrdinalIgnoreCase) && !_models.Contains(f)))
                 _models.Add(f);
@@ -181,11 +183,13 @@ public partial class ImportWindow : Window
 
         var foreign = plates.Count(PlateImporter.LooksForeign);
         Warning.Text = foreign == 0 ? "" : $"⚠ {foreign} of these plates were sliced for another printer ({plates.First(PlateImporter.LooksForeign).PrinterModel}). They can be kept, but don't print them on a U1.";
-        Warning.Visibility = foreign > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Summary.Text = plates.Count == 0 ? "No plates found in those files. Export them from the slicer with \"Export plate sliced file\" or \"Export all sliced file\" (or as .gcode)."
+        if (_toFix != null) Warning.Text = $"⚠ To fix in {SlicerProfiles.SlicerName} before printing: {_toFix}" + (foreign > 0 ? "\n" + Warning.Text : "");
+        Warning.Visibility = foreign > 0 || _toFix != null ? Visibility.Visible : Visibility.Collapsed;
+        Summary.Text = plates.Count == 0 && _toFix != null ? "Converted. No plate of it could be sliced yet; the project is kept for the slicer."
+            : plates.Count == 0 ? "No plates found in those files. Export them from the slicer with \"Export plate sliced file\" or \"Export all sliced file\" (or as .gcode)."
             : $"{plates.Count} plate{(plates.Count == 1 ? "" : "s")} · about {Dur(plates.Sum(p => p.EstimatedSeconds))} of printing · {plates.Sum(p => p.WeightG):0} g";
         CreateButton.Content = _addTo != null ? $"Add {plates.Count} plate{(plates.Count == 1 ? "" : "s")}" : "Create project";
-        CreateButton.IsEnabled = plates.Count > 0;
+        CreateButton.IsEnabled = plates.Count > 0 || (_toFix != null && _addTo == null);
         UpdatePreview();
     }
 
@@ -208,7 +212,7 @@ public partial class ImportWindow : Window
             Multiselect = true,
             Filter = "3D models (*.3mf;*.stl;*.step;*.stp;*.obj;*.scad)|*.3mf;*.stl;*.step;*.stp;*.obj;*.scad|All files|*.*",
         };
-        if (Path.GetDirectoryName(_files[0]) is { } d && Directory.Exists(d)) dlg.InitialDirectory = d;
+        if (_files.Concat(_models).FirstOrDefault() is { } near && Path.GetDirectoryName(near) is { } d && Directory.Exists(d)) dlg.InitialDirectory = d;
         if (dlg.ShowDialog(this) == true)
             foreach (var f in dlg.FileNames.Where(f => !_models.Contains(f))) _models.Add(f);
     }
@@ -246,7 +250,7 @@ public partial class ImportWindow : Window
             {
                 var models = _models.ToList();
                 var notes = DownloadImport.NotesFor(_sourceFiles ?? _files);
-                project = await Task.Run(() => ProjectStore.CreateFromPlates(root, name, plates, models, notes));
+                project = await Task.Run(() => ProjectStore.CreateFromPlates(root, name, plates, models, notes, _toFix));
                 await Task.Run(() => ProjectStore.AddSources(project, Sources()));
             }
             if (Application.Current.MainWindow is MainWindow main) main.RefreshGallery();
@@ -254,7 +258,7 @@ public partial class ImportWindow : Window
             // Saved: no longer busy, or OnClosing (which guards a save in progress) would keep the window open.
             _busy = false;
             Close();
-            if (_addTo == null) ((App)Application.Current).OpenGalleryPrint(project);
+            // Added, not printed: it's in the Library, and opens in the slicer when you want to print it.
         }
         catch (Exception ex)
         {
@@ -276,12 +280,11 @@ public partial class ImportWindow : Window
             var r = await HubClient.ImportAsync(_files, _addTo == null ? _models.ToList() : new List<string>(),
                 _addTo == null ? name : null, _remoteAddTo, _rows.Select(x => x.Name),
                 new Progress<string>(s => StatusText.Text = s), _addTo == null ? Sources() : null,
-                _addTo == null ? DownloadImport.NotesFor(_sourceFiles ?? _files) : null);
+                _addTo == null ? DownloadImport.NotesFor(_sourceFiles ?? _files) : null, _toFix);
             if (Application.Current.MainWindow is MainWindow main) main.RefreshGallery();
             if (_remoteAddTo != null) ProjectWindow.Refresh(_remoteAddTo);
             _busy = false;
             Close();
-            if (_addTo == null) ((App)Application.Current).OpenRemoteProject(r.Folder);
         }
         catch (Exception ex)
         {

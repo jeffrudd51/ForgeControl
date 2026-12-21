@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # (Windows PowerShell has no $PSScriptRoot in param defaults)
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not $Build) { $Build = Join-Path $here '..\..\OrcaSlicer\OrcaSlicer-2.5.3\build\src\Release' }
+if (-not $Build) { $Build = Join-Path $here '..\..\OrcaSlicer\OrcaSlicer-2.5.4\build\src\Release' }
 if (-not $Cache) { $Cache = Join-Path $here '..\build-cache' }
 $Build = (Resolve-Path $Build).Path
 if (-not (Test-Path (Join-Path $Build 'orca-slicer.exe'))) { throw "No slicer build at $Build (run OrcaSlicer\run-build.ps1 -SlicerOnly)." }

@@ -296,7 +296,7 @@ public partial class BulkConvertWindow : Window
         Progress.Visibility = Visibility.Visible;
         Progress.Maximum = todo.Count;
         Progress.Value = 0;
-        int made = 0, failed = 0;
+        int made = 0, failed = 0, fix = 0;
         try
         {
             foreach (var item in todo)
@@ -317,6 +317,7 @@ public partial class BulkConvertWindow : Window
                         if (ProjectConverter.ProgressOf(s) is { } f) Progress.Value = Math.Max(Progress.Value, at + f * 0.95);
                     });
                     List<string> gcodes, models, plateNames;
+                    string? toFix = null;
                     if (item.Convert)
                     {
                         var src = item.Source!;
@@ -324,6 +325,7 @@ public partial class BulkConvertWindow : Window
                         var filaments = src.Colours.Select(c => ProjectConverter.DefaultFilament(c, _filaments, _types, _mine)).ToList();
                         var result = await ProjectConverter.ConvertAsync(src, machine!, process, filaments, progress, _cts.Token);
                         (gcodes, models, plateNames) = (result.Gcodes, new List<string> { result.Project }, result.PlateNames);
+                        toFix = result.Problem;
                     }
                     else
                         // A sliced file is also the whole the slicer project: keep it so plates can be re-sliced later.
@@ -335,23 +337,24 @@ public partial class BulkConvertWindow : Window
                     string where;
                     if (App.Settings.IsClient)
                     {
-                        var r = await HubClient.ImportAsync(gcodes, models, name, null, plateNames, new Progress<string>(s => item.Status = s), sources, notes);
+                        var r = await HubClient.ImportAsync(gcodes, models, name, null, plateNames, new Progress<string>(s => item.Status = s), sources, notes, toFix);
                         where = $"saved on {App.Settings.HubName ?? "the server"} ({r.Folder})";
                     }
                     else
                     {
                         var plates = await Task.Run(() => PlateImporter.Read(gcodes));
-                        if (plates.Count == 0) throw new InvalidOperationException("No plates found in it.");
+                        if (plates.Count == 0 && toFix == null) throw new InvalidOperationException("No plates found in it.");
                         for (var i = 0; i < plates.Count && i < plateNames.Count; i++) plates[i].Name = plateNames[i];
-                        var project = await Task.Run(() => ProjectStore.CreateFromPlates(root!, name, plates, models, notes));
+                        var project = await Task.Run(() => ProjectStore.CreateFromPlates(root!, name, plates, models, notes, toFix));
                         await Task.Run(() => ProjectStore.AddSources(project, sources));
                         where = $"#{project.Number} in the Library";
                     }
                     var many = gcodes.Count == 1 && !item.Convert ? (item.Source?.PlateNames.Count ?? 1) : gcodes.Count;
-                    item.Status = $"✓ {where} · {many} plate{(many == 1 ? "" : "s")}";
-                    item.StatusBrush = Colors2.Green;
+                    item.Status = toFix == null ? $"✓ {where} · {many} plate{(many == 1 ? "" : "s")}" : $"✓ {where}. To fix in the slicer before printing: {toFix}";
+                    item.StatusBrush = toFix == null ? Colors2.Green : Colors2.Amber;
                     item.Done = true;
                     made++;
+                    if (toFix != null) fix++;
                     if (Application.Current.MainWindow is MainWindow main) main.RefreshGallery();
                 }
                 catch (OperationCanceledException) { item.Status = "Stopped."; break; }
@@ -373,7 +376,7 @@ public partial class BulkConvertWindow : Window
             PrinterBox.IsEnabled = ProcessBox.IsEnabled = true;
             foreach (var i in _items.Where(i => !i.Done)) i.CanChange = i.Source != null;
             foreach (var i in _items.Where(i => i.Done)) i.Selected = false;
-            StatusText.Text = $"{made} added to the Library" + (failed > 0 ? $", {failed} couldn't be imported (see why above)." : ".");
+            StatusText.Text = $"{made} added to the Library" + (fix > 0 ? $" ({fix} to fix in the slicer before printing)" : "") + (failed > 0 ? $", {failed} couldn't be imported (see why above)." : ".");
             StatusText.Foreground = failed > 0 ? Colors2.Amber : (Brush)FindResource("TextFillColorPrimaryBrush");
             CancelButton.Content = "Close";
             UpdateHeading();

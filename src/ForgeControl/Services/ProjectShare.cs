@@ -45,8 +45,10 @@ public static class ProjectShare
         {
             Name = ExportName(p, plate), Created = p.Created,
             Sources = plate == null ? p.Sources : new(),
-            Plates = plates.Select(i => p.Plates[i]).ToList(),
+            // Copies, without what they last printed with: that's your own print history, and it stays here.
+            Plates = plates.Select(i => JsonSerializer.Deserialize<PlateInfo>(JsonSerializer.Serialize(p.Plates[i], Json), Json)!).ToList(),
         };
+        foreach (var pl in copy.Plates) pl.LastPrint = null;
         var tmp = dest + ".part";
         try
         {
@@ -156,6 +158,7 @@ public static class ProjectShare
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 e.ExtractToFile(target, overwrite: true);
             }
+            foreach (var pl in shared.Plates) pl.LastPrint = null;   // someone else's print, and a file path we'd open
             var p = new ProjectInfo
             {
                 Name = name, Number = number, Created = DateTime.Now, Folder = folder,

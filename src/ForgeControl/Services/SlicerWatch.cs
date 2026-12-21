@@ -58,6 +58,20 @@ public static class SlicerWatch
         w.Watcher.EnableRaisingEvents = true;
     }
 
+    /// <summary>
+    /// The project an opened file belongs to (its folder here, or its folder's name on the server), or null when it wasn't
+    /// opened from the Library. Print in the slicer uses it, so the plate goes back into that project.
+    /// </summary>
+    public static (string? Remote, string? Local)? ProjectFor(string file)
+    {
+        try
+        {
+            if (file.Length == 0 || Path.GetDirectoryName(Path.GetFullPath(file)) is not { } dir) return null;
+            return ByDir.TryGetValue(dir, out var w) && w.Targets.TryGetValue(Path.GetFileName(file), out var t) ? (t.Remote, t.Local) : null;
+        }
+        catch { return null; }
+    }
+
     static void Schedule(Watched w)
     {
         w.Debounce ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };

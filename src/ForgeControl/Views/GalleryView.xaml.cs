@@ -37,6 +37,13 @@ public partial class GalleryView : UserControl
         public bool CanEdit => Remote == null;
         /// <summary>Its folder is on this PC (a client's projects are on the server, out of reach).</summary>
         public Visibility FolderVisibility => Remote == null ? Visibility.Visible : Visibility.Collapsed;
+        public bool EverPrinted => Project.History.Count > 0;
+        /// <summary>A single-plate project that printed before. (Several plates: each has its own, in the project.)</summary>
+        public Visibility AgainVisibility => Project.Plates.Count == 1 && Project.WasPrinted(0) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility FixVisibility => Project.ToFix != null ? Visibility.Visible : Visibility.Collapsed;
+        public string Tip => !EverPrinted ? "Open it in the slicer, to set it up and print (right-click for more)"
+                           : IsMulti ? "Its plates: print them again, or the others (right-click for more)"
+                           : "Print it again with the same settings: pick the printer (right-click for more)";
         ImageSource? _cover;
         public ImageSource? Cover { get => _cover; set => Set(ref _cover, value); }
         bool _selected;
@@ -591,7 +598,12 @@ public partial class GalleryView : UserControl
     /// <summary>Opens the project's slicer file (model\*.3mf) in the slicer on this PC; from a client, a copy downloaded from the server.</summary>
     async void OpenInSlicer_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: Card c }) return;
+        if (sender is FrameworkElement { DataContext: Card c }) await OpenInSlicerAsync(c);
+    }
+
+    /// <summary>Opens the card's slicer project in the slicer. False when it has none (the status line says so).</summary>
+    async Task<bool> OpenInSlicerAsync(Card c)
+    {
         var owner = Window.GetWindow(this);
         string? file;
         try
@@ -608,6 +620,12 @@ public partial class GalleryView : UserControl
                 Directory.CreateDirectory(dir);
                 file = Path.Combine(dir, Path.GetFileName(original));
                 File.Copy(original, file, true);
+                if (ProjectStore.HasDesignersBed(c.Project))
+                {
+                    var copy = file;
+                    try { await Task.Run(() => ProjectConverter.UseYourBed(copy)); }
+                    catch (Exception ex) { Log.Warn($"{c.Name}: couldn't set its bed type", ex); File.Copy(original, file, true); }
+                }
             }
             else file = null;
         }
@@ -615,14 +633,14 @@ public partial class GalleryView : UserControl
         {
             Show();
             CountText.Text = $"Couldn't open it in {SlicerProfiles.SlicerName}: " + ex.Message;
-            return;
+            return false;
         }
         Show();
         if (file == null)
         {
             // No pop-up: the status line says it (Help explains Add the slicer project…).
             CountText.Text = $"{c.Name} has no {SlicerProfiles.SlicerName} project saved with it: add one with Add {SlicerProfiles.SlicerName} project… in its Print window.";
-            return;
+            return false;
         }
         try
         {
@@ -630,11 +648,43 @@ public partial class GalleryView : UserControl
             else if (MainWindow.TryOpenInSlicer(file)) { }                                     // the Slicer tab, when there is one
             else Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
         }
-        catch (Exception ex) { Ask.Show(owner, $"Couldn't open {SlicerProfiles.SlicerName}: " + ex.Message, $"Open in {SlicerProfiles.SlicerName}", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        catch (Exception ex) { Ask.Show(owner, $"Couldn't open {SlicerProfiles.SlicerName}: " + ex.Message, $"Open in {SlicerProfiles.SlicerName}", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
         SlicerWatch.Start(file, c.Project, c.Remote?.Folder);
         // How saving works is in Settings → Help (no pop-up).
         CountText.Text = $"Opened {c.Name} in {SlicerProfiles.SlicerName}: Save puts it back into the project.";
+        return true;
     }
+
+    void Again_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;   // the card around it is a button too
+        if (sender is FrameworkElement { DataContext: Card c }) PrintAgain(c);
+    }
+
+    /// <summary>The print window with the settings it last printed with: you pick the printer, and the toolheads.</summary>
+    void PrintAgain(Card c)
+    {
+        var p = c.Project;
+        if (c.Remote != null) p.Folder = HubClient.CacheFolder(c.Remote.Folder);
+        PrintProjectWindow.Open(Window.GetWindow(this)!, p, 0, ((App)Application.Current).Printers, c.Remote?.Folder, again: true);
+    }
+
+    void PrintOptions_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: Card c }) OpenWindow(c);
+    }
+
+    /// <summary>The card's print window (one plate) or project window (several).</summary>
+    static void OpenWindow(Card c)
+    {
+        if (c.Remote == null) { ((App)Application.Current).OpenGalleryPrint(c.Project); return; }
+        // Client: the server prints it (re-slicing on the server when needed) and runs the plates.
+        ((App)Application.Current).OpenRemoteProject(c.Remote);
+    }
+
+    /// <summary>Plates of it are printing or waiting in a queue.</summary>
+    static bool Running(Card c) =>
+        c.Remote != null ? c.Remote.Printing > 0 : App.Runs.RunFor(c.Project.Folder)?.Plates.Any(x => x.Status != "done") == true;
 
     async void Delete_Click(object sender, RoutedEventArgs e)
     {
@@ -664,7 +714,7 @@ public partial class GalleryView : UserControl
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{c.Project.Folder}\"") { UseShellExecute = true });
     }
 
-    void Card_Click(object sender, RoutedEventArgs e)
+    async void Card_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: Card c }) return;
         // Select mode (or Ctrl+click): tick it instead of opening it.
@@ -675,8 +725,9 @@ public partial class GalleryView : UserControl
             ShowSelection();
             return;
         }
-        if (c.Remote == null) { ((App)Application.Current).OpenGalleryPrint(c.Project); return; }
-        // Client: the server prints it (re-slicing on the server when needed) and runs the plates.
-        ((App)Application.Current).OpenRemoteProject(c.Remote);
+        // Never printed: the slicer, to get its settings right first. (A project with only sliced files has nothing for it to open.)
+        if (!c.EverPrinted && !Running(c) && SlicerView.SlicerExe != null && await OpenInSlicerAsync(c)) return;
+        if (c.AgainVisibility == Visibility.Visible) PrintAgain(c);
+        else OpenWindow(c);
     }
 }

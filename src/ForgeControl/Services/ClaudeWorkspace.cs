@@ -251,7 +251,7 @@ public static class ClaudeWorkspace
             - `split_by_color`: a model cut into colour parts that peg together, each plate one filament (no painting).
             - `design_commands`, `design`, `design_new`, `design_to_prepare`: mechanical parts in the Design tab, sent to Prepare.
             - `print_plate` (a Library plate), `print_file` (gcode from `slice_model`), `queue_plate`, `start_next` ("bed is clear").
-            - `z_offset` (live nudge, 0.1 mm a step, 0.5 mm in all), `set_temperature`, `set_fan`, `set_speed`, `set_flow`, `pause`, `resume`.
+            - `z_offset` (live nudge, 0.1 mm a step, 0.5 mm in all), `set_temperature`, `set_fan`, `set_speed`, `set_flow`, `pause`, `resume`, `skip_part` (skip one part of a running print).
 
             A tool that refuses (filament mismatch, printer busy, past a limit) says why: tell the person, don't work
             around it with raw G-code or scripts. A lasting Z offset belongs in the slicer's printer preset (`z_offset`).

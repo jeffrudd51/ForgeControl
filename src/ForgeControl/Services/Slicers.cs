@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace ForgeControl.Services;
 
@@ -85,6 +86,71 @@ public static class Slicers
             if (freed > 0) Log.Info($"Slicer: removed old log files ({freed / (1024 * 1024)} MB)");
         }
         catch (Exception ex) { Log.Warn($"Slicer: couldn't tidy its log files: {ex.Message}"); }
+    }
+
+    static string Conf => Path.Combine(DataDir, "OrcaSlicer.conf");
+
+    /// <summary>The slicer's settings file without the checksum line after it.</summary>
+    static string ConfJson(string text) => text[..(text.LastIndexOf('}') + 1)];
+
+    /// <summary>
+    /// The slicer's own settings that have to fit ForgeControl. Call it while the slicer isn't running (it writes this
+    /// file as it closes).
+    /// <para>default_page: it opens on Prepare. Its start page is Home unless set, and it has no Home tab in here, so it
+    /// opened on the first tab instead: Design.</para>
+    /// <para>skip_version: it never offers another OrcaSlicer to download ("New version…"). Its updates come with ours.</para>
+    /// </summary>
+    public static void FitToForgeControl()
+    {
+        try
+        {
+            if (!File.Exists(Conf))
+            {
+                // A brand-new slicer folder: write the smallest settings file the slicer reads, with only the keys set
+                // here (missing sections are the slicer's defaults). AppConfig reads this checksum format before first start.
+                Directory.CreateDirectory(DataDir);
+                const string fresh = "{\n  \"app\": {\n    \"default_page\": \"1\",\n    \"skip_version\": \"99\"\n  }\n}";
+                var freshSum = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(fresh)));
+                File.WriteAllText(Conf + ".part", $"{fresh}\n# MD5 checksum {freshSum}\n", new System.Text.UTF8Encoding(false));
+                File.Move(Conf + ".part", Conf, true);
+                return;
+            }
+            var text = File.ReadAllText(Conf);
+            var json = ConfJson(text);
+            var now = json;
+            foreach (var (key, value) in new[] { ("default_page", "1"), ("skip_version", "99") })
+            {
+                var have = new Regex($@"(""{key}""\s*:\s*)""[^""]*""");
+                now = have.IsMatch(now) ? have.Replace(now, $"$1\"{value}\"", 1)
+                    : new Regex(@"""app""\s*:\s*\{").Replace(now, $"$0\n\t\t\"{key}\": \"{value}\",", 1);
+            }
+            if (now == json) return;
+            System.Text.Json.Nodes.JsonNode.Parse(now);   // never leave it one the slicer can't read
+            // The slicer's own ending: a checksum of the settings (with plain line ends).
+            var sum = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(now.Replace("\r\n", "\n"))));
+            var eol = text.Contains("\r\n") ? "\r\n" : "\n";
+            File.WriteAllText(Conf + ".part", $"{now}{eol}# MD5 checksum {sum}{eol}", new System.Text.UTF8Encoding(false));
+            File.Move(Conf + ".part", Conf, true);
+        }
+        catch (Exception ex) { Log.Warn("Slicer: couldn't set its start page and update check", ex); }
+    }
+
+    /// <summary>The bed types in the order the slicer numbers them (1 = Cool Plate).</summary>
+    static readonly string[] Beds = ["", "Cool Plate", "Engineering Plate", "High Temp Plate", "Textured PEI Plate", "Textured Cool Plate", "Supertack Plate"];
+
+    /// <summary>The bed type selected in the slicer for this printer profile; null when none was.</summary>
+    public static string? BedFor(string machine)
+    {
+        try
+        {
+            if (machine.Length == 0 || !File.Exists(Conf)) return null;
+            using var fs = new FileStream(Conf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var r = new StreamReader(fs);
+            var printers = System.Text.Json.Nodes.JsonNode.Parse(ConfJson(r.ReadToEnd()))?["orca_presets"] as System.Text.Json.Nodes.JsonArray;
+            var bed = printers?.FirstOrDefault(p => p?["machine"]?.ToString() == machine)?["curr_bed_type"]?.ToString();
+            return int.TryParse(bed, out var n) && n > 0 && n < Beds.Length ? Beds[n] : null;
+        }
+        catch (Exception ex) { Log.Warn($"Slicer: couldn't read the bed type of {machine}: {ex.Message}"); return null; }
     }
 
     /// <summary>Looks for the slicer again now.</summary>

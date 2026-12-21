@@ -20,7 +20,12 @@ public partial class PrintProjectWindow : Window
 {
     static readonly Dictionary<string, PrintProjectWindow> OpenWindows = new();
 
+    /// <summary>What it prints: the project, or with Print again this plate as it last printed (a copy, never saved).</summary>
     ProjectInfo _project;
+    /// <summary>The project as it is in the Library (rename and export work on this one).</summary>
+    ProjectInfo _library;
+    /// <summary>Print again: what this plate last printed with, when it's kept; null = the plate as it is now.</summary>
+    readonly PrintedSettings? _last;
     readonly int _plateIndex;
     readonly ObservableCollection<PrinterViewModel> _printers;
     readonly HashSet<PrinterViewModel> _watched = new();
@@ -41,18 +46,29 @@ public partial class PrintProjectWindow : Window
             if (folders == null || folders.Contains(key[..key.LastIndexOf('|')])) { if (!w._busy) w.Close(); }
     }
 
-    public static void Open(Window owner, ProjectInfo project, int plate, ObservableCollection<PrinterViewModel> printers, string? remote = null)
+    /// <param name="again">Print again: with the settings it last printed with; you pick the printer and the toolheads.</param>
+    public static void Open(Window owner, ProjectInfo project, int plate, ObservableCollection<PrinterViewModel> printers, string? remote = null, bool again = false)
     {
         var key = $"{remote ?? project.Folder}|{plate}";
-        if (OpenWindows.TryGetValue(key, out var w)) { w.Activate(); return; }
-        w = new PrintProjectWindow(project, plate, printers, remote) { Owner = owner };
+        if (OpenWindows.TryGetValue(key, out var w))
+        {
+            if (w._again == again || w._busy) { w.Activate(); return; }
+            w.Close();
+        }
+        w = new PrintProjectWindow(project, plate, printers, remote, again) { Owner = owner };
         OpenWindows[key] = w;
         w.Closed += (_, _) => OpenWindows.Remove(key);
         w.Show();
     }
 
-    PrintProjectWindow(ProjectInfo project, int plate, ObservableCollection<PrinterViewModel> printers, string? remote)
+    readonly bool _again;
+
+    internal PrintProjectWindow(ProjectInfo project, int plate, ObservableCollection<PrinterViewModel> printers, string? remote, bool again)
     {
+        _again = again;
+        _library = project;
+        if (again) project = ProjectStore.AsPrinted(project, plate, remote != null);
+        if (project.IsAsPrinted) _last = project.Plates[plate].LastPrint;
         InitializeComponent();
         WindowHelper.KeepOwnerInFront(this);
         _remote = remote;
@@ -70,7 +86,8 @@ public partial class PrintProjectWindow : Window
         LoadFineDetailPref();
         var multi = project.Plates.Count > 1;
         ExportButton.Content = multi ? "Export plate…" : "Export…";
-        Title = multi ? $"Print plate {plate + 1} · {project.Title}" : $"Print again · {project.Title}";
+        Title = TitleText();
+        ShowAgainNote();
 
         ProjectName.Text = multi ? project.PlateLabel(plate) : $"#{project.Number}  {project.Title}";
         var pic = project.PlateThumbnail(plate);
@@ -114,6 +131,34 @@ public partial class PrintProjectWindow : Window
         Refresh();
         // A client: costs use the server's spool prices once they've arrived.
         if (App.Settings.IsClient) Loaded += async (_, _) => { await Costing.EnsureAsync(); _checklistKey = ""; ShowPlate(); Refresh(); };
+    }
+
+    string TitleText() => (_project.Plates.Count > 1 ? $"Print plate {_plateIndex + 1}{(_again ? " again" : "")}" : _again ? "Print again" : "Print") + $" · {_project.Title}";
+
+    /// <summary>"Same settings as its print on Dec 10", and the way to the plate as it is now when that's another one.</summary>
+    void ShowAgainNote()
+    {
+        if (_last is not { } last) return;
+        AgainNote.Visibility = Visibility.Visible;
+        AgainNote.Inlines.Add(new System.Windows.Documents.Run($"Same settings as its print on {last.Date:ddd MMM d}. Pick any printer below."));
+        if (last.Process.Length > 0 && _process != last.Process)
+            AgainNote.Inlines.Add(new System.Windows.Documents.Run($" It used the print profile {last.Process}, which you don't have any more: pick one below.") { Foreground = Colors2.Amber });
+        var changed = !string.Equals(last.Gcode, _library.Plates[_plateIndex].Gcode, StringComparison.OrdinalIgnoreCase)
+                      || (_remote == null && Reslicer.SavedSince(_library, _plateIndex) != null);
+        if (!changed) return;
+        AgainNote.Inlines.Add(new System.Windows.Documents.Run(" It was changed since: "));
+        var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("print the changed version"));
+        link.Click += (_, _) => Open(Owner ?? Application.Current.MainWindow!, _library, _plateIndex, _printers, _remote);
+        AgainNote.Inlines.Add(link);
+    }
+
+    /// <summary>Another printer: its own picks. The one it last printed on starts with the toolheads it used then.</summary>
+    void StartMoves(PrinterViewModel p)
+    {
+        _moves.Clear();
+        _movesFor = p;
+        if (_last is { Moves: { } then } last && App.Settings.CurrentPrinterName(last.Printer) == p.Name)
+            foreach (var (t, h) in then) _moves[t] = h;
     }
 
     string? LocalGcode => _plate == null ? null : _project.PlateGcode(_plateIndex);
@@ -197,7 +242,7 @@ public partial class PrintProjectWindow : Window
         // The rows first: they settle the picks (a 5th+ colour goes on a free head), which the plan then shows.
         if (_printer != null)
         {
-            if (_movesFor != _printer) { _moves.Clear(); _movesFor = _printer; }
+            if (_movesFor != _printer) StartMoves(_printer);
             UpdateFineDetail(_printer);
             BuildChecklist(_printer);
             UpdatePlan(_printer);
@@ -238,7 +283,7 @@ public partial class PrintProjectWindow : Window
 
     void BuildChecklist(PrinterViewModel p)
     {
-        if (_movesFor != p) { _moves.Clear(); _movesFor = p; }
+        if (_movesFor != p) StartMoves(p);
         var filaments = Needed();
         var key = p.Name + "|" + RowsKey(p, filaments, _moves);
         // Printers report several times a second: only rebuild when what's loaded (or picked) actually changes.
@@ -259,9 +304,9 @@ public partial class PrintProjectWindow : Window
                               canMove: gn == null ? null : (t, h) => Can(t, h), forcedMove: Forced);
     }
 
-    static int HeadCount(PrinterViewModel p) => p.Tools.Count > 0 ? p.Tools.Count : 4;
+    internal static int HeadCount(PrinterViewModel p) => p.Tools.Count > 0 ? p.Tools.Count : 4;
 
-    static FilamentInfo On(FilamentInfo f, int head) => new() { Tool = head, Color = f.Color, WeightG = f.WeightG, Type = f.Type, Name = f.Name };
+    internal static FilamentInfo On(FilamentInfo f, int head) => new() { Tool = head, Color = f.Color, WeightG = f.WeightG, Type = f.Type, Name = f.Name };
 
     /// <summary>How many of these filaments don't match what's loaded, with the picks applied.</summary>
     public static int Mismatches(PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves) =>
@@ -296,6 +341,20 @@ public partial class PrintProjectWindow : Window
                     : $"About {left:0} g left on this spool and {what} {need:0} g: only about {left - need:0} g to spare, and the estimate can be off";
 
     /// <summary>
+    /// The slicer numbers tools by filament: T4… (a 5th+ color) has no head of its own. It goes on a free head with that
+    /// material and nozzle. Only a printer with MultiACE (the U1) maps extra colors onto spare heads.
+    /// </summary>
+    internal static void MoveExtras(PrinterViewModel p, List<FilamentInfo> needed, Dictionary<int, int> moves, Func<int, int, bool>? canMove = null)
+    {
+        if (!p.Features.MultiAce) return;
+        var heads = HeadCount(p);
+        bool Taken(FilamentInfo f, int h) => needed.Any(o => o != f && (moves.TryGetValue(o.Tool, out var to) ? to : o.Tool) == h);
+        foreach (var f in needed.Where(f => f.Tool >= heads && !moves.ContainsKey(f.Tool)))
+            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && (canMove?.Invoke(f.Tool, h) ?? true) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
+                moves[f.Tool] = free;
+    }
+
+    /// <summary>
     /// One row per filament the plate(s) need on this printer, each with a "Print with" list of the other heads holding the
     /// same material (sliced tool → head goes into <paramref name="moves"/>). Returns how many don't match.
     /// Used by this window (one plate) and the project window (the plates of a run, per printer).
@@ -312,12 +371,7 @@ public partial class PrintProjectWindow : Window
             if (needed.FirstOrDefault(f => f.Tool == t) is not { } f || h >= heads || Taken(f, h) || !NozzleOk(t, h)
                 || (forcedMove?.Invoke(t, h) != true && !FilamentCheck.Compare(p, On(f, h)).Ok))
                 moves.Remove(t);
-        // The slicer numbers tools by filament: T4… (a 5th+ color) has no head of its own. It goes on a free head with that material and nozzle.
-        // Only a printer with MultiACE (the U1) maps extra colors onto spare heads; a Kobra gets single-colour prints in Job 16.
-        if (p.Features.MultiAce)
-        foreach (var f in needed.Where(f => f.Tool >= heads && !moves.ContainsKey(f.Tool)))
-            if (Enumerable.Range(0, heads).Where(h => !Taken(f, h) && NozzleOk(f.Tool, h) && FilamentCheck.Compare(p, On(f, h)).Ok).Cast<int?>().FirstOrDefault() is { } free)
-                moves[f.Tool] = free;
+        MoveExtras(p, needed, moves, canMove);
         var bad = 0;
         var shortOn = ShortSpools(p, needed, moves);
         foreach (var f in needed)
@@ -498,10 +552,12 @@ public partial class PrintProjectWindow : Window
         ProcessChoice.Items.Clear();
         ProcessChoice.Items.Add(new ComboBoxItem { Content = sliced.Length > 0 ? $"{sliced} (as sliced)" : "As sliced", Tag = null });
         foreach (var name in ProcessList(sliced, mine)) ProcessChoice.Items.Add(new ComboBoxItem { Content = name, Tag = name });
-        ProcessChoice.SelectedIndex = 0;
+        // Print again: the profile picked for that print.
+        var then = _last is { Process.Length: > 0 } last ? ProcessChoice.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == last.Process) : null;
+        if (then != null) ProcessChoice.SelectedItem = then; else ProcessChoice.SelectedIndex = 0;
         ProcessChoice.IsEnabled = ProcessChoice.Items.Count > 1;
         _fillingProcesses = false;
-        _process = null;
+        _process = then?.Tag as string;
     }
 
     /// <summary>Your profiles to offer besides the one it was sliced with (that one is the first choice already), A to Z.</summary>
@@ -530,6 +586,7 @@ public partial class PrintProjectWindow : Window
     void LoadFineDetailPref()
     {
         _finePrefLoaded = true;
+        if (_last is { } last) { _fineHead = last.FineHead; _fineTools.AddRange(last.FineTools ?? []); return; }
         if (App.Settings.FineDetailPicks is not { } picks || !picks.TryGetValue(_remote ?? _project.Folder, out var saved)) return;
         var parts = saved.Split('|', 2);
         if (parts.Length == 2 && int.TryParse(parts[0], out var h)) _fineHead = h;
@@ -540,7 +597,7 @@ public partial class PrintProjectWindow : Window
 
     void SaveFineDetailPref()
     {
-        if (!_finePrefLoaded) return;
+        if (!_finePrefLoaded || _last != null) return;
         App.Settings.FineDetailPicks ??= new();
         var key = _remote ?? _project.Folder;
         var val = $"{_fineHead?.ToString() ?? ""}|{string.Join(",", _fineTools.Order())}";
@@ -734,7 +791,7 @@ public partial class PrintProjectWindow : Window
         {
             if (await Reslicer.UpdateFromSavedAsync(_project, _plateIndex, p, new Progress<string>(s => SliceInfo.Text = s)) is { } fresh)
             {
-                _project = fresh;
+                _project = _library = fresh;
                 _plate = fresh.Plates[_plateIndex];
                 ShowPlate();
                 _moves.Clear();
@@ -760,7 +817,7 @@ public partial class PrintProjectWindow : Window
         ReslicePlan plan;
         try
         {
-            var r = await HubClient.PlanAsync(_remote!, _plateIndex, p.Name, new Dictionary<int, int>(_moves), _process, FineToolsNow, FineHeadNow);
+            var r = await HubClient.PlanAsync(_remote!, _plateIndex, p.Name, new Dictionary<int, int>(_moves), _process, FineToolsNow, FineHeadNow, _again);
             plan = new ReslicePlan
             {
                 Action = Enum.TryParse<ReslicePlan.Mode>(r.Action, out var a) ? a : ReslicePlan.Mode.AsSliced,
@@ -802,6 +859,7 @@ public partial class PrintProjectWindow : Window
             var dir = System.IO.Path.Combine(_project.Folder, "model");
             Directory.CreateDirectory(dir);
             File.Copy(dlg.FileName, System.IO.Path.Combine(dir, System.IO.Path.GetFileName(dlg.FileName)), true);
+            ProjectStore.SetBedChosen(_project.Folder);
             _projectStamp++;
             Refresh();
         }
@@ -829,7 +887,7 @@ public partial class PrintProjectWindow : Window
         ExportButton.IsEnabled = false;
         try
         {
-            await GalleryView.ExportAsync(this, _project, _project.Plates.Count > 1 ? _plateIndex : null, _remote,
+            await GalleryView.ExportAsync(this, _library, _project.Plates.Count > 1 ? _plateIndex : null, _remote,
                 s => Status(s, s.StartsWith("Couldn't")));
         }
         finally { ExportButton.IsEnabled = true; }
@@ -865,7 +923,7 @@ public partial class PrintProjectWindow : Window
             if (_remote != null)
             {
                 Status($"{ServerName} is getting it ready and sending it to {p.Name} (re-slicing first if needed)…");
-                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process, After, FineToolsNow, FineHeadNow);
+                var r = await HubClient.PrintAsync(_remote, _plateIndex, p.Name, _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, _process, After, FineToolsNow, FineHeadNow, _again);
                 lock (HubClient.SentByMe) HubClient.SentByMe[p.Name] = r.RemoteFile;
             }
             else await App.Runs.PrintOneAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, moves: _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null, process: _process, after: After, fineTools: FineToolsNow, fineHead: FineHeadNow);
@@ -909,7 +967,7 @@ public partial class PrintProjectWindow : Window
                 if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.12"))
                     throw new InvalidOperationException($"{ServerName} runs an older ForgeControl without Add to queue. Update {ServerName} first.");
                 CheckServerTakesProcess();
-                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow)).Waiting;
+                waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow, _again)).Waiting;
                 App.SyncPendingSoon();
             }
             else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow);
@@ -945,7 +1003,7 @@ public partial class PrintProjectWindow : Window
                     throw new InvalidOperationException($"{ServerName} runs an older ForgeControl that can't send to MultiACE. Update {ServerName} first.");
                 CheckServerTakesProcess();
                 Status($"{ServerName} is getting it ready and sending it to MultiACE on {p.Name}…");
-                name = (await HubClient.SendToMultiAceAsync(_remote, _plateIndex, p.Name, _process, FineToolsNow, FineHeadNow)).RemoteFile;
+                name = (await HubClient.SendToMultiAceAsync(_remote, _plateIndex, p.Name, _process, FineToolsNow, FineHeadNow, _again)).RemoteFile;
             }
             else name = await App.Runs.SendToMultiAceAsync(_project, _plateIndex, p, new Progress<string>(s => Status(s)), upload, _plan, _process, FineToolsNow, FineHeadNow);
             UploadProgress.Visibility = Visibility.Collapsed;
@@ -975,11 +1033,13 @@ public partial class PrintProjectWindow : Window
             {
                 var r = await HubClient.RenameAsync(_remote, name);
                 _remote = r.Folder;
-                _project.Name = name.Trim();
-                _project.Folder = HubClient.CacheFolder(r.Folder);
+                _library.Name = name.Trim();
+                _library.Folder = HubClient.CacheFolder(r.Folder);
             }
-            else _project = ProjectStore.Rename(_project, name);
-            Title = _project.Plates.Count > 1 ? $"Print plate {_plateIndex + 1} · {_project.Title}" : $"Print again · {_project.Title}";
+            else _library = ProjectStore.Rename(_library, name);
+            _project = _again ? ProjectStore.AsPrinted(_library, _plateIndex, _remote != null) : _library;
+            _projectStamp++;
+            Title = TitleText();
             if (_project.Plates.Count <= 1) ProjectName.Text = $"#{_project.Number}  {_project.Name}";
             if (Application.Current.MainWindow is MainWindow main) main.RefreshGallery();
         }

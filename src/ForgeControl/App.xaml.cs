@@ -243,6 +243,7 @@ public partial class App : Application
         System.Windows.Forms.Application.SetColorMode(System.Windows.Forms.SystemColorMode.System);
 
         Settings = AppSettings.Load();
+        UpdateWait.ClearWaiting();   // a status left behind if a copy stopped while waiting for the slicer
         Services.Log.Info($"ForgeControl {Installer.Version} started as {Settings.ProductName} on {Environment.MachineName}" +
                           $" ({Settings.Printers.Count} printer{(Settings.Printers.Count == 1 ? "" : "s")}" +
                           (Settings.IsClient ? $", server {Settings.HubName} at {Settings.HubAddress}" : Settings.IsHub ? $", {Settings.Clients.Count} paired PCs" : "") + ")");
@@ -935,15 +936,62 @@ public partial class App : Application
         SettingsWindow.OpenHelp(_main!, Settings, _printers, _notifier!);
     }
 
+    SlicerWait? _updateWait;
+    System.Windows.Threading.DispatcherTimer? _updateWaitTimer;
+
+    /// <summary>
+    /// The installer asked this copy to quit while the Slicer tab has unsaved work (its title starts with '*'): wait
+    /// instead of closing the slicer. The update bar says to save or close it, and the wait is checked again every
+    /// 30 s (<see cref="SlicerWait.CheckInterval"/>). True when waiting; false: go on and exit now.
+    /// </summary>
+    bool UpdateWaitingForSlicer(string why)
+    {
+        _updateWait ??= new SlicerWait(
+            unsaved: () => _main?.SlicerHasUnsavedWork == true,
+            installerAlive: Installer.SetupRunning,
+            show: () =>
+            {
+                UpdateWait.MarkWaiting();
+                ShowSlicer(tab: true);
+                _main?.ShowUpdateWaiting(true);
+            },
+            hide: () =>
+            {
+                UpdateWait.ClearWaiting();
+                _main?.ShowUpdateWaiting(false);
+            },
+            proceed: () => ExitApp(why, installer: true),
+            log: m => Services.Log.Info($"Update: {m}"));
+        if (!_updateWait.Request()) return false;
+        if (_updateWaitTimer == null)
+        {
+            _updateWaitTimer = new System.Windows.Threading.DispatcherTimer { Interval = SlicerWait.CheckInterval };
+            _updateWaitTimer.Tick += (_, _) => _updateWait?.Check();
+        }
+        _updateWaitTimer.Start();
+        return true;
+    }
+
     void ExitApp(string why, bool installer = false)
     {
-        // The slicer in the Slicer tab gets to ask about unsaved changes first, except when the installer is closing
-        // this copy: that screen is unattended, and waiting on the question stopped an update installing.
+        // The slicer in the Slicer tab gets to ask about unsaved changes first. When the installer is closing this
+        // copy, nobody may be at the screen to answer that question: instead, while the slicer has unsaved work (its
+        // title starts with '*'), this copy waits (a line in the update bar, checked again every 30 s) and the
+        // installer carries on once the work is saved or the slicer closed.
         if (_main != null)
         {
-            var waiting = installer ? _main.CloseSlicerForInstaller(() => ExitApp(why, installer)) : _main.CloseSlicerFirst(() => ExitApp(why));
-            if (waiting) { if (!installer) ShowMain(); return; }
+            if (installer)
+            {
+                if (UpdateWaitingForSlicer(why)) return;
+                if (_main.CloseSlicerForInstaller(() => ExitApp(why, installer))) return;
+            }
+            else
+            {
+                if (_main.CloseSlicerFirst(() => ExitApp(why))) { ShowMain(); return; }
+            }
         }
+        _updateWaitTimer?.Stop();
+        UpdateWait.ClearWaiting();
         Services.Log.Info($"Exiting: {why}");
         _exiting = true;
         _main?.SavePlacement();   // Exit from the tray, an update or uninstall closing this copy
@@ -960,6 +1008,8 @@ public partial class App : Application
 
     protected override async void OnExit(ExitEventArgs e)
     {
+        _updateWaitTimer?.Stop();
+        UpdateWait.ClearWaiting();
         _tray?.Dispose();
         _main?.ShutdownClaude();
         PhoneChat.Shutdown();

@@ -339,15 +339,15 @@ public partial class ConvertWindow : Window
         catch (Exception e) { Log.Warn($"Couldn't check the model sizes in {Path.GetFileName(file)}", e); return; }
         if (big.Count == 0) { TooBigPanel.Visibility = Visibility.Collapsed; return; }
 
-        var canSplit = big.Any(p => p.CantSplit == null);
+        var canSplit = FeatureSwitch.SplitToFit && big.Any(p => p.CantSplit == null);
         var slicer = SlicerProfiles.SlicerName;
         TooBigTitle.Text = big.Count == 1 ? $"{big[0].Name} is too big for the U1" : $"{big.Count} models are too big for the U1";
         TooBigText.Text = $"The build area is {bed[0]:0} × {bed[1]:0} × {bed[2]:0} mm.\n" +
-            string.Join("\n", big.Select(p => $"• {p.Name} on plate {p.Plate + 1}: {p.Size}" + (p.CantSplit != null ? $". It can't be split here: {p.CantSplit}." : ""))) +
+            string.Join("\n", big.Select(p => $"• {p.Name} on plate {p.Plate + 1}: {p.Size}" + (FeatureSwitch.SplitToFit && p.CantSplit != null ? $". It can't be split here: {p.CantSplit}." : ""))) +
             (canSplit
                 ? $"\n\nSplit to fit cuts it into pieces that fit, with pin holes across each cut and the pins on a plate of their own. " +
-                  $"Or cut it yourself with {slicer}'s Cut tool, save, and open the saved project here."
-                : $"\n\nCut it with {slicer}'s Cut tool (it can add connectors), save, and open the saved project here.");
+                  $"Or convert it as it is, and cut it in {slicer} when you want to print it."
+                : $"\n\nConvert it as it is: it goes into the Library, and you cut or shrink it in {slicer} when you want to print it.");
         SplitButton.Visibility = canSplit ? Visibility.Visible : Visibility.Collapsed;
         OpenSlicerButton.Content = $"Open in {slicer}";
         TooBigPanel.Visibility = Visibility.Visible;
@@ -473,7 +473,9 @@ public partial class ConvertWindow : Window
             // MakerWorld / Printables downloads use "+" for spaces ("Edge+Panels").
             var name = NameCleaner.Clean(Regex.Replace(Path.GetFileNameWithoutExtension(_file), @"[_ -]*snapmaker[-_ ]orca$", "", RegexOptions.IgnoreCase)
                                          .Replace('+', ' ').Trim());
-            ImportWindow.OpenConverted(Owner, result.Gcodes, result.PlateNames, result.Project, name, _addTo, _remoteAddTo, _file);
+            if (result.Gcodes.Count == 0 && (_addTo != null || _remoteAddTo != null))
+                throw new InvalidOperationException($"No plate of it could be sliced, so there's nothing to add. {result.Problem} Add it as a project of its own (New project) to fix it there.");
+            ImportWindow.OpenConverted(Owner, result.Gcodes, result.PlateNames, result.Project, name, _addTo, _remoteAddTo, _file, result.Problem);
             _cts = null;
             Close();
         }

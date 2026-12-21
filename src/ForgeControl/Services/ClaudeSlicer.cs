@@ -147,8 +147,8 @@ public static class ClaudeSlicer
             var mf = Path.Combine(work, "machine.json");
             var pf = Path.Combine(work, "process.json");
             var flats = presets.Select(f => SlicerProfiles.Flatten("filament", f)).ToList();
-            // A plate every filament has a temperature for (the slicer's own default is Cool Plate, which PETG refuses).
-            m["curr_bed_type"] = ProjectConverter.BedType("", m["default_bed_type"]?.ToString() ?? "", flats);
+            // Without a bed type the slicer uses its own default, Cool Plate.
+            m["curr_bed_type"] = ProjectConverter.BedType("", machineName, flats);
             File.WriteAllText(mf, m.ToJsonString());
             File.WriteAllText(pf, p.ToJsonString());
             var ff = flats.Select((f, i) =>
@@ -368,9 +368,8 @@ public static class ClaudeSlicer
             var machine = SlicerProfiles.Flatten("machine", machineName);
             NozzleSetup.Apply(machine, nozzles);
             var flats = filamentPresets.Select(f => SlicerProfiles.Flatten("filament", f)).ToList();
-            // A build plate every filament has a temperature for (the slicer's default, Cool Plate, often isn't:
-            // "Cool Plate does not support filament 1").
-            machine["curr_bed_type"] = ProjectConverter.BedType("", machine["default_bed_type"]?.ToString() ?? "", flats);
+            // Without a bed type the slicer uses its own default, Cool Plate.
+            machine["curr_bed_type"] = ProjectConverter.BedType("", machineName, flats);
             File.WriteAllText(Path.Combine(work, "machine.json"), machine.ToJsonString());
             for (var i = 0; i < flats.Count; i++)
             {

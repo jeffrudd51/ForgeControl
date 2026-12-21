@@ -66,14 +66,14 @@
                                 HorizontalAlignment="Left" Tag="Swatch" Click="Generator_Click"/>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource Card}" Width="380">
+                <Border x:Name="MakeCard" Style="{StaticResource Card}" Width="380">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B9;" FontSize="20" Margin="0,2,10,0"/>
                             <TextBlock Text="Make something" FontSize="16" FontWeight="SemiBold"/>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Text="A name plate, a box with a lid, a keyring, a cookie cutter, words on one of your models, a lithophane, or a model made from a photo. The window shows each one with a picture and what it is, then opens it with a preview to print or change in Forge Slicer."/>
+                                   Text="A name plate, a box with a lid, a keyring, a cookie cutter, Gridfinity bins, a drawer tray, a QR code sign, a city map, a jigsaw puzzle, gears, a screw-top jar, bolts and nuts, spool helps, words on one of your models, a lithophane, or a model made from a photo. The window shows each one with a picture and what it is, then opens it with a preview to print or change in Forge Slicer."/>
                         <Button Content="Open Make something…" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="0,14,0,0"
                                 HorizontalAlignment="Left" Click="Make_Click"/>
                     </StackPanel>

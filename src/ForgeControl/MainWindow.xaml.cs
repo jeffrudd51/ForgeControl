@@ -113,6 +113,16 @@ public partial class MainWindow : Window
         App.Settings.Save();
     }
 
+    /// <summary>The Slicer tab's slicer is open with unsaved changes (the installer waits for them).</summary>
+    public bool SlicerHasUnsavedWork => Slicer.HasUnsavedWork;
+
+    /// <summary>An update waits for the slicer's unsaved work: show or hide its line in the update bar.</summary>
+    public void ShowUpdateWaiting(bool waiting)
+    {
+        UpdateWaiting.Text = UpdateWait.Line;
+        UpdateWaiting.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     void ShowUpdate()
     {
         if (_updating) return;
@@ -816,17 +826,26 @@ public partial class MainWindow : Window
         UpdateLayout();
         ShowWizard(false);
         UpdateLayout();
-        // The window that lists the makes, with its pictures: built, laid out and closed.
-        var make = new MakeWindow
+        if (FeatureSwitch.MakeSomething)
         {
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000,
-            ShowInTaskbar = false, ShowActivated = false, Opacity = 0,
-        };
-        make.Show();
-        make.UpdateLayout();
-        make.Close();
-        // Every Make something window: built, laid out and closed (no photo or model is loaded).
-        foreach (var kind in new[] { GeneratorKind.Photo, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter })
+            // The window that lists the makes, with its pictures: built, laid out and closed.
+            var make = new MakeWindow
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000,
+                ShowInTaskbar = false, ShowActivated = false, Opacity = 0,
+            };
+            make.Width = make.MinWidth;      // at its smallest size, to be sure the headings and cards fit and scroll
+            make.Height = make.MinHeight;
+            make.Show();
+            make.UpdateLayout();
+            make.Close();
+        }
+        // The generator windows that are offered: built, laid out and closed (no photo or model is loaded).
+        foreach (var kind in FeatureSwitch.MakeSomething
+                     ? new[] { GeneratorKind.Swatch, GeneratorKind.Photo, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter,
+                             GeneratorKind.Gridfinity, GeneratorKind.Drawer, GeneratorKind.QrSign, GeneratorKind.City, GeneratorKind.Terrain,
+              GeneratorKind.Spool, GeneratorKind.Fasteners, GeneratorKind.Jar, GeneratorKind.Gear, GeneratorKind.Puzzle, GeneratorKind.Painting }
+                     : new[] { GeneratorKind.Swatch })
         {
             var g = new GeneratorWindow(kind)
             {

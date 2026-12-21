@@ -33,6 +33,7 @@ public partial class ProjectWindow : Window
         public bool Selected { get => _selected; set => Set(ref _selected, value); }
         public bool Printed { get; set; }
         public bool Busy { get; set; }
+        public Visibility AgainVisibility => Printed && !Busy ? Visibility.Visible : Visibility.Collapsed;
     }
 
     static readonly Dictionary<string, ProjectWindow> OpenWindows = new();
@@ -336,8 +337,15 @@ public partial class ProjectWindow : Window
     void Plate_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: PlateTile t }) return;
-        if (_remote != null) PrintProjectWindow.Open(this, _project, t.Index, _printers, _remote);
-        else ((App)Application.Current).OpenPlatePrint(this, _project, t.Index);
+        // Printed before: with the settings it printed with (that window links to the plate as it is now, if it changed).
+        PrintProjectWindow.Open(this, _project, t.Index, _printers, _remote, again: t.Printed);
+    }
+
+    /// <summary>Print again on a plate: the same window as clicking it.</summary>
+    void Again_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;   // the plate around it is a button too
+        Plate_Click(sender, e);
     }
 
     void Select_Click(object sender, RoutedEventArgs e) { _printerKey = ""; RefreshBottom(); }

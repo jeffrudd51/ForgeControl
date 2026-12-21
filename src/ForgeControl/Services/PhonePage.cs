@@ -156,6 +156,18 @@ select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
 .qbtns { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .qbtns button { min-height: 36px; padding: 6px 10px; font-size: 13px; }
 .qbtns select { min-height: 36px; padding: 4px 6px; font-size: 13px; max-width: 160px; }
+.skipmap { width: 100%; aspect-ratio: 1; max-height: 46vh; background: var(--soft); border-radius: 8px; display: block; margin-top: 8px; }
+.skipmap .bed { fill: none; stroke: var(--line); }
+.skipmap polygon { fill: var(--card); stroke: var(--ink3); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.skipmap polygon.cur { fill: rgba(46,184,114,.38); stroke: var(--green); }
+.skipmap polygon.gone { fill: var(--bar); stroke: var(--ink3); opacity: .55; }
+.skipmap polygon.pick { stroke: var(--accent); stroke-width: 2.5; }
+.skipmap line { stroke: var(--ink2); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.sklist { margin-top: 10px; max-height: 160px; overflow: auto; }
+.skrow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; margin-top: 6px; padding: 8px 10px; min-height: 40px; font-weight: 500; }
+.skrow.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.skrow.gone { opacity: .55; }
+.skrow .st { margin-left: auto; font-size: 12px; color: var(--ink2); }
 .pend { display: flex; gap: 10px; align-items: center; }
 .pend input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
 /* The filament sheet: slides up over the page. */
@@ -306,7 +318,7 @@ function route() {
   const [tab, a, b] = h.split("/");
   document.querySelectorAll("nav a").forEach(x => x.classList.toggle("on", x.dataset.tab === (tab === "project" || tab === "print" ? "library" : tab)));
   if (tab !== "printers") stopAllRtc();
-  closeSlot();
+  closeSlot(); closeSkip();
   if (tab === "library") showLibrary();
   else if (tab === "project") showProject(a);
   else if (tab === "print") showPrint(a, +b);
@@ -469,6 +481,7 @@ function buildCard(card, p) {
       <button class="pause grow">Pause</button><button class="resume grow">Resume</button>
       <button class="cancel danger grow">Cancel</button><button class="light">💡</button>
     </div>
+    <div class="buttons"><button class="skip grow" hidden>Skip a part…</button></div>
     <div class="err msg"></div>`;
   $(".name", card).textContent = p.name;
   $(".cam img", card).onload = () => { $(".cam img", card).dataset.ok = "1"; $(".cam .none", card).hidden = true; };
@@ -484,6 +497,7 @@ function buildCard(card, p) {
   $(".pause", card).onclick = () => act(p.name, "pause");
   $(".resume", card).onclick = () => act(p.name, "resume");
   $(".light", card).onclick = () => act(p.name, "light");
+  $(".skip", card).onclick = () => openSkip(p.name);
   $(".cancel", card).onclick = () => {
     if (!armed[p.name]) { armed[p.name] = setTimeout(() => { armed[p.name] = 0; fillCard(card, current(p.name)); }, 5000); fillCard(card, current(p.name)); return; }
     clearTimeout(armed[p.name]); armed[p.name] = 0; act(p.name, "cancel");
@@ -701,6 +715,10 @@ function fillCard(card, p) {
   const light = $(".light", card);
   light.hidden = !p.hasLight; light.disabled = b || !p.online;
   light.textContent = p.lightOn ? "💡 On" : "💡 Off";
+  const skipBtn = $(".skip", card);
+  skipBtn.hidden = !p.skip || p.skip.parts.length < 2 || !(p.canPause || p.canResume);
+  skipBtn.disabled = b || !p.online;
+  if (skipCtx && skipCtx.printer === p.name) fillSkip();
   $(".next", card).hidden = !p.nextUp;
   $(".nexttext", card).textContent = p.nextUp || "";
   $(".startnext", card).disabled = b;
@@ -710,6 +728,108 @@ function fillCard(card, p) {
   $(".aceupd", card).hidden = !p.aceFile || p.aceBusy;
   $(".aceupd", card).disabled = b || !p.online;
   $(".msg", card).textContent = notice[p.name] || p.error || "";
+}
+
+// ---- skip a part of the running print: the plate from above (SVG) and the list; a second tap confirms ------
+let skipCtx = null;   // { printer, pick, armed, busy, msg, err, key }
+
+function openSkip(printer) {
+  const p = current(printer); if (!p?.skip) return;
+  skipCtx = { printer, file: p.skip.file, start: p.skip.start, pick: null, armed: 0, busy: false, msg: "", err: false, key: "" };
+  const shade = document.createElement("div");
+  shade.className = "shade"; shade.id = "skipShade";
+  shade.onclick = e => { if (e.target === shade) closeSkip(); };
+  shade.innerHTML = `<div class="sheet" role="dialog" aria-label="Skip a part">
+    <div class="row"><div class="name">Skip a part on ${esc(printer)}</div><button onclick="closeSkip()" style="min-height:36px;padding:6px 12px">Close</button></div>
+    <div class="muted">Tap a part on the plate or in the list. The rest of the print carries on.</div>
+    <div id="skMap"></div>
+    <div class="sklist" id="skList"></div>
+    <div class="buttons"><button class="primary grow" id="skGo">Skip this part</button></div>
+    <div class="faint" style="margin-top:4px">It can't be brought back in this print.</div>
+    <div class="err" id="skMsg"></div>
+  </div>`;
+  document.body.appendChild(shade);
+  $("#skGo").onclick = skipGo;
+  fillSkip(true);
+}
+
+function closeSkip() { if (skipCtx) clearTimeout(skipCtx.armed); $("#skipShade")?.remove(); skipCtx = null; }
+
+function skipArea(pts) {
+  let a = 0;
+  for (let i = 0; i + 1 < pts.length; i += 2) {
+    const j = (i + 2) % pts.length;
+    a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1];
+  }
+  return Math.abs(a) / 2;
+}
+
+function skipSvg(sk, pick) {
+  const w = Math.max(1, sk.maxX - sk.minX), h = Math.max(1, sk.maxY - sk.minY);
+  let out = `<svg class="skipmap" viewBox="0 0 ${w} ${h}" role="img" aria-label="Plate from above"><g transform="translate(0 ${h}) scale(1 -1)">`;
+  out += `<rect class="bed" x="0" y="0" width="${w}" height="${h}"/>`;
+  // Smallest on top, so a click under overlapping outlines takes the smallest, as on the PC.
+  const parts = sk.parts.filter(x => x.points && x.points.length >= 6).slice().sort((a, b) => skipArea(b.points) - skipArea(a.points));
+  for (const part of parts) {
+    const pts = [];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i + 1 < part.points.length; i += 2) {
+      const x = part.points[i] - sk.minX, y = part.points[i + 1] - sk.minY;
+      pts.push(x.toFixed(2) + "," + y.toFixed(2));
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    const cls = (part.printing ? " cur" : "") + (part.skipped ? " gone" : "") + (part.name === pick ? " pick" : "");
+    out += `<polygon data-n="${esc(part.name)}" class="${cls.trim()}" points="${pts.join(" ")}"/>`;
+    if (part.skipped) out += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/><line x1="${x0}" y1="${y1}" x2="${x1}" y2="${y0}"/>`;
+  }
+  return out + `</g></svg>`;
+}
+
+function fillSkip(force) {
+  if (!skipCtx || !$("#skipShade")) return;
+  const p = current(skipCtx.printer), sk = p?.skip;
+  if (!sk || sk.parts.length < 2 || !(p.canPause || p.canResume)
+      || sk.file !== skipCtx.file || sk.start !== skipCtx.start) { closeSkip(); return; }   // over, or another print
+  if (skipCtx.pick && !sk.parts.some(x => x.name === skipCtx.pick)) skipCtx.pick = null;
+  const key = JSON.stringify(sk) + "|" + skipCtx.pick;
+  if (force || key !== skipCtx.key) {
+    skipCtx.key = key;
+    const map = $("#skMap"), list = $("#skList");
+    map.innerHTML = skipSvg(sk, skipCtx.pick);
+    map.onclick = e => { const n = e.target.closest("polygon[data-n]")?.dataset.n; if (n) pickSkip(n); };
+    list.innerHTML = sk.parts.map(x => `<button class="skrow${x.name === skipCtx.pick ? " on" : ""}${x.skipped ? " gone" : ""}" data-n="${esc(x.name)}">
+      ${esc(x.label)}<span class="st">${x.skipped ? "skipped" : x.printing ? "printing" : ""}</span></button>`).join("");
+    list.onclick = e => { const n = e.target.closest(".skrow")?.dataset.n; if (n) pickSkip(n); };
+  }
+  const part = sk.parts.find(x => x.name === skipCtx.pick);
+  const go = $("#skGo");
+  go.disabled = skipCtx.busy || !p.online || !part || part.skipped;
+  go.classList.toggle("armed", !!skipCtx.armed);
+  go.textContent = skipCtx.armed ? "Tap again to skip" : "Skip this part";
+  $("#skMsg").className = skipCtx.err ? "err" : "muted";
+  $("#skMsg").textContent = skipCtx.msg;
+}
+
+function pickSkip(name) {
+  if (!skipCtx) return;
+  skipCtx.pick = name; skipCtx.msg = ""; skipCtx.err = false;
+  clearTimeout(skipCtx.armed); skipCtx.armed = 0;
+  fillSkip(true);
+}
+
+async function skipGo() {
+  const c = skipCtx; if (!c || c.busy) return;
+  const p = current(c.printer), sk = p?.skip, part = sk?.parts.find(x => x.name === c.pick);
+  if (!sk || !part || part.skipped) return;
+  if (!c.armed) { c.armed = setTimeout(() => { if (skipCtx === c) { c.armed = 0; fillSkip(true); } }, 5000); fillSkip(); return; }
+  clearTimeout(c.armed); c.armed = 0; c.busy = true; c.msg = ""; c.err = false; fillSkip();
+  try {
+    await api("/api/phone/skip", { printer: c.printer, part: part.name, file: c.file, start: c.start });
+    c.msg = "Skipped " + part.label + ".";
+    refresh();
+  } catch (e) { c.msg = e.message; c.err = true; }
+  c.busy = false; c.key = "";
+  if (skipCtx === c) fillSkip(true);
 }
 
 async function act(name, action) {

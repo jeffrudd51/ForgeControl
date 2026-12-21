@@ -20,6 +20,8 @@ public sealed class RunPlate
     /// <summary>Fine-detail filaments ticked in the print window (0-based sliced tools) and their small head.</summary>
     public List<int>? FineTools { get; set; }
     public int? FineHead { get; set; }
+    /// <summary>Print again: the plate as it last printed well, not as it is now.</summary>
+    public bool Again { get; set; }
     public string RemoteFile { get; set; } = "";
     public DateTime? Started { get; set; }
     /// <summary>Place in the queue, across every project: lower goes first. 0 = not set yet (queues from before 0.9.32).</summary>
@@ -329,13 +331,20 @@ public sealed class PlateRuns
                                             IReadOnlyList<int>? fineTools = null, int? fineHead = null)
     {
         (var gcode, project) = await GcodeForAsync(project, plate, printer, plan, moves, status, process, fineTools, fineHead);
+        var sentAt = DateTime.Now;
         var remote = await PrintService.StartAsync(printer, gcode, status, upload, after: after);
         JobOrigins.Set(printer.Name, origin, remote);
         var run = RunOrNew(project);
         // A plate that was waiting in the queue is taken from it; otherwise it's a one-off print.
         var rp = run.Plates.FirstOrDefault(x => x.Plate == plate && x.Status == "queued");
         if (rp == null) run.Plates.Add(rp = new RunPlate { Plate = plate, Single = true });
-        (rp.Status, rp.Printer, rp.RemoteFile, rp.Started) = ("printing", printer.Name, remote, DateTime.Now);
+        (rp.Status, rp.Printer, rp.RemoteFile, rp.Started) = ("printing", printer.Name, remote, sentAt);
+        // What it prints with, for Print again when it's done.
+        rp.Again = project.IsAsPrinted;
+        rp.Moves = moves is { Count: > 0 } ? new(moves) : null;
+        rp.Process = string.IsNullOrWhiteSpace(process) ? null : process;
+        rp.FineTools = fineTools is { Count: > 0 } ? fineTools.Distinct().Order().ToList() : null;
+        rp.FineHead = rp.FineTools != null ? fineHead : null;
         Save(run);
         return remote;
     }
@@ -384,10 +393,14 @@ public sealed class PlateRuns
     {
         project ??= ProjectStore.Load(run.Folder) ?? throw new IOException("The project folder can't be read.");
         if (next.Plate >= project.Plates.Count) throw new InvalidOperationException("That plate is no longer in the project.");
-        var (gcode, _) = await GcodeForAsync(project, next.Plate, printer, null, MovesFor(run, next, printer.Name, project), status, next.Process, next.FineTools, next.FineHead);
+        if (next.Again) project = ProjectStore.AsPrinted(project, next.Plate);
+        var moves = MovesFor(run, next, printer.Name, project);
+        var (gcode, _) = await GcodeForAsync(project, next.Plate, printer, null, moves, status, next.Process, next.FineTools, next.FineHead);
+        var sentAt = DateTime.Now;
         var remote = await PrintService.StartAsync(printer, gcode, status);
         JobOrigins.Set(printer.Name, origin, remote);
-        (next.Status, next.Printer, next.RemoteFile, next.Started) = ("printing", printer.Name, remote, DateTime.Now);
+        (next.Status, next.Printer, next.RemoteFile, next.Started) = ("printing", printer.Name, remote, sentAt);
+        next.Moves = moves is { Count: > 0 } ? new(moves) : null;
         Save(run);
         return (project.Plates.Count > 1 ? "p" + PlateLabel(project, next.Plate)[1..] : project.Name, remote);
     }
@@ -431,6 +444,7 @@ public sealed class PlateRuns
         if (rp == null) run.Plates.Add(rp = new RunPlate { Plate = plate });
         if (rp.For != printer || rp.Order == 0) rp.Order = NextOrder();
         rp.For = printer;
+        rp.Again = project.IsAsPrinted;
         rp.Moves = moves is { Count: > 0 } ? new(moves) : null;
         rp.Process = string.IsNullOrWhiteSpace(process) ? null : process;
         rp.FineTools = fineTools is { Count: > 0 } ? fineTools.Distinct().Order().ToList() : null;
@@ -605,7 +619,7 @@ public sealed class PlateRuns
             if (state == "complete")
             {
                 rp.Status = "done";
-                ProjectStore.RecordPrint(run.Folder, rp.Plate, printer.Name, seconds, filamentMm, Path.GetFileName(file), rp.Moves);
+                ProjectStore.RecordPrint(run.Folder, rp.Plate, printer.Name, seconds, filamentMm, Path.GetFileName(file), rp);
                 Save(run);
                 var left = WaitingFor(printer.Name);
                 var runLeft = run.Queued + run.Plates.Count(x => x.Status == "printing");

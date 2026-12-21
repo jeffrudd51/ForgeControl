@@ -185,10 +185,11 @@
                             <v:LibraryTemplateSelector.Project>
                         <DataTemplate>
                             <Button Style="{StaticResource TileButton}" Width="232" Margin="6" Click="Card_Click"
-                                    AutomationProperties.Name="{Binding Name}" ToolTip="Print this again (right-click to rename or delete)">
+                                    AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Tip}">
                                 <Button.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="{x:Static s:SlicerProfiles.OpenInLabel}" Click="OpenInSlicer_Click"/>
+                                        <MenuItem Header="Print options…" Click="PrintOptions_Click" ToolTip="Its plates, another printer, toolheads, print profile, queue"/>
                                         <MenuItem Header="Rename…" Click="Rename_Click"/>
                                         <MenuItem Header="Move to #…" Click="MoveTo_Click"/>
                                         <MenuItem Header="Collections" SubmenuOpened="Collections_Opened">
@@ -239,6 +240,11 @@
                                         <Run Text="{Binding Number, Mode=OneWay}" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}"/>
                                     </TextBlock>
                                     <TextBlock Text="{Binding Sub}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                                    <TextBlock Text="Fix in the slicer" ToolTip="{Binding Project.ToFix}" Foreground="#FFF2A900" FontSize="12" FontWeight="SemiBold"
+                                               Margin="0,4,0,0" Visibility="{Binding FixVisibility}"/>
+                                    <Button Content="Print again" Click="Again_Click" HorizontalAlignment="Stretch" Padding="8,4" Margin="0,8,0,0"
+                                            Visibility="{Binding AgainVisibility}" ToolTip="With the settings it last printed with: pick the printer, and the toolheads if its filaments don't match"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Print {0} again'}"/>
                                     <!-- The project's filament colors -->
                                     <ItemsControl ItemsSource="{Binding Dots}" Margin="0,8,0,0">
                                         <ItemsControl.ItemsPanel>

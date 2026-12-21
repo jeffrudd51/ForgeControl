@@ -12,6 +12,22 @@ public class MakeWindowTests
     ];
 
     [Fact]
+    public void The_cards_are_grouped_under_their_headings_in_order()
+    {
+        Assert.Equal(new[] { "Signs and gifts", "Organizing", "Parts", "Maps", "Photos" }, MakeWindow.Groups.Select(g => g.Heading));
+        Assert.Equal(new[] { GeneratorKind.NamePlate, GeneratorKind.Keyring, GeneratorKind.QrSign, GeneratorKind.CookieCutter, GeneratorKind.Puzzle, GeneratorKind.Words },
+            MakeWindow.Groups[0].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.Gridfinity, GeneratorKind.Drawer, GeneratorKind.Box, GeneratorKind.Jar, GeneratorKind.Spool },
+            MakeWindow.Groups[1].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.Fasteners, GeneratorKind.Gear }, MakeWindow.Groups[2].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.City, GeneratorKind.Terrain }, MakeWindow.Groups[3].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.Painting, GeneratorKind.Lithophane, GeneratorKind.Photo }, MakeWindow.Groups[4].Makes.Select(m => m.Kind));
+        // The filament swatch stays on its own card in Tools, not here.
+        Assert.DoesNotContain(MakeWindow.Groups.SelectMany(g => g.Makes), m => m.Kind == GeneratorKind.Swatch);
+        Assert.Equal(18, MakeWindow.Groups.Sum(g => g.Makes.Length));
+    }
+
+    [Fact]
     public void A_lithophane_starts_fine_and_the_rest_standard()
     {
         Assert.Equal(Processes[1], MakeChoices.FirstProcess(GeneratorKind.Lithophane, Processes, null));

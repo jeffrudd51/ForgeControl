@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Xml.Linq;
@@ -29,8 +30,15 @@ public static class Slicer3mf
         var objects = resources.Elements(Core + "object").Where(o => o.Element(Core + "components") != null)
             .Select(o => (Obj: o, Cfg: cfgObjects.FirstOrDefault(c => c.Attribute("id")?.Value == o.Attribute("id")?.Value)))
             .Where(x => x.Cfg != null).ToList();
+        // The joined object keeps the place of its first part, so that is one already on the first plate.
+        var onFirst = settings.Root!.Elements("plate").FirstOrDefault()?.Elements("model_instance")
+            .SelectMany(mi => mi.Elements("metadata")).Where(m => m.Attribute("key")?.Value == "object_id")
+            .Select(m => m.Attribute("value")?.Value).ToHashSet() ?? new HashSet<string?>();
         foreach (var group in objects.GroupBy(x => groupFor(NameOf(x.Cfg!))))
-            Join(model, settings, group.Select(x => x.Obj).ToList(), cfgObjects, extruderFor, file);
+            Join(model, settings, group.OrderBy(x => onFirst.Contains(x.Obj.Attribute("id")?.Value) ? 0 : 1).Select(x => x.Obj).ToList(), cfgObjects, extruderFor, file);
+        // Parts laid out apart can land on a plate of their own (two 150 mm parts don't fit side by side): once they are
+        // joined, that plate is empty, and the slicer refuses to slice an empty plate.
+        foreach (var plate in settings.Root!.Elements("plate").Skip(1).Where(p => !p.Elements("model_instance").Any()).ToList()) plate.Remove();
 
         Save(zip, "3D/3dmodel.model", model);
         Save(zip, "Metadata/model_settings.config", settings);
@@ -82,6 +90,30 @@ public static class Slicer3mf
     {
         e.Elements("metadata").Where(m => m.Attribute("key")?.Value == "extruder").Remove();
         e.Add(new XElement("metadata", new XAttribute("key", "extruder"), new XAttribute("value", ext)));
+    }
+
+    /// <summary>
+    /// Sets the object's own layer height and first layer height in Metadata/model_settings.config, so the object's
+    /// layers start on the bed at exactly this height (filament painting's colour bands must fall on whole layers).
+    /// </summary>
+    public static void SetObjectLayerHeight(string file, double height)
+    {
+        var text = height.ToString("0.####", CultureInfo.InvariantCulture);
+        using var zip = ZipFile.Open(file, ZipArchiveMode.Update);
+        var settings = Load(zip, "Metadata/model_settings.config");
+        foreach (var obj in settings.Root!.Elements("object"))
+        {
+            SetMeta(obj, "layer_height", text);
+            SetMeta(obj, "initial_layer_print_height", text);
+        }
+        Save(zip, "Metadata/model_settings.config", settings);
+    }
+
+    static void SetMeta(XElement e, string key, string value)
+    {
+        var md = e.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == key);
+        if (md != null) md.SetAttributeValue("value", value);
+        else e.Add(new XElement("metadata", new XAttribute("key", key), new XAttribute("value", value)));
     }
 
     static XDocument Load(ZipArchive zip, string entry)

@@ -272,7 +272,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
            _bed = "", _chamber = "", _error = "";
     Brush _statusBrush = Colors2.Gray;
     double _progress;
-    bool _hasJob, _canPause, _canResume, _canCancel, _busy, _online;
+    bool _hasJob, _canPause, _canResume, _canCancel, _busy, _online, _hasSkipParts;
     ImageSource? _thumb;
 
     public string StatusText { get => _status; private set => Set(ref _status, value); }
@@ -290,6 +290,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public bool CanPause { get => _canPause; private set => Set(ref _canPause, value); }
     public bool CanResume { get => _canResume; private set => Set(ref _canResume, value); }
     public bool CanCancel { get => _canCancel; private set => Set(ref _canCancel, value); }
+    /// <summary>While printing or paused with two or more labelled parts: the card shows Skip a part…</summary>
+    public bool HasSkipParts { get => _hasSkipParts; private set => Set(ref _hasSkipParts, value); }
+    /// <summary>The running print's parts from Klipper's exclude_object (empty for a file without labels).</summary>
+    public IReadOnlyList<SkipParts.Part> SkipList => SkipParts.Read(Obj("exclude_object"));
+    /// <summary>The plate, for the skip map.</summary>
+    public (double MinX, double MinY, double MaxX, double MaxY) SkipBed => SkipParts.Bed;
     public bool Busy { get => _busy; private set => Set(ref _busy, value); }
     public string ErrorText { get => _error; private set => Set(ref _error, value); }
     /// <summary>One plain sentence for an action this printer doesn't have (e.g. a U1 macro on a Kobra).</summary>
@@ -484,6 +490,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         CanPause = online && state == "printing";
         CanResume = online && state == "paused";
         CanCancel = online && state is "printing" or "paused";
+        HasSkipParts = online && IsU1 && Features.ExcludeObject && state is "printing" or "paused"
+                       && SkipParts.Read(Obj("exclude_object")).Count >= 2;
 
         CaptureMesh(state);
         // After a firmware update: each time the link comes back, ask whether the printer really restarted.
@@ -1647,6 +1655,16 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     }
 
     // ---- actions ------------------------------------------------------------------------
+
+    /// <summary>
+    /// Skips one part of the running print: checks it again against the printer (see <see cref="SkipParts.SkipAsync"/>),
+    /// sends EXCLUDE_OBJECT NAME=<name> and waits for the printer to confirm. Never for a Kobra or a printer without
+    /// exclude_object.
+    /// </summary>
+    public Task<SkipParts.Result> SkipPartAsync(string name, SkipParts.PrintIdentity openedOn, TimeSpan? confirm = null) =>
+        !IsU1 || !Features.ExcludeObject
+            ? Task.FromResult(new SkipParts.Result(false, "This printer doesn't offer that."))
+            : SkipParts.SkipAsync(this, name, openedOn, confirm);
 
     /// <summary>The phone page's buttons (it asks for a second tap before cancelling): pause, resume, cancel, light.</summary>
     public bool PhoneAction(string action)

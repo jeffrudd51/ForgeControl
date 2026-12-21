@@ -72,6 +72,9 @@ public static class ClaudeTools
             new JsonObject { ["printer"] = Str("Printer name"), ["percent"] = Num($"{FlowMin}–{FlowMax}") }, "printer", "percent"),
         Tool("pause", "Pause the printer's print." + Ask, new JsonObject { ["printer"] = Str("Printer name") }, "printer"),
         Tool("resume", "Resume the printer's paused print." + Ask, new JsonObject { ["printer"] = Str("Printer name") }, "printer"),
+        Tool("skip_part", "Skip one part of a print that is running (or paused) on a printer, so the rest of the plate carries on. The part can't be brought back, and the last part left can't be skipped: cancel the print instead. The printers tool lists each print's parts." + Ask,
+            new JsonObject { ["printer"] = Str("Printer name"), ["part"] = Str("Part name or its readable label, from the printers tool") },
+            "printer", "part"),
         Tool("slicer_presets", "The slicer's presets: each printer's printer preset and the filament preset matching each loaded spool, then every process and filament preset for the U1.", new JsonObject()),
         Tool("slice_model", "Slice a model or project (.stl, .3mf, .obj, .step) for a printer in the background with Forge Slicer. Uses that printer's printer preset, the process preset given, and a filament preset per filament (by default the preset matching the spool loaded on that toolhead). Nothing is sent to the printer: it returns the gcode path(s) and estimates; print with print_file. Slow for big models (minutes).",
             new JsonObject
@@ -487,6 +490,25 @@ public static class ClaudeTools
                 var p = FindPrinter(a);
                 if (!p.PhoneAction("resume")) throw new InvalidOperationException($"{p.Name} can't resume now ({p.StatusText}).");
                 return Done(p, "Resumed");
+            }
+            case "skip_part":
+            {
+                var p = FindPrinter(a);
+                Online(p);
+                var asked = a["part"]?.ToString() ?? "";
+                if (asked.Trim().Length == 0) throw new InvalidOperationException("Name the part to skip.");
+                var parts = SkipParts.Read(p.Status("exclude_object"));
+                var found = SkipParts.Resolve(parts, asked);
+                if (found.Count > 1)
+                    throw new InvalidOperationException($"{found.Count} parts on {p.Name} are called \"{asked}\": {string.Join(", ", found.Select(x => x.Label))}. Ask which one; nothing was skipped.");
+                if (found.Count == 0) throw new InvalidOperationException(parts.Count > 0
+                    ? $"No part called \"{asked}\" on {p.Name}. Parts: {SkipParts.ListText(p.Status("exclude_object"))}."
+                    : $"No part called \"{asked}\" on {p.Name}. It has no labelled parts.");
+                var part = found[0];
+                var opened = await SkipParts.IdentityAsync(p);
+                var skipped = await p.SkipPartAsync(part.Name, opened);
+                if (!skipped.Ok) throw new InvalidOperationException(skipped.Message);
+                return Done(p, $"Skipped part {part.Label} ({part.Name})");
             }
             case "slicer_presets": return ClaudeSlicer.PresetsText(Printers);
             case "slice_model":
@@ -1109,7 +1131,9 @@ public static class ClaudeTools
         {
             var heads = Enumerable.Range(0, p.Tools.Count > 0 ? p.Tools.Count : 4).Select(h => $"T{h} {FilamentCheck.LoadedFor(p, h).Text}");
             var queued = App.Settings.IsClient ? "" : $"; {App.Runs.WaitingFor(p.Name)} plate(s) queued";
-            lines.Add($"{p.Name}: {(p.IsOnline ? p.StatusText : "offline")}{(p.CanStartPrint ? " (ready to print)" : "")}{queued}; {string.Join(", ", heads)}");
+            var parts = p.HasJob ? SkipParts.ListText(p.Status("exclude_object")) : "";
+            lines.Add($"{p.Name}: {(p.IsOnline ? p.StatusText : "offline")}{(p.CanStartPrint ? " (ready to print)" : "")}{queued}; {string.Join(", ", heads)}"
+                      + (parts.Length > 0 ? $"; parts: {parts}" : ""));
         }
         return string.Join("\n", lines);
     }

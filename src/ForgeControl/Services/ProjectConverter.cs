@@ -19,8 +19,12 @@ public sealed record ConvertSource(string File, string Printer, string PrinterMo
     public bool IsU1 => PrinterModel.Contains("U1", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>The converted project (kept with the Gallery project, for the slicer) and one sliced file per plate.</summary>
-public sealed record ConvertResult(string Project, List<string> Gcodes, List<string> PlateNames);
+/// <summary>
+/// The converted project (kept with the Gallery project, for the slicer) and one sliced file per plate.
+/// <paramref name="Problem"/>: what to put right in the slicer (a model too big, or off its plate); those plates have no
+/// sliced file. Null when every plate sliced.
+/// </summary>
+public sealed record ConvertResult(string Project, List<string> Gcodes, List<string> PlateNames, string? Problem = null);
 
 /// <summary>
 /// Converts a slicer project (.3mf from Bambu Studio / MakerWorld, OrcaSlicer, Snapmaker Orca…) for the U1 and slices
@@ -204,7 +208,7 @@ public static class ProjectConverter
     /// <summary>Converts and slices; the files are in a work folder until the Gallery takes them.</summary>
     public static async Task<ConvertResult> ConvertAsync(ConvertSource src, string machine, string process, IReadOnlyList<string> filaments,
                                                           IProgress<string>? status = null, CancellationToken ct = default,
-                                                          JsonObject? changes = null)
+                                                          JsonObject? changes = null, IReadOnlyList<Nozzle?>? nozzles = null)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't installed on this PC.");
         // Filament or process settings saved as a .3mf (no model in it): nothing to convert.
@@ -216,11 +220,11 @@ public static class ProjectConverter
         var work =Path.Combine(WorkRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(work);
         var machineFile = Path.Combine(work, "machine.json");
-        await File.WriteAllTextAsync(machineFile, SlicerProfiles.Flatten("machine", machine).ToJsonString(), ct);
+        var flatMachine = MachineFor(machine, nozzles);
+        await File.WriteAllTextAsync(machineFile, flatMachine.ToJsonString(), ct);
 
         // 0. The objects and plates alone, laid out for your bed (see FixPlateLayout: the slicer never sees the designer's settings).
         var input = Path.Combine(work, "layout.3mf");
-        var flatMachine = SlicerProfiles.Flatten("machine", machine);
         var moved = await Task.Run(() => FixPlateLayout(src.File, input, flatMachine), ct);
         Log.Info($"Converting {Path.GetFileName(src.File)} ({src.PrinterModel}): " +
                  (src.PrinterModel.Contains("Snapmaker U1", StringComparison.OrdinalIgnoreCase) ? "U1 project, its settings kept" : "designer's settings left out") +
@@ -247,7 +251,7 @@ public static class ProjectConverter
                 throw new InvalidOperationException($"{SlicerProfiles.SlicerName} left out {had - got} of the project's {had} models while moving it onto " +
                                                     $"the U1's plates, so it wasn't sliced. Its log (00000.log) is in {work}.");
             status?.Report("Setting the U1 print settings and your filaments…");
-            await Task.Run(() => ApplyPresets(step1, converted, original, machine, process, filaments, changes: changes), ct);
+            await Task.Run(() => ApplyPresets(step1, converted, original, machine, process, filaments, changes: changes, nozzles: nozzles), ct);
             if (!arrange) return;
             // Arranged with the settings in, so the slicer leaves room for the prime tower (arranged before them, it packs a
             // plate full and the tower lands on a model).
@@ -256,68 +260,144 @@ public static class ProjectConverter
             if (File.Exists(arranged)) File.Delete(arranged);
             await RunSlicerAsync("arranging the plates", work, ct, "--arrange", "1", "--export-3mf", "arranged.3mf", "--outputdir", work, converted);
             if (!File.Exists(arranged)) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} didn't save the arranged project.");
+            if (CountModels(arranged) < CountModels(converted))
+                throw new InvalidOperationException($"{SlicerProfiles.SlicerName} couldn't fit every model on the plates.");
             File.Move(arranged, converted, overwrite: true);
         }
-        await PrepareAsync(arrange: false);
+        // A model too big for the bed, or hanging off its plate, never stops it: the project goes into the Library with
+        // what can be sliced, and the rest is put right in the slicer before it prints.
+        string? problem = null;
+        try { await PrepareAsync(arrange: false); }
+        catch (InvalidOperationException ex)
+        {
+            Log.Warn($"Converting {Path.GetFileName(src.File)}: the slicer won't move it onto the plates, so it's kept as it's laid out", ex);
+            problem = Reason(src.File, flatMachine, ex, work);
+            status?.Report("Setting the U1 print settings and your filaments…");
+            try { await KeepLayoutAsync(); }
+            catch (InvalidOperationException e2) { Log.Warn($"Converting {Path.GetFileName(src.File)}: keeping its layout failed too", e2); throw ex; }
+        }
+
+        // The U1's settings on the project with every model where it is: the settings come from a small block the slicer does move.
+        async Task KeepLayoutAsync()
+        {
+            var kept = input;
+            // (Another printer's project has no settings left by now, only its bed size.)
+            if (!src.IsU1)
+            {
+                var block = Path.Combine(work, "block.stl");
+                await File.WriteAllTextAsync(block, BlockStl(20), ct);
+                await RunSlicerAsync("reading the U1's settings", work, ct,
+                    "--load-settings", machineFile, "--export-3mf", "block.3mf", "--outputdir", work, block);
+                kept = Path.Combine(work, "kept.3mf");
+                File.Copy(input, kept, overwrite: true);
+                using var from = ZipFile.OpenRead(Path.Combine(work, "block.3mf"));
+                var settings = ReadBytes(from, "Metadata/project_settings.config") ?? throw new InvalidOperationException($"{SlicerProfiles.SlicerName} saved no settings.");
+                using var to = ZipFile.Open(kept, ZipArchiveMode.Update);
+                to.GetEntry("Metadata/project_settings.config")?.Delete();
+                using var w = to.CreateEntry("Metadata/project_settings.config").Open();
+                w.Write(settings);
+            }
+            await Task.Run(() => ApplyPresets(kept, converted, original, machine, process, filaments, changes: changes, nozzles: nozzles), ct);
+        }
 
         // 3. Slice every plate.
         var outDir = Path.Combine(work, "plates");
         Directory.CreateDirectory(outDir);
-        var total = Math.Max(1, src.PlateNames.Count);
+        // (Models that ran into each other may have gone on plates added for them.)
+        int total;
+        using (var zip = ZipFile.OpenRead(converted)) total = Math.Max(1, Math.Max(src.PlateNames.Count, PlateNames(zip).Count));
         status?.Report($"Slicing plate 1 of {total} with {SlicerProfiles.SlicerName}…");
-        using (var watch = new Timer(_ =>
-               {
-                   // The slicer writes plate_N.gcode.tmp while slicing plate N.
-                   var done = Directory.GetFiles(outDir, "plate_*.gcode").Length;
-                   status?.Report(done >= total ? "Finishing…" : $"Slicing plate {done + 1} of {total} with {SlicerProfiles.SlicerName}…");
-               }, null, 2000, 2000))
+        var asLaidOut = Path.Combine(work, "as-laid-out.3mf");
+        if (problem == null) try
         {
-            // The prime tower where the designer left it can sit on top of a model once the objects are on the U1's
-            // plates. The slicer's app moves it when you slice; its command line just stops ("found slicing result
-            // conflict"). Move it to a free spot on that plate and slice again.
-            var moves = new Dictionary<int, int>();
-            var arranged = false;
-            for (var attempt = 0; ; attempt++)
+            using (var watch = new Timer(_ =>
+                   {
+                       // The slicer writes plate_N.gcode.tmp while slicing plate N.
+                       var done = Directory.GetFiles(outDir, "plate_*.gcode").Length;
+                       status?.Report(done >= total ? "Finishing…" : $"Slicing plate {done + 1} of {total} with {SlicerProfiles.SlicerName}…");
+                   }, null, 2000, 2000))
             {
-                try
+                // The prime tower where the designer left it can sit on top of a model once the objects are on the U1's
+                // plates. The slicer's app moves it when you slice; its command line just stops ("found slicing result
+                // conflict"). Move it to a free spot on that plate and slice again.
+                var moves = new Dictionary<int, int>();
+                var arranged = false;
+                for (var attempt = 0; ; attempt++)
                 {
-                    await RunSlicerAsync("slicing", work, ct, "--slice", "0", "--load-settings", machineFile, "--outputdir", outDir, converted);
-                    break;
-                }
-                // Laid out for a bigger bed (objects off or hanging over the U1's plate), or objects running into each other:
-                // let the slicer arrange each plate for the U1 once, as its app's Arrange does, and slice again.
-                catch (InvalidOperationException) when (!arranged && NeedsArrange(ReadLogTail(work)))
-                {
-                    arranged = true;
-                    Log.Info($"Converting {Path.GetFileName(src.File)}: the designer's layout doesn't fit {machine}'s bed, arranging the plates");
-                    foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
-                    await PrepareAsync(arrange: true);
-                }
-                catch (InvalidOperationException) when (attempt < 8 && TowerConflictPlate(work) is int plate
-                                                        && (moves[plate] = moves.GetValueOrDefault(plate) + 1) <= 3
-                                                        && MovePrimeTower(converted, plate, flatMachine, moves[plate]))
-                {
-                    Log.Info($"Converting {Path.GetFileName(src.File)}: plate {plate}'s prime tower was on a model, moved it (try {moves[plate]})");
-                    status?.Report($"Moving plate {plate}'s prime tower off the model and slicing again…");
-                }
-                // Still stuck, and a model is bigger than the bed itself: no layout can fix that, so say so plainly.
-                catch (InvalidOperationException ex) when (TooBigMessage(src.File, flatMachine) is { } big)
-                {
-                    throw new InvalidOperationException(big, ex);
+                    try
+                    {
+                        await RunSlicerAsync("slicing", work, ct, "--slice", "0", "--load-settings", machineFile, "--outputdir", outDir, converted);
+                        break;
+                    }
+                    // Laid out for a bigger bed (objects off or hanging over the U1's plate), or objects running into each other:
+                    // let the slicer arrange each plate for the U1 once, as its app's Arrange does, and slice again.
+                    catch (InvalidOperationException) when (!arranged && NeedsArrange(ReadLogTail(work)))
+                    {
+                        arranged = true;
+                        Log.Info($"Converting {Path.GetFileName(src.File)}: the designer's layout doesn't fit {machine}'s bed, arranging the plates");
+                        foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
+                        File.Copy(converted, asLaidOut, overwrite: true);
+                        await PrepareAsync(arrange: true);
+                    }
+                    catch (InvalidOperationException) when (attempt < 8 && TowerConflictPlate(work) is int plate
+                                                            && (moves[plate] = moves.GetValueOrDefault(plate) + 1) <= 3
+                                                            && MovePrimeTower(converted, plate, flatMachine, moves[plate]))
+                    {
+                        Log.Info($"Converting {Path.GetFileName(src.File)}: plate {plate}'s prime tower was on a model, moved it (try {moves[plate]})");
+                        status?.Report($"Moving plate {plate}'s prime tower off the model and slicing again…");
+                    }
                 }
             }
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Warn($"Converting {Path.GetFileName(src.File)}: not every plate sliced, trying them one by one", ex);
+            problem = Reason(src.File, flatMachine, ex, work);
+            // Arranging didn't help, and it may have put everything on one plate: back to the designer's plates.
+            if (File.Exists(asLaidOut))
+            {
+                File.Copy(asLaidOut, converted, overwrite: true);
+                foreach (var f in Directory.GetFiles(outDir)) File.Delete(f);
+                using var zip = ZipFile.OpenRead(converted);
+                total = Math.Max(1, Math.Max(src.PlateNames.Count, PlateNames(zip).Count));
+            }
+        }
+        if (problem != null)
+        {
+            // The slicer stops at the first plate it can't slice: the others on their own.
+            var stuck = new List<(int Plate, string Why)>();
+            for (var n = 1; n <= total; n++)
+            {
+                if (File.Exists(Path.Combine(outDir, $"plate_{n}.gcode"))) continue;
+                status?.Report($"Slicing plate {n} of {total} with {SlicerProfiles.SlicerName}…");
+                try
+                {
+                    try { File.Delete(Path.Combine(work, "00000.log")); } catch { }   // its reasons are for this plate only
+                    await RunSlicerAsync("slicing", work, ct, "--slice", n.ToString(), "--load-settings", machineFile, "--outputdir", outDir, converted);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    Log.Info($"Converting {Path.GetFileName(src.File)}: plate {n} needs the slicer: {ex.Message}");
+                    stuck.Add((n, Reason(src.File, flatMachine, ex, work)));
+                    continue;
+                }
+                if (!File.Exists(Path.Combine(outDir, $"plate_{n}.gcode"))) stuck.Add((n, problem));
+            }
+            problem = stuck.Count == 0 ? null
+                : total == 1 ? stuck[0].Why
+                : string.Join(" ", stuck.GroupBy(x => x.Why).Select(g => $"Plate{(g.Count() == 1 ? "" : "s")} {string.Join(", ", g.Select(x => x.Plate))} of {total}: {g.Key}"));
         }
         var gcodes = Directory.GetFiles(outDir, "plate_*.gcode")
             .OrderBy(f => int.Parse(Regex.Match(Path.GetFileName(f), @"plate_(\d+)").Groups[1].Value)).ToList();
         if (gcodes.Count == 0)
-            throw new InvalidOperationException($"{SlicerProfiles.SlicerName} sliced no plates." +
-                (SlicerReason(work) is { } why ? $" {SlicerProfiles.SlicerName} said: \"{why}\"." : " The plates may be empty.") + $" Its log (00000.log) is in {work}.");
+            problem ??= $"{SlicerProfiles.SlicerName} sliced no plates." +
+                (SlicerReason(work) is { } why ? $" It said: \"{why}\"." : " The plates may be empty.");
         // Never hand over a file that would print onto a cold bed or with a cold nozzle.
-        foreach (var g in gcodes)
-            if (TemperatureProblem(GcodeSettings(g)) is { } problem)
+        foreach (var g in gcodes.ToList())
+            if (TemperatureProblem(GcodeSettings(g)) is { } cold)
             {
-                Log.Warn($"Converting {Path.GetFileName(src.File)}: {Path.GetFileName(g)} refused: {problem}");
-                throw new InvalidOperationException(problem);
+                Log.Warn($"Converting {Path.GetFileName(src.File)}: {Path.GetFileName(g)} refused: {cold}");
+                throw new InvalidOperationException(cold);
             }
 
         // The pictures: the printer's screen and the Gallery read them from the file.
@@ -338,8 +418,50 @@ public static class ProjectConverter
         var plateNames = gcodes.Select(g => int.Parse(Regex.Match(Path.GetFileName(g), @"plate_(\d+)").Groups[1].Value))
                                .Select(i => i - 1 < names.Count ? names[i - 1] : $"Plate {i}").ToList();
         Log.Info($"Converted {Path.GetFileName(src.File)} ({src.PrinterModel}) for {machine}: {gcodes.Count} plates, process {process}, " +
-                 $"filaments {string.Join(", ", filaments.Select(SlicerProfiles.Pretty))}");
-        return new ConvertResult(converted, gcodes, plateNames);
+                 $"filaments {string.Join(", ", filaments.Select(SlicerProfiles.Pretty))}" + (problem != null ? $". To fix in the slicer: {problem}" : ""));
+        return new ConvertResult(converted, gcodes, plateNames, problem);
+    }
+
+    /// <summary>What's wrong, in a few words: a model bigger than the bed, one off its plate, or what the slicer said.</summary>
+    static string Reason(string file, JsonObject machine, Exception ex, string work) =>
+        TooBigMessage(file, machine) is { } big && (ex is not OffPlateException o || big.Contains(o.Model, StringComparison.OrdinalIgnoreCase)) ? big
+        : ex is OffPlateException off ? $"\"{off.Model}\" sticks out past the edge of its plate."
+        : Plainly(SlicerReason(work)) ?? ex.Message.Split(" Its log (")[0];
+
+    /// <summary>The slicer's reason in plain words, where it has a common one.</summary>
+    internal static string? Plainly(string? said) =>
+        said == null ? null
+        : said.Contains("Nothing to be sliced", StringComparison.OrdinalIgnoreCase) || said.Contains("no object is fully inside", StringComparison.OrdinalIgnoreCase)
+            ? "nothing on it is fully on the plate."
+        : said.Contains("conflict", StringComparison.OrdinalIgnoreCase) ? "its models are too close together, or on the prime tower."
+        : $"{SlicerName} said: \"{said}\".";
+
+    /// <summary>A model hangs over the edge of its plate.</summary>
+    sealed class OffPlateException(string message, string model) : InvalidOperationException(message)
+    {
+        public string Model => model;
+    }
+
+    /// <summary>A cube as an STL file's text.</summary>
+    static string BlockStl(double s)
+    {
+        var sb = new StringBuilder("solid block\n");
+        void Quad(params (double X, double Y, double Z)[] q)
+        {
+            foreach (var t in new[] { new[] { 0, 1, 2 }, [0, 2, 3] })
+            {
+                sb.Append("facet normal 0 0 0\nouter loop\n");
+                foreach (var i in t) sb.Append(CultureInfo.InvariantCulture, $"vertex {q[i].X * s} {q[i].Y * s} {q[i].Z * s}\n");
+                sb.Append("endloop\nendfacet\n");
+            }
+        }
+        Quad((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0));
+        Quad((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1));
+        Quad((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1));
+        Quad((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1));
+        Quad((1, 1, 0), (0, 1, 0), (0, 1, 1), (1, 1, 1));
+        Quad((0, 1, 0), (0, 0, 0), (0, 0, 1), (0, 1, 1));
+        return sb.Append("endsolid block\n").ToString();
     }
 
     internal static async Task RunSlicerAsync(string step, string work, CancellationToken ct, params string[] args)
@@ -360,8 +482,8 @@ public static class ProjectConverter
             // The commonest reason is in the project itself: an object hanging off its plate. The slicer's log names it.
             var off = ReadLogTail(work).Select(l => Regex.Match(l, @"plate (\d+): Found Object (.+?) partly inside")).LastOrDefault(m => m.Success);
             if (off != null)
-                throw new InvalidOperationException($"On plate {off.Groups[1].Value}, \"{off.Groups[2].Value}\" sticks out past the edge of the plate in this " +
-                    $"project, so it can't be sliced. Open the project in {SlicerProfiles.SlicerName}, move it fully onto the plate (or use Arrange), save, and convert again.");
+                throw new OffPlateException($"On plate {off.Groups[1].Value}, \"{off.Groups[2].Value}\" sticks out past the edge of the plate in this " +
+                    $"project, so it can't be sliced. Open the project in {SlicerProfiles.SlicerName}, move it fully onto the plate (or use Arrange), and save.", off.Groups[2].Value);
             var crashed = proc.ExitCode < -1000;
             var what = crashed ? $"{SlicerProfiles.SlicerName} crashed while {step} (0x{proc.ExitCode:X8})" : $"{SlicerProfiles.SlicerName} stopped while {step} (code {proc.ExitCode}{Reslicer.ExitHint(proc.ExitCode)})";
             var why = SlicerReason(work);
@@ -604,7 +726,7 @@ public static class ProjectConverter
                 s.Write(Encoding.UTF8.GetBytes(new JsonObject
                 {
                     ["printable_area"] = machine["printable_area"]?.DeepClone(),
-                    ["curr_bed_type"] = S(cfg?["curr_bed_type"]) is { Length: > 0 } bed ? bed : S(machine["default_bed_type"]),
+                    ["curr_bed_type"] = YourBed,
                 }.ToJsonString()));
         foreach (var e in zip.Entries)
         {
@@ -629,7 +751,7 @@ public static class ProjectConverter
     }
 
     /// <summary>
-    /// "Sign board (412 × 180 × 6 mm) is too big for…": the models bigger than the printer's build area, and what to do,
+    /// "Sign board (412 × 180 × 6 mm) is too big for…": the models bigger than the printer's build area,
     /// or null when everything fits (or the sizes couldn't be read).
     /// </summary>
     internal static string? TooBigMessage(string file, JsonObject machine)
@@ -641,9 +763,7 @@ public static class ProjectConverter
         var bed = SplitToFit.BedOf(machine);
         var names = string.Join(", ", big.Take(3).Select(p => $"{p.Name} ({p.Size})")) + (big.Count > 3 ? $" and {big.Count - 3} more" : "");
         return (big.Count == 1 ? $"{names} is" : $"{names} are") + $" too big for the U1's {bed[0]:0} × {bed[1]:0} × {bed[2]:0} mm build area. " +
-               (big.Any(p => p.CantSplit == null)
-                   ? $"Convert the project on its own and use Split to fit to cut it into pieces that fit, or cut it yourself with {SlicerName}'s Cut tool, save, and convert again."
-                   : $"Cut it with {SlicerName}'s Cut tool (it can add connectors), save, and convert again.");
+               $"Cut or shrink it in {SlicerName}.";
     }
 
     static string SlicerName => SlicerProfiles.SlicerName;
@@ -884,9 +1004,6 @@ public static class ProjectConverter
         "name", "from", "inherits", "setting_id", "instantiation", "version", "type", "description", "is_custom_defined",
         "compatible_printers", "compatible_printers_condition", "compatible_prints", "compatible_prints_condition",
         "filament_settings_id", "print_settings_id", "printer_settings_id", "filament_colour", "default_filament_colour",
-        // The slicer's command line drops every object of a converted project when this is turned on (found by bisecting):
-        // keep the project's own value. Only per-object cancelling in Fluidd/Mainsail needs it.
-        "exclude_object",
     };
 
     /// <summary>The designer's changes that suit any printer (the rest, like speeds and line widths, belong to the printer).</summary>
@@ -939,18 +1056,55 @@ public static class ProjectConverter
     /// <summary>Each build plate and the filament setting with its bed temperature (0 or none: not for that plate).</summary>
     static readonly Dictionary<string, string> PlateTemp = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Cool Plate"] = "cool_plate_temp", ["Engineering Plate"] = "eng_plate_temp", ["High Temp Plate"] = "hot_plate_temp",
-        ["Textured PEI Plate"] = "textured_plate_temp", ["Textured Cool Plate"] = "textured_cool_plate_temp", ["Supertack Plate"] = "supertack_plate_temp",
+        ["Textured PEI Plate"] = "textured_plate_temp", ["High Temp Plate"] = "hot_plate_temp", ["Engineering Plate"] = "eng_plate_temp",
+        ["Textured Cool Plate"] = "textured_cool_plate_temp", ["Supertack Plate"] = "supertack_plate_temp", ["Cool Plate"] = "cool_plate_temp",
     };
 
-    /// <summary>The first of the designer's plate, your printer's default plate and Textured PEI that every filament can use.</summary>
-    public static string BedType(string designers, string printerDefault, IReadOnlyList<JsonObject> filaments)
+    /// <summary>The bed type when nothing else was picked in the slicer.</summary>
+    public const string YourBed = "Textured PEI Plate";
+
+    /// <summary>
+    /// The bed type to slice with: the one <paramref name="picked"/> in a project of yours, else the one selected in the
+    /// slicer for this printer, else Textured PEI. Never a designer's. Another one only when a filament has no temperature
+    /// for it: the slicer refuses that ("Cool Plate does not support filament 1").
+    /// </summary>
+    public static string BedType(string picked, string machine, IReadOnlyList<JsonObject> filaments)
     {
         bool AllCanUse(string plate) => PlateTemp.TryGetValue(plate, out var key) &&
             filaments.All(f => double.TryParse(S(f[key]), NumberStyles.Float, CultureInfo.InvariantCulture, out var t) && t > 0);
-        // Then any other plate they all have a temperature for, before giving up on one the slicer would refuse.
-        var choices = new[] { designers, printerDefault, "Textured PEI Plate" }.Concat(PlateTemp.Keys).Where(p => p.Length > 0).Distinct().ToList();
-        return choices.FirstOrDefault(AllCanUse) ?? (printerDefault.Length > 0 ? printerDefault : "Textured PEI Plate");
+        return new[] { picked, Slicers.BedFor(machine) ?? "", YourBed }.Concat(PlateTemp.Keys).FirstOrDefault(AllCanUse) ?? YourBed;
+    }
+
+    /// <summary>A plate's own bed type, in a project's model_settings.config.</summary>
+    static readonly Regex PlateBed = new(@"[ \t]*<metadata key=""bed_type"" value=""[^""]*""\s*/>\r?\n?", RegexOptions.Compiled);
+
+    /// <summary>
+    /// A project converted before 0.1.0-alpha.55 has its designer's bed type: this puts yours in (in the copy that's about to
+    /// open in the slicer; saving there keeps it). See <see cref="ProjectStore.HasDesignersBed"/>.
+    /// </summary>
+    public static void UseYourBed(string file)
+    {
+        const string settings = "Metadata/project_settings.config", plates = "Metadata/model_settings.config";
+        JsonObject? cfg;
+        string? model;
+        using (var zip = ZipFile.OpenRead(file)) (cfg, model) = (ReadJson(zip, settings), ReadText(zip, plates));
+        if (cfg == null) return;
+        var n = Arr(cfg["filament_settings_id"]).Count;
+        var filaments = Enumerable.Range(0, n).Select(i => new JsonObject(PlateTemp.Values.Select(k =>
+            KeyValuePair.Create(k, (JsonNode?)JsonValue.Create(Arr(cfg[k]) is var t && i < t.Count ? t[i] : "0"))))).ToList();
+        var bed = BedType("", S(cfg["printer_settings_id"]), filaments);
+        var own = model != null && PlateBed.IsMatch(model);
+        if (S(cfg["curr_bed_type"]) == bed && !own) return;
+        cfg["curr_bed_type"] = bed;
+        using var to = ZipFile.Open(file, ZipArchiveMode.Update);
+        void Put(string name, string text)
+        {
+            to.GetEntry(name)!.Delete();
+            using var w = to.CreateEntry(name, CompressionLevel.Optimal).Open();
+            w.Write(Encoding.UTF8.GetBytes(text));
+        }
+        Put(settings, cfg.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        if (own) Put(plates, PlateBed.Replace(model!, ""));
     }
 
     /// <summary>
@@ -1054,17 +1208,29 @@ public static class ProjectConverter
 
     static bool IsPortable(string key) => Portable.Any(p => p.EndsWith('_') ? key.StartsWith(p, StringComparison.Ordinal) : key == p);
 
+    /// <summary>The flattened printer preset with each known head's real nozzle (Job 13's per-head path).</summary>
+    internal static JsonObject MachineFor(string machine, IReadOnlyList<Nozzle?>? nozzles)
+    {
+        var flat = SlicerProfiles.Flatten("machine", machine);
+        NozzleSetup.Apply(flat, nozzles);
+        return flat;
+    }
+
     public static void ApplyPresets(string step1, string outFile, JsonObject original, string machine, string process, IReadOnlyList<string> filaments,
                                     bool doProcess = true, bool doFilaments = true, Func<string, bool>? onlyKeys = null,
-                                    JsonObject? changes = null)
+                                    JsonObject? changes = null, bool keepBed = false, IReadOnlyList<Nozzle?>? nozzles = null)
     {
         using var src = ZipFile.OpenRead(step1);
         var cfg = ReadJson(src, "Metadata/project_settings.config") ?? throw new InvalidDataException("The project has no settings.");
 
         // Printer: your profile's own settings as they are (the file may carry lists for a printer with other heads).
-        var machineFlat = SlicerProfiles.Flatten("machine", machine);
+        var machineFlat = MachineFor(machine, nozzles);
         foreach (var (k, v) in machineFlat)
             if (!Identity.Contains(k) && v != null && cfg[k] != null && !(v is JsonValue sv && sv.ToString().Length == 0)) cfg[k] = v.DeepClone();
+        // A Bambu printer's own setting, left in by a designer's project. On any other printer the slicer stops with "Unknown
+        // label object id!" at the first filament change when exclude_object is on too (GCode.cpp keeps no label list for it),
+        // and saves no plates. This is why turning labels on once seemed to lose every object.
+        if (cfg["support_object_skip_flush"] != null) cfg["support_object_skip_flush"] = "0";
         // The per-toolhead lists (extruder_type, nozzle_volume_type…) stay as the slicer wrote them in step 1: making
         // nozzle_volume_type one per head leaves the slicer's command line with "nothing to print" (found by bisecting).
 
@@ -1073,8 +1239,11 @@ public static class ProjectConverter
         // (Not touched at all when only the filaments change: a project's process may be one of its own, not a preset.)
         if (doProcess)
         {
-            foreach (var (k, v) in SlicerProfiles.Flatten("process", process))
+            var processFlat = SlicerProfiles.Flatten("process", process);
+            foreach (var (k, v) in processFlat)
                 if ((onlyKeys?.Invoke(k) ?? true) && !Identity.Contains(k) && v != null && cfg[k] is { } have && Differs(v, have)) cfg[k] = Shaped(v, have);
+            // New slices carry per-object labels, so the U1 can skip a part if a print goes wrong. The toolpaths stay the same.
+            if ((onlyKeys?.Invoke("exclude_object") ?? true) && cfg["exclude_object"] is null && processFlat["exclude_object"] is { } ex) cfg["exclude_object"] = ex.DeepClone();
             var changedByDesigner = Arr(original["different_settings_to_system"]).FirstOrDefault() ?? "";
             foreach (var k in changedByDesigner.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 if (IsPortable(k) && original[k] is { } v && cfg[k] is { } have) cfg[k] = Shaped(v, have);
@@ -1116,9 +1285,8 @@ public static class ProjectConverter
             }
         cfg["filament_settings_id"] = new JsonArray(Enumerable.Range(0, n).Select(i => (JsonNode?)JsonValue.Create(filaments[Math.Min(i, filaments.Count - 1)])).ToArray());
 
-        // The build plate: the designer's when every chosen filament has a temperature for it, else your printer's own
-        // (the slicer refuses a plate a filament has no temperature for: "Cool Plate does not support filament 1").
-        cfg["curr_bed_type"] = BedType(S(original["curr_bed_type"]), S(machineFlat["default_bed_type"]), flats);
+        // The bed type: yours, not the designer's. A project of your own (keepBed) keeps the one picked in the slicer.
+        cfg["curr_bed_type"] = BedType(keepBed ? S(original["curr_bed_type"]) : "", machine, flats);
 
         // The designer's colours, and every other per-colour / per-nozzle-type list at the right length (the presets
         // don't carry these; the slicer's defaults are for one filament).
@@ -1162,6 +1330,8 @@ public static class ProjectConverter
                 var bytes = Encoding.UTF8.GetBytes(cfg.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
                 w.Write(bytes);
             }
+            else if (e.FullName == "Metadata/model_settings.config" && !keepBed)
+                w.Write(Encoding.UTF8.GetBytes(PlateBed.Replace(ReadText(src, e.FullName) ?? "", "")));   // nor a plate's own
             else
             {
                 using var r = e.Open();

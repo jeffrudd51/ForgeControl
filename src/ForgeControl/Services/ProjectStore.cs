@@ -20,8 +20,33 @@ public sealed class PlateInfo
     public double LayerHeight { get; set; }
     public double ObjectHeight { get; set; }
     public List<FilamentInfo> Filaments { get; set; } = new();
+    /// <summary>What it last printed well with (since 0.1.0-alpha.55): Print again in the Library uses it. Null = never, or before that.</summary>
+    public PrintedSettings? LastPrint { get; set; }
     /// <summary>Fields this version doesn't use (e.g. "Versions" from 0.8–0.9.1), kept as they are when project.json is rewritten.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>
+/// A plate's last good print: the plate as it was then (its gcode and slicer project, so all its settings) and what was
+/// picked for it. Print again starts from this, on any printer, even when the project was changed or sliced again since.
+/// </summary>
+public sealed class PrintedSettings
+{
+    public DateTime Date { get; set; }
+    public string Printer { get; set; } = "";
+    /// <summary>Relative: the plate's own gcode, or the copy kept in gcode\printed when the plate's differs.</summary>
+    public string Gcode { get; set; } = "";
+    /// <summary>When the slicer project it was sliced from was saved (UTC): finds that version of it. Null = it had none.</summary>
+    public DateTime? ModelSaved { get; set; }
+    /// <summary>Another print profile picked for it ("0.28 Draft"); empty = as sliced.</summary>
+    public string Process { get; set; } = "";
+    public List<FilamentInfo> Filaments { get; set; } = new();
+    public double EstimatedSeconds { get; set; }
+    public double LayerHeight { get; set; }
+    /// <summary>Print with: sliced toolhead → the one it printed from on <see cref="Printer"/>.</summary>
+    public Dictionary<int, int>? Moves { get; set; }
+    public List<int>? FineTools { get; set; }
+    public int? FineHead { get; set; }
 }
 
 public sealed class HistoryEntry
@@ -54,6 +79,18 @@ public sealed class ProjectInfo
     public List<SourceFile> Sources { get; set; } = new();
     /// <summary>The Library collections it's in ("Christmas", "Sam's Requests"), since 0.9.47. A project can be in several.</summary>
     public List<string> Collections { get; set; } = new();
+    /// <summary>What to put right in the slicer before it can print ("Sign is too big for the plate"), from converting it. Null = nothing.</summary>
+    public string? ToFix { get; set; }
+    /// <summary>
+    /// Its slicer project's bed type is the one picked in the slicer (or your default). False for projects from before
+    /// 0.1.0-alpha.55, which were converted with the designer's: see <see cref="ProjectStore.HasDesignersBed"/>.
+    /// </summary>
+    public bool BedChosen { get; set; }
+
+    /// <summary>One plate of it is as it last printed (<see cref="ProjectStore.AsPrinted"/>), not as it is now. Never written back.</summary>
+    [JsonIgnore] public bool IsAsPrinted { get; set; }
+    /// <summary>With <see cref="IsAsPrinted"/>: the slicer project that plate was sliced from, or null.</summary>
+    [JsonIgnore] public string? PrintedModel { get; set; }
 
     [JsonIgnore] public string Folder { get; set; } = "";
     [JsonIgnore] public string FolderName => Path.GetFileName(Folder);
@@ -79,6 +116,14 @@ public sealed class ProjectInfo
 
     /// <summary>Plates printed at least once.</summary>
     [JsonIgnore] public int PrintedPlates => History.Select(h => h.Plate).Distinct().Count(i => i < Plates.Count);
+
+    /// <summary>This plate has printed at least once.</summary>
+    public bool WasPrinted(int plate) => plate >= 0 && plate < Plates.Count && (Plates[plate].LastPrint != null || History.Any(h => h.Plate == plate));
+
+    /// <summary>The printer this plate last printed on, as recorded (it may have been renamed since). Null when it never printed.</summary>
+    public string? LastPrinter(int plate) =>
+        plate < 0 || plate >= Plates.Count ? null
+        : Plates[plate].LastPrint?.Printer ?? History.Where(h => h.Plate == plate).OrderByDescending(h => h.Date).FirstOrDefault()?.Printer;
 }
 
 /// <summary>
@@ -136,7 +181,15 @@ public static class ProjectStore
         {
             if (File.Exists(p.CoverPath)) return;
             var first = p.Plates.Select(x => x.Thumbnail).FirstOrDefault(t => t.Length > 0 && File.Exists(Path.Combine(p.Folder, t)));
-            if (first != null) File.Copy(Path.Combine(p.Folder, first), p.CoverPath);
+            if (first != null) { File.Copy(Path.Combine(p.Folder, first), p.CoverPath); return; }
+            // Nothing sliced yet: the slicer project's own picture.
+            if (SlicerProjectFile(p) is not { } file || !file.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)) return;
+            using var zip = System.IO.Compression.ZipFile.OpenRead(file);
+            var png = zip.GetEntry("Metadata/plate_1.png") ?? zip.GetEntry("Metadata/thumbnail.png") ?? zip.GetEntry("Metadata/plate_1_small.png");
+            if (png == null || png.Length == 0) return;
+            using var from = png.Open();
+            using var to = File.Create(p.CoverPath);
+            from.CopyTo(to);
         }
         catch (Exception e) { Log.Warn($"Couldn't make the cover picture for {p.FolderName}", e); }
     }
@@ -370,6 +423,25 @@ public static class ProjectStore
         return files.FirstOrDefault(HasSettings) ?? files.FirstOrDefault();
     }
 
+    /// <summary>You added the slicer project yourself: its bed type is yours.</summary>
+    public static void SetBedChosen(string folder)
+    {
+        if (Load(folder) is not { BedChosen: false } p) return;
+        p.BedChosen = true;
+        Write(p);
+    }
+
+    /// <summary>
+    /// Its slicer project still has the bed type its designer used (often Cool Plate): converted before 0.1.0-alpha.55 and
+    /// never saved from the slicer since (a save leaves a backup).
+    /// </summary>
+    public static bool HasDesignersBed(ProjectInfo p)
+    {
+        if (p.BedChosen) return false;
+        var backup = Path.Combine(p.Folder, "model", "backup");
+        return !Directory.Exists(backup) || !Directory.EnumerateFiles(backup, "*.3mf").Any();
+    }
+
     /// <summary>Before a slicer file in model\ is replaced: keep it as model\backup\&lt;name&gt; &lt;time&gt;.3mf (last 5).</summary>
     public static void BackupModel(string file)
     {
@@ -377,6 +449,7 @@ public static class ProjectStore
         var dir = Path.Combine(Path.GetDirectoryName(file)!, "backup");
         Directory.CreateDirectory(dir);
         var stem = Path.GetFileNameWithoutExtension(file);
+        KeepPrintedModel(file);
         File.Copy(file, Path.Combine(dir, $"{stem} {DateTime.Now:yyyyMMdd-HHmmss}.3mf"), true);
         foreach (var old in Directory.EnumerateFiles(dir, stem + " *.3mf").OrderByDescending(f => f).Skip(5))
             try { File.Delete(old); } catch { }
@@ -679,6 +752,7 @@ public static class ProjectStore
     public static ProjectInfo ReplacePlateGcode(ProjectInfo p, int index, string newGcode)
     {
         var target = p.PlateGcode(index);
+        KeepPrinted(p.Folder, index);
         var previous = Path.Combine(p.Folder, "gcode", "previous");
         Directory.CreateDirectory(previous);
         if (File.Exists(target)) File.Copy(target, Path.Combine(previous, Path.GetFileName(target)), overwrite: true);
@@ -691,9 +765,152 @@ public static class ProjectStore
         plate.Name = old.Name;
         plate.Thumbnail = old.Thumbnail;
         plate.Extra = old.Extra;
+        plate.LastPrint = old.LastPrint;
         fresh.Plates[index] = plate;
         Write(fresh);
         return fresh;
+    }
+
+    /// <summary>Where a plate's printed gcode is kept once the plate itself has another one.</summary>
+    static string PrintedCopy(PlateInfo plate) => Path.Combine("gcode", "printed", Path.GetFileName(plate.Gcode));
+
+    /// <summary>The plate's gcode is about to be replaced: when it's the one that printed well, it's kept for Print again.</summary>
+    static void KeepPrinted(string folder, int index)
+    {
+        if (Load(folder) is not { } p || index >= p.Plates.Count) return;
+        var plate = p.Plates[index];
+        var file = p.PlateGcode(index);
+        if (plate.LastPrint is not { } last || !string.Equals(last.Gcode, plate.Gcode, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) return;
+        var copy = PrintedCopy(plate);
+        Directory.CreateDirectory(Path.Combine(folder, "gcode", "printed"));
+        File.Copy(file, Path.Combine(folder, copy), overwrite: true);
+        last.Gcode = copy;
+        Write(p);
+    }
+
+    /// <summary>The same moment, give or take what a file system rounds off.</summary>
+    static bool SameTime(DateTime a, DateTime b) => Math.Abs((a - b).TotalSeconds) < 2;
+
+    static string PrintedModelPath(string folder, DateTime saved) =>
+        Path.Combine(folder, "model", "printed", $"{saved:yyyyMMdd-HHmmss}.3mf");
+
+    /// <summary>A slicer project in model\ is about to be replaced: when a plate last printed from it, that version is kept.</summary>
+    static void KeepPrintedModel(string file)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(Path.GetDirectoryName(file))!;
+            var saved = File.GetLastWriteTimeUtc(file);
+            if (Load(folder) is not { } p || p.Plates.Select(x => x.LastPrint?.ModelSaved).FirstOrDefault(t => t is { } at && SameTime(at, saved)) is not { } then) return;
+            var copy = PrintedModelPath(folder, then);
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy, overwrite: true);
+        }
+        catch (Exception e) { Log.Warn($"Couldn't keep the version of {Path.GetFileName(file)} that printed", e); }
+    }
+
+    /// <summary>The slicer project saved at that moment: still in model\, or kept when it was replaced.</summary>
+    static string? ModelSavedAt(string folder, DateTime saved)
+    {
+        var dir = Path.Combine(folder, "model");
+        if (!Directory.Exists(dir)) return null;
+        var kept = PrintedModelPath(folder, saved);
+        if (File.Exists(kept)) return kept;
+        var backup = Path.Combine(dir, "backup");
+        return Directory.EnumerateFiles(dir, "*.3mf").Concat(Directory.Exists(backup) ? Directory.EnumerateFiles(backup, "*.3mf") : [])
+            .Where(f => !IsSlicedExport(f)).FirstOrDefault(f => SameTime(File.GetLastWriteTimeUtc(f), saved));
+    }
+
+    /// <summary>
+    /// The project with this plate as it last printed well (its gcode, filaments and slicer project then), for Print again:
+    /// everything that plans and slices a print works on it as on any project. The project itself when nothing was kept
+    /// (printed before 0.1.0-alpha.55). <paramref name="remote"/>: a client's view of the server's project (no files here).
+    /// </summary>
+    public static ProjectInfo AsPrinted(ProjectInfo p, int plate, bool remote = false)
+    {
+        if (p.IsAsPrinted || plate < 0 || plate >= p.Plates.Count || p.Plates[plate].LastPrint is not { } last) return p;
+        if (!remote && PrintedFile(p, plate) == null) return p;
+        var view = JsonSerializer.Deserialize<ProjectInfo>(JsonSerializer.Serialize(p, Json), Json)!;
+        (view.Folder, view.IsAsPrinted) = (p.Folder, true);
+        var pl = view.Plates[plate];
+        (pl.Gcode, pl.Filaments) = (last.Gcode, last.Filaments);
+        if (last.EstimatedSeconds > 0) pl.EstimatedSeconds = last.EstimatedSeconds;
+        if (last.LayerHeight > 0) pl.LayerHeight = last.LayerHeight;
+        pl.WeightG = last.Filaments.Sum(f => f.WeightG);
+        if (!remote && last.ModelSaved is { } saved) view.PrintedModel = ModelSavedAt(p.Folder, saved);
+        return view;
+    }
+
+    /// <summary>The gcode a plate last printed well with, or null when it isn't kept (printed before 0.1.0-alpha.55).</summary>
+    public static string? PrintedFile(ProjectInfo p, int plate)
+    {
+        if (plate < 0 || plate >= p.Plates.Count || p.Plates[plate].LastPrint is not { Gcode.Length: > 0 } last) return null;
+        var file = Path.Combine(p.Folder, last.Gcode);
+        return File.Exists(file) ? file : null;
+    }
+
+    /// <summary>
+    /// A print of this plate ended well: the plate as it was when it was sent, and what was picked for it, are saved for
+    /// Print again. Files changed while it printed aren't what printed: the versions before them are looked at, and when
+    /// they're gone nothing is saved.
+    /// </summary>
+    internal static void RememberPrint(ProjectInfo p, int index, string printer, RunPlate ran)
+    {
+        if (ran.Started is not { } started) return;
+        var sentAt = started.ToUniversalTime();
+        var plate = p.Plates[index];
+        var last = ran.Again && PrintedFile(p, index) != null ? plate.LastPrint : null;   // again: the plate stays the one that's kept
+        if (last == null)
+        {
+            bool AsSent(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) <= sentAt;
+            var own = p.PlateGcode(index);
+            var copy = PrintedCopy(plate);
+            var copyPath = Path.Combine(p.Folder, copy);
+            var isOwn = AsSent(own);
+            if (!isOwn)
+            {
+                var previous = Path.Combine(p.Folder, "gcode", "previous", Path.GetFileName(own));
+                if (!AsSent(previous)) return;
+                Directory.CreateDirectory(Path.GetDirectoryName(copyPath)!);
+                File.Copy(previous, copyPath, overwrite: true);
+            }
+            var was = isOwn ? null : PlateImporter.Read([copyPath]).FirstOrDefault();
+            last = new PrintedSettings
+            {
+                Gcode = isOwn ? plate.Gcode : copy,
+                Filaments = was?.Filaments ?? plate.Filaments,
+                EstimatedSeconds = was?.EstimatedSeconds ?? plate.EstimatedSeconds,
+                LayerHeight = was?.LayerHeight ?? plate.LayerHeight,
+                ModelSaved = ModelFor(p, index, isOwn ? own : copyPath, sentAt),
+            };
+            // The plate's own gcode is the one that printed: an older kept copy isn't needed.
+            if (isOwn && File.Exists(copyPath)) try { File.Delete(copyPath); } catch { }
+        }
+        (last.Date, last.Printer, last.Process) = (DateTime.Now, printer, ran.Process ?? "");
+        (last.Moves, last.FineTools, last.FineHead) = (ran.Moves, ran.FineTools, ran.FineHead);
+        plate.LastPrint = last;
+        // Kept slicer projects no plate last printed from any more.
+        var kept = Path.Combine(p.Folder, "model", "printed");
+        if (Directory.Exists(kept))
+            foreach (var f in Directory.EnumerateFiles(kept, "*.3mf"))
+                if (!p.Plates.Any(x => x.LastPrint?.ModelSaved is { } t && string.Equals(PrintedModelPath(p.Folder, t), f, StringComparison.OrdinalIgnoreCase)))
+                    try { File.Delete(f); } catch { }
+    }
+
+    /// <summary>When the slicer project this gcode was sliced from was saved; one replaced while it printed is kept.</summary>
+    static DateTime? ModelFor(ProjectInfo p, int index, string gcode, DateTime sentAt)
+    {
+        var (file, _) = Reslicer.FindProject(p, index, GcodeSettings.Read(gcode));
+        if (file != null && File.GetLastWriteTimeUtc(file) <= sentAt) return File.GetLastWriteTimeUtc(file);
+        var backup = Path.Combine(p.Folder, "model", "backup");
+        var before = !Directory.Exists(backup) ? null
+            : Directory.EnumerateFiles(backup, "*.3mf").Where(f => File.GetLastWriteTimeUtc(f) <= sentAt).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        if (before == null) return null;
+        var saved = File.GetLastWriteTimeUtc(before);
+        var copy = PrintedModelPath(p.Folder, saved);
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(before, copy, overwrite: true);
+        return saved;
     }
 
     /// <summary>A plate sliced again (Slicer tab): its new gcode as <see cref="ReplacePlateGcode"/>, and its new picture.</summary>
@@ -744,7 +961,7 @@ public static class ProjectStore
 
     /// <summary>A new project made straight from sliced files: nothing has to be printed first.</summary>
     public static ProjectInfo CreateFromPlates(string root, string name, IReadOnlyList<ImportedPlate> plates,
-                                               IEnumerable<string> modelFiles, string notes)
+                                               IEnumerable<string> modelFiles, string notes, string? toFix = null)
     {
         Directory.CreateDirectory(root);
         var number = NextNumber(root);
@@ -753,13 +970,15 @@ public static class ProjectStore
         Directory.CreateDirectory(folder);
         try
         {
-            var p = new ProjectInfo { Name = name.Trim(), Number = number, Created = DateTime.Now, Folder = folder };
+            var p = new ProjectInfo { Name = name.Trim(), Number = number, Created = DateTime.Now, Folder = folder, BedChosen = true,
+                                      ToFix = string.IsNullOrWhiteSpace(toFix) ? null : toFix.Trim() };
             AddPlates(p, plates);
             var models = modelFiles.Where(File.Exists).ToList();
             if (models.Count > 0)
             {
                 Directory.CreateDirectory(Path.Combine(folder, "model"));
                 foreach (var m in models) File.Copy(m, Path.Combine(folder, "model", Path.GetFileName(m)), overwrite: true);
+                EnsureCover(p);
             }
             var sb = new StringBuilder(p.Plates.Count == 0
                 ? $"# {p.Name}\n\nMade {DateTime.Now:yyyy-MM-dd} from a slicer project, not sliced yet.\n\n"
@@ -771,6 +990,7 @@ public static class ProjectStore
                   .Append(string.Join(", ", pl.Filaments.Select(f => $"T{f.Tool} {f.Label} {f.Color}")))
                   .Append('\n');
             }
+            if (p.ToFix != null) sb.Append("\nTo fix in the slicer before printing: ").Append(p.ToFix).Append('\n');
             if (!string.IsNullOrWhiteSpace(notes)) sb.Append('\n').Append(notes.Trim()).Append('\n');
             File.WriteAllText(Path.Combine(folder, "notes.md"), sb.Append('\n').ToString());
             return p;
@@ -787,18 +1007,21 @@ public static class ProjectStore
     /// Re-reads project.json first so a change made meanwhile isn't overwritten.
     /// </summary>
     public static void RecordPrint(string folder, int plate, string printer, double seconds, double filamentMm, string gcode,
-                                   IReadOnlyDictionary<int, int>? moves = null)
+                                   RunPlate? ran = null)
     {
         var p = Load(folder);
         if (p == null) return;
-        var fils = plate >= 0 && plate < p.Plates.Count ? p.Plates[plate].Filaments : new();
+        var fils = plate >= 0 && plate < p.Plates.Count ? (ran is { Again: true } ? p.Plates[plate].LastPrint?.Filaments : null) ?? p.Plates[plate].Filaments : new();
         p.History.Add(new HistoryEntry
         {
             Date = DateTime.Now, Printer = printer, PrintSeconds = Math.Round(seconds),
             FilamentMm = Math.Round(filamentMm), Gcode = gcode, Plate = plate,
             // From the spools it printed from (they're still on those heads as it finishes).
-            Cost = fils.Count > 0 ? Costing.ForPrint(Costing.Printer(printer), fils, moves) : null,
+            Cost = fils.Count > 0 ? Costing.ForPrint(Costing.Printer(printer), fils, ran?.Moves) : null,
         });
+        if (ran != null && plate >= 0 && plate < p.Plates.Count)
+            try { RememberPrint(p, plate, printer, ran); }
+            catch (Exception e) { Log.Warn($"{p.FolderName}: couldn't keep what plate {plate + 1} printed with", e); }
         Write(p);
         File.AppendAllText(Path.Combine(folder, "notes.md"),
             $"## {DateTime.Now:yyyy-MM-dd} · {printer} · {Fmt(seconds)}\n{(p.Plates.Count > 1 ? p.PlateLabel(plate) + "\n" : "")}\n");

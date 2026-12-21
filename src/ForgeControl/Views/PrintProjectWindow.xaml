@@ -86,6 +86,7 @@
                 </DockPanel>
                 <TextBlock x:Name="ProjectInfo" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 <TextBlock x:Name="ProjectHistory" Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="AgainNote" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
                 <ComboBox x:Name="PlateBox" Margin="0,8,0,0" HorizontalAlignment="Left" MinWidth="240"
                           SelectionChanged="Plate_Changed" Visibility="Collapsed"/>
             </StackPanel>

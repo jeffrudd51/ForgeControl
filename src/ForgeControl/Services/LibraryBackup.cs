@@ -430,6 +430,10 @@ public static class LibraryBackup
         var plate = JsonSerializer.Deserialize<PlateInfo>(JsonSerializer.Serialize(src, Json), Json)
                     ?? throw new InvalidOperationException("That plate can't be read.");
         plate.Gcode = $"gcode\\{gname}";
+        // What it last printed with stays when that's this same gcode; another kept copy isn't in here.
+        if (plate.LastPrint is { } last)
+            if (string.Equals(last.Gcode, src.Gcode, StringComparison.OrdinalIgnoreCase)) last.Gcode = plate.Gcode;
+            else plate.LastPrint = null;
 
         var picture = src.Thumbnail.Length > 0 ? Path.Combine(source.Folder, src.Thumbnail.Replace('/', '\\')) : Path.Combine(source.Folder, "cover.png");
         if (File.Exists(picture))

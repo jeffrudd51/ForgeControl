@@ -19,6 +19,7 @@ public static class HelpText
             "💡: turns the chamber light on or off. It comes on by itself before a filament load or unload. Pressed while one is running, it says \"On after the current unload\" and switches when the printer is free.",
             "Screen (next to Details): opens the printer's touch screen, live, in your browser, where you can use it as if you were standing at the printer.",
             "Pause / Resume / Cancel: Cancel asks first, since a cancelled print can't be resumed.",
+            "Skip a part… (beside Pause, while printing or paused): the plate from above and the parts as a list. Pick the failed part and click Skip this part: it is left out and the rest of the plate carries on. A skipped part can't be brought back; the last part left can't be skipped, so cancel the print instead. The button needs a file with object labels (from the slicer with Exclude object on): files without them don't show it. The same map is on the phone page (tap a part, then tap twice to skip).",
             "Cameras pause while the window is minimised and while the Library is open, to save the printers' Wi-Fi.",
             "Rearranging: drag a printer's card (by its camera or any spot that isn't a button) onto another card, and it takes that place. Each PC keeps its own order.",
         }),
@@ -29,6 +30,13 @@ public static class HelpText
             "Temperatures: set or turn off each heater, or Cool down. Locked while printing.",
             "Console & macros: send G-code or run a macro (it asks first while printing, and for restarts). M112 never waits.",
             "MultiACE and Firmware Config (top right): open the printer's own MultiACE page (printers with an ACE) and the extended firmware's settings page in your browser.",
+        }),
+        new("Anycubic Kobra printers (experimental)", new[]
+        {
+            "Supported: Anycubic Kobra printers running the Rinkhals custom firmware (github.com/rinkhals-community/Rinkhals): Kobra 2 Pro, Kobra 3, 3 Max, 3 V2, S1 and S1 Max, each on the stock Anycubic firmware Rinkhals lists for it. The Kobra X can't run Rinkhals, so it doesn't work. Installing Rinkhals is the owner's choice and at their own risk; an Anycubic firmware update removes it, so turn automatic updates off.",
+            "Add one: ⚙ Settings → Printers & Library → Edit printers…, pick Anycubic Kobra (Rinkhals), and give the printer's address (printer.local or its address). Moonraker port 7125 and web port 80 stay as they are. Not tried on a real printer yet: the card, slots and checks have been tested only on recorded data.",
+            "What works: live status (job, progress, temperatures and the nozzle), the camera from Rinkhals' MJPEG stream, the ACE slots in units of 4 (ACE 1, ACE 2) read-only, with material, colour and which tool points at each (\"T0 → ACE 1 slot 1\"), the nozzle check, the filament check for the one colour in the Print window, sending a single-colour print, pause / resume / cancel, and Save a printer report.",
+            "What doesn't: MultiACE's slot actions (load, unload, eject, lock, dryer, slot editing), colours (single-colour prints only for now), the calibration wizard and tests, Z offset, MultiACE updates and settings, Firmware Config, the WebRTC and USB camera pick, Skip a part, and re-slicing another printer's plate. Those buttons are hidden or say \"This printer doesn't offer that.\"; a plate for another printer model or with more than one colour is refused before it is sent.",
         }),
         new("ACE slots and dryer", new[]
         {
@@ -55,7 +63,8 @@ public static class HelpText
         }),
         new("Library cards", new[]
         {
-            "Click a card: a single-plate project opens its Print window; a multi-plate one opens the project window with every plate.",
+            "Click a card: a project you haven't printed yet opens in Forge Slicer, so you can set it up before its first print. One you have printed opens its Print window with the settings it last printed with, or its plates when it has several. Right-click, Print options… opens that window for the project as it is now.",
+            "Print again (on a card or plate that has printed): opens the Print window with the settings it last printed with. Pick the printer, and if the filaments loaded there don't match, pick which toolhead to print from. If you changed the project since, print the changed version is a link there.",
             "Projects are always in number order (1, 2, 3…). The search box says how many saved prints there are; search also finds collection names.",
             "Collections (right-click a card): tick the collections it's in, or New collection… to start one (Christmas, Gifts, Sam's Requests…). A project can be in several.",
             "Several at once: Select (or Ctrl+click a card), tick the projects (All shown ticks every one on screen; ticks stay while you open other folders), then Add to collection or Take out of collection. Done ends it.",
@@ -73,7 +82,8 @@ public static class HelpText
             "New project: pick sliced files (.gcode.3mf or .gcode). Each plate's picture, name, time, weight and filaments are read from the file; plates sliced for another printer are flagged.",
             "Projects for other printers: a MakerWorld, Printables, Bambu Studio or OrcaSlicer .3mf converts for the U1 first, with your own presets: your printer, a U1 process, and one of your filaments per colour. Plates laid out for a bigger bed, or with parts running into each other, are arranged for the U1's bed (the way the slicer's Arrange does) when the designer's layout won't slice.",
             "Painted models: Split by colour in the Convert window cuts a painted model into parts of one colour, each on a plate of its own colour, with pegs where there is room and glue for the rest. Look at the pictures, then use the parts or keep it painted. A big model can take up to about 15 minutes.",
-            "Too big for the bed: the Convert window names any model bigger than the U1's build area. Split to fit cuts it into pieces that fit, with pin holes across each cut (print the pins plate too and glue them in), and puts the extra pieces on new plates. It works on single-part, single-colour models; for anything else, Open in Forge Slicer and use its Cut tool.",
+            "Too big for the bed: the Convert window names any model bigger than the U1's build area. Convert it as it is, and cut it with Forge Slicer's Cut tool (it can add connectors) or shrink it when you want to print it.",
+            "Something to fix: a model that's too big for the bed, or hangs off its plate, doesn't stop a conversion. The project is added, the plates that do slice are ready, and its card says Fix in the slicer (hold the mouse on it to see what). Click the card to open it, put it right and print.",
             "Converting: ForgeControl moves the objects onto the U1's plates, Forge Slicer loads your printer, the presets go in and every plate is sliced. The designer's supports, infill, walls and brim come along; speeds and layer height come from your process.",
             "More than 4 colours: a plate needing more than 4 at once is marked (a U1 can't print it in one go). Colours 5 and up print from a free toolhead with the same material.",
             "Several files at once: picking several in New project, or a mix of projects and sliced files, opens the import list with them ticked.",
@@ -123,10 +133,11 @@ public static class HelpText
         }),
         new("Slicer tab", new[]
         {
+            "Bed type: prints use the bed type selected in Forge Slicer for that printer, and Textured PEI when none is. A downloaded project's own bed type is never used. To use another, pick it in the slicer.",
             "Where it is: the Slicer tab appears when Forge Slicer is set up on this PC. The slicer runs inside the tab, next to your printers, so you can save and print without another window.",
             "It starts by itself when ForgeControl starts, hidden. The tab shows it after a few seconds, and the status line counts the seconds. If the slicer closes, open the tab again to start it.",
             "Save: a bar above the slicer says where the file went. Add to Library makes it a Library project with the name you choose, and later saves of it go to the Library too. Without it, the file stays where the slicer saved it.",
-            "Print in the slicer keeps the plate in your Library first. When the printer picked in the slicer is free and every filament it needs is loaded (with enough on the spool), it prints there straight away: clear the bed before you click, as the bar above the slicer says. Otherwise the print window opens, where you pick the printer, the toolheads and their spools. If no Library folder is chosen yet, it asks you to choose one first.",
+            "Print in the slicer keeps the plate in your Library first. Then it prints straight away on the printer picked in the slicer, with nothing to confirm: clear the bed before you click, as the bar above the slicer says. It only stops when it has to, and that bar says why: a busy printer (Add to queue), or a toolhead that's empty or holds another material (Print anyway). If no Library folder is chosen yet, it asks you to choose one first.",
             "Calibration: the calibration wizard opens over this tab. Its temperature, flow and pressure advance tests are set up here, and the wizard prints them on the toolhead you are testing.",
         }),
         new("Calibration wizard (Tools → Calibration wizard…)", new[]
@@ -166,10 +177,21 @@ public static class HelpText
         {
             "Process settings wizard: pick a layer height, what matters most (best looking, balanced, fastest), how strong, and supports, ironing and brim. It shows what it changes, built on Snapmaker's own U1 preset for that height, and saves a named process preset (synced to your other PCs).",
             "Filament swatch: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.",
-            "Make something: a window with a picture and a line for each one: a name plate (letters, and a border, in a second color from another toolhead if you like), a box with a lid (and a label on its front), a keyring, a cookie cutter, words on one of your models, a photo as a panel for the light, or a model made from a photo. Pick one and its own window opens. Sizes are sliders; the picture shows the spools' colors.",
+            "Make something: a window with a picture and a line for each one: a name plate (letters, and a border, in a second color from another toolhead if you like), a box with a lid (and a label on its front), a keyring, a cookie cutter, Gridfinity bins, a drawer tray, a QR code sign, a city map, a terrain map, a jigsaw puzzle, gears, a screw-top jar, bolts and nuts, spool helps, filament painting, words on one of your models, a photo as a panel for the light, or a model made from a photo. Pick one and its own window opens. Sizes are sliders; the picture shows the spools' colors.",
             "Box: the lid drops in, or tick Hinged for a lid on a hinge along the back. Its knuckles print with the box and the lid; push a piece of 1.75 mm filament through them as the pin and trim the ends.",
             "Keyring: raised words on a rounded tag with a loop at the top. Push a split ring through the loop.",
-            "Cookie cutter: pick round, heart or star, the width, the wall and the height. It has a lip to press, and an optional name on a tab outside the cutting line, so the dough is not marked.",
+            "Cookie cutter: pick round, heart or star, the width, the wall and the height. It has a wide lip to press; turn it over to cut.",
+            "Gridfinity: storage bins on the open Gridfinity grid (42 mm squares). Print a baseplate for the drawer or shelf, then bins that stand in it and stack on each other. Choose the squares, the height in 7 mm steps, compartments, a shelf for a label, a curved front, and holes for 6 × 2 mm magnets.",
+            "Drawer tray: measure the inside of the drawer and type it in. A drawer bigger than the bed is filled with several trays of the same size; the line under the picture says how many to print.",
+            "Jigsaw puzzle: 2 to 12 pieces each way, rectangle or round, printed put together with a small gap so the pieces come off separate. Words on top go in a second color, from a second toolhead. A tray prints beside it.",
+            "Gears: straight, helical or herringbone teeth, with a second gear that meshes. Gears mesh when they have the same tooth size (module); the window says how far apart their centers go.",
+            "Screw-top jar: a round jar and its lid, the lid printed top down beside it. The window says how wide the mouth is.",
+            "Bolts, nuts and washers: metric, M3 to M20. Play takes a little off the thread so printed parts turn; 0.2 mm suits most printers.",
+            "Spool helps: a clip that pushes onto a spool's side and holds the filament's end, or an adapter for the spool's hole, for a rod or a 608 skate bearing.",
+            "QR code sign: guests scan it to join your Wi-Fi, or it opens a link or shows a text. It needs two colors: a light plate and a dark code. Scan the picture in the window with your phone to try it first. ForgeControl doesn't keep the password, but anyone who can scan the sign can join the network.",
+            "City map: type an address, a town, or a latitude and longitude and click Get the map. It comes from OpenStreetMap (© OpenStreetMap contributors), which the place you type is sent to. Buildings stand at their real heights where the map has them; a second toolhead prints the streets and water. The sea is left bare.",
+            "Terrain map: type an address, a town, or a latitude and longitude and click Get the map. The place is sent to OpenStreetMap to find it; the height tiles come from Mapzen Terrain Tiles (USGS, SRTM and others). Pick the area, the size, the height scale and a base; contour lines rise 0.4 mm every so many metres, and contour lines or the ground above a height (snow) can print in a second color from the second toolhead.",
+            "Filament painting: pick a photo, the width, base and layer height, and 2 to 4 filaments with a toolhead and preset each. Dark parts stay low and light parts rise, printed flat in thin layers. Each filament prints from its own toolhead, so there are no color changes. See-through is how far light goes through a filament: 1 mm for a dark color, 3 mm for white.",
             "Words on a model: choose a binary STL, its height, the words and where they go (top or front). The words stand out 0.4 to 3 mm. The file on disk does not change: the window makes a copy with the words.",
             "Lithophane: a photo becomes a thin panel, thick where the photo is dark and thin where it is light, with a 4 mm frame and a foot. Print it in one color, then hold it in front of a lamp. A taller layer height (0.2 mm) shows the picture well.",
             "Photo to model: one photo of a toy, a broken part or a drawing becomes a model. This uses the 3D generator (Settings → Claude → 3D generator): this PC's graphics card, or a server with a bigger card, which also uses optional back, left and right pictures. It takes one to four minutes. Type a change to make a new version from the last picture, and name the whole thing in the change (\"a fox toy, with bigger ears\"), so it stays the same subject. The earlier versions stay in the Version list.",

@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/jeffrudd51/ForgeControl?include_prereleases&label=release)](https://github.com/jeffrudd51/ForgeControl/releases) [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)](https://www.microsoft.com/windows/windows-11)
 
-**A native Windows 11 app for Snapmaker U1 printers and their Anycubic ACE 2 Pro units.**
+**A native Windows 11 app for Snapmaker U1 printers, their Anycubic ACE 2 Pro units, and Anycubic Kobra printers on Rinkhals (experimental).**
 
 ForgeControl shows every printer live on one screen: the camera, the toolheads, the ACE slots and the spools in them.
 It keeps a Library of the prints worth keeping, queues multi-plate projects across printers, measures and saves each
@@ -176,15 +176,45 @@ any PC.
 - **MultiACE updates:** when a newer MultiACE is out (checked about every 12 hours), the printer card shows
   "MultiACE x available". Click it to install, while the printer is idle.
 
+## Anycubic Kobra printers (experimental)
+
+ForgeControl can also show and print to an Anycubic Kobra when the printer runs the
+[Rinkhals](https://github.com/rinkhals-community/Rinkhals) custom firmware. **This has not been tried on a real printer
+ yet**: the status, slot and filament-check code has only been tested against recorded data.
+
+- **Printers:** the models Rinkhals supports: Kobra 2 Pro, Kobra 3, 3 Max, 3 V2, S1 and S1 Max, each on the stock
+  Anycubic firmware that Rinkhals lists for it. The Kobra X can't run Rinkhals, so it doesn't work. Installing Rinkhals
+  is the owner's choice and at their own risk; an Anycubic firmware update removes it, so turn automatic updates off.
+- **Add it:** in ⚙ Settings → Printers & Library → Edit printers… pick **Anycubic Kobra (Rinkhals)** for the printer
+  and give its address (`printer.local` or the printer's address); Moonraker port 7125 and web port 80 stay as they
+  are. Its printer preset comes from what the printer reports ("Anycubic Kobra S1 0.4 nozzle").
+- **What works:** live status (job, progress, temperatures and the nozzle), the camera from Rinkhals' MJPEG stream,
+  the ACE slots in units of 4 (ACE 1, ACE 2) with material, colour and which tool points at each ("T0 → ACE 1 slot
+  1"), the nozzle check (a file sliced for another nozzle is refused before upload), the filament check for the one
+  colour in the Print window (T0 against the gate its tool points at), and sending a single-colour print uploaded to
+  Moonraker; pause, resume and cancel use the same Moonraker calls. **Save a printer report** in the printer window
+  works too.
+- **What doesn't:** the ACE slots are read-only (no load, unload, eject, lock, dryer or slot editing: those say "This
+  printer doesn't offer that"). Colour changes aren't set up yet, so only single-colour prints are sent, and a plate
+  sliced for another printer model is refused (a Kobra takes only gcode sliced for its own model; a U1 plate is never
+  re-sliced for it). The U1-only features are hidden: the calibration wizard and tests, Z offset, MultiACE updates and
+  settings, Firmware Config, the WebRTC and USB camera pick, and Skip a part.
+
 ## The Slicer tab
 
+It opens on **Prepare**. **Bed type:** ForgeControl uses the one selected in the slicer for that printer, and Textured PEI
+when none is. A downloaded project's own bed type is never used.
+
 Forge Slicer runs inside the tab, next to your printers, so you can save and print without another window. It is
-based on **OrcaSlicer 2.5.3**, the newest stable release of OrcaSlicer when this version was built, with
+based on **OrcaSlicer 2.5.4**, the newest stable release of OrcaSlicer when this version was built, with
 ForgeControl's own name, colours and U1 presets. It is not a separate program: it comes with ForgeControl, and it is
-already set up for your printers. It starts
+already set up for your printers. Its updates come with ForgeControl's, so it never asks you to download another slicer.
+It starts
 by itself when ForgeControl starts, hidden; the tab shows it after a few seconds. A bar above the slicer says where
 the file went. **Add to Library** makes it a Library project (later saves of it go there too). **Print in the slicer**
-keeps the plate in your Library first and opens the print window. The calibration wizard opens in the pane on the
+keeps the plate in your Library, then prints it straight away on the printer picked in the slicer. There is nothing to
+confirm, so clear the bed before you click. If the printer is busy, or a toolhead is empty or holds another material,
+the bar says so and gives you one button: **Add to queue** or **Print anyway**. The calibration wizard opens in the pane on the
 right, with this tab beside it, and prints a test as soon as its checks pass.
 
 ## The Library
@@ -219,6 +249,12 @@ Each card shows the preview, how often it was printed, its filament colors and, 
 "10 plates · 3 printed". Projects are always in number order. The search box says how many saved prints there are; it
 also finds collection names.
 
+**Click a card** you haven't printed yet and it opens in Forge Slicer, so you can get its settings right first. Print it
+from there, and what it printed with is kept in the project. After that the card has **Print again**: the print window
+opens with those same settings, and you pick the printer. If the filaments loaded there don't match, pick which toolhead
+to print from. If the project was changed since, **print the changed version** is a link in that window. A project with
+several plates has **Print again** on each plate that printed.
+
 **Collections:** right-click a card → **Collections** to tick the ones it's in, or **New collection…** (a project can
 be in several; kept in its `project.json`). The Library shows each collection first, A–Z, as a folder with its
 projects' pictures, then the projects that aren't in one. Click a folder to open it; **All projects** goes back.
@@ -230,6 +266,8 @@ projects' pictures, then the projects that aren't in one. Click a folder to open
   Forge Slicer puts it back into the project (the previous one goes to `model\backup`, last 5) and **Save As** with a
   new name offers a new Library project. The next time a plate is printed, it's made again from the saved project, so
   what you changed is what prints.
+- **Print options…** opens the Print window (or the project's plates), to pick another printer, toolhead or print
+  profile.
 - **Move to #…** gives a project another number; the ones between shift by one (moving #10 to #12 makes #11 → #10 and
   #12 → #11), folders renamed to match. Not while a project in that range has a queue or a print in progress.
 - **Export…** saves the project as one `.forgecontrol` file (a zip: `project.json`, the plates' gcode and pictures,
@@ -262,15 +300,14 @@ your own presets:
   the project's `model` folder, so **Open in Forge Slicer** works for tweaks.
 - **Painted models:** **Split by colour** in the Convert window cuts a painted model into parts of one colour, each on
   a plate of its own colour. Pegs join the parts where there is room, and the rest are glued.
-- **Too big for the bed:** the Convert window names any model bigger than the U1's build area. **Split to fit** cuts
-  it into pieces that fit, with pin holes across each cut, and puts the extra pieces on new plates (print the pins
-  plate too and glue them in). It works on single-part, single-colour models; for anything else, use Forge Slicer's
-  own Cut tool.
+- **Too big, or off the plate:** it doesn't stop the conversion, one at a time or in bulk. The project goes into the
+  Library with every plate that slices, and its card says **Fix in the slicer** (hold the mouse on it to see what).
+  Click the card when you want to print it, and cut, shrink or move the model there.
 - A plate that needs more than 4 colours at once is marked: a U1 can't print it in one go. A plate whose colour is
   the project's 5th or later (T4 and up) prints from a free toolhead with the same material, as with any Library
   plate.
-- Objects can't be cancelled one by one (Klipper's exclude-object) in converted plates: the slicer's command line
-  drops the objects of a converted project when that's on.
+- Converted plates label their parts, so a part that fails can be skipped while the rest of the plate prints (see
+  **Skip a part…** on the printer card). Plates converted by an older version have no labels.
 - Projects saved by other OrcaSlicer-family programs (Snapmaker Orca, Meshory's output, Anycubic Slicer Next…) are
   tidied first, the way opening and saving them in Forge Slicer would.
 
@@ -292,7 +329,8 @@ plates as needed. Bare models print in one filament with the process you choose.
 
 ### Printing from the Library
 
-Click a single-plate card, or a plate in a project, to open its Print window:
+Click **Print again** (or a card or plate that has printed) for the settings it last printed with, or right-click a
+card → **Print options…** for the project as it is now:
 
 1. **Printer:** a busy one can still be picked, for **Add to queue**.
 2. **Filament:** per toolhead, what the plate needs against what's loaded. The **material** must match (⚠
@@ -320,7 +358,7 @@ Click a single-plate card, or a plate in a project, to open its Print window:
 
 ### Multi-plate projects and the queue
 
-- Click a multi-plate card for the project window: every plate with its status (not printed, printed when and where,
+- Click a multi-plate card that has printed (or right-click → **Print options…**) for the project window: every plate with its status (not printed, printed when and where,
   printing, waiting), and what its filament cost (and what that project has cost so far).
 - **Tick several plates → Start** to run them across printers: they wait in the project's pool for "any free
   printer", longest first, and each free printer takes the next. **Print with** is chosen per printer here, and only
@@ -390,7 +428,7 @@ The list is kept on the server; paired PCs show the same.
 ## Tools
 
 **Tools** in the top bar holds the calibration wizard, the single tests, the process wizard, the filament path
-calibration and the small model makers.
+calibration, the filament swatch and **Make something**.
 
 - **Calibration wizard…**: every filament test in order, for one spool. See
   [Calibrating a filament](#calibrating-a-filament).
@@ -409,10 +447,29 @@ calibration and the small model makers.
   Klipper when all are done. Needs the newer MultiACE firmware.
 - **Filament swatch…**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
   ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.
-- **Name plate…** and **Box with lid…**: a name plate (letters, and a border, in a second color from another toolhead
-  if you like) or a box with a drop-in or hinged lid (its knuckles print with the box and the lid; push a piece of
-  1.75 mm filament through them as the pin). Sizes are sliders and the picture shows the spools' colours. **Make it**
-  lays it out and slices it with your presets; then Print, or Open in Forge Slicer to change anything first.
+- **Make something…**: a window with a picture of each thing it makes: a name plate, a box with a lid (drop-in or
+  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane, or a model made from a photo.
+  Each opens its own window with the sizes and a preview. Also:
+  - **Gridfinity**: bins and baseplates on the open Gridfinity grid, with compartments, a label shelf, a curved front and
+    magnet holes. They fit other people's Gridfinity prints.
+  - **Drawer tray**: type the drawer's size; a big drawer is filled with equal trays, and it says how many to print.
+  - **QR code sign**: for your Wi-Fi or a link, in two colors. Try the picture with your phone before you print it.
+  - **Jigsaw puzzle**: printed put together, with words in a second color and a tray.
+  - **Gears**: straight, helical or herringbone, with a second gear that meshes.
+  - **Screw-top jar**: a round jar with a lid that screws on.
+  - **Bolts, nuts and washers**: metric, M3 to M20, with play so printed parts turn.
+  - **Spool helps**: a clip for the filament's end, and an adapter for a spool's hole (rod or 608 bearing).
+  - **City map**: buildings, streets and water round any address, from OpenStreetMap (© OpenStreetMap contributors). The
+    place you type is sent to OpenStreetMap when you click **Get the map**.
+  - **Terrain map**: real hills and valleys from Mapzen Terrain Tiles (USGS, SRTM and others). Type a place (or a
+    latitude and longitude) and click **Get the map**; the place is sent to OpenStreetMap to find it. Pick the area, the
+    size, the height scale and a base; contour lines rise 0.4 mm every so many metres, and contour lines or the ground
+    above a height (snow) can print in a second color from the second toolhead.
+  - **Filament painting**: a photo printed flat in thin layers of 2 to 4 filaments. Dark parts stay low in the darkest
+    filament and light parts rise to the lightest; each filament prints from its own toolhead, so there are no color
+    changes. Set each filament's see-through (1 mm for a dark color, 3 mm for white) to preview how the layers blend.
+- **Make it** lays out a swatch or a make and slices it with your presets; then Print, or Open in Forge Slicer to change
+  anything first.
 
 At the bottom, **Test prints** lists the tests that are made but have no result yet: **Print…** or **Enter result…**,
 and **Remove**. A test that finished while ForgeControl was closed waits here for its result, once the printer's

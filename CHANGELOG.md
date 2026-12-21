@@ -3,6 +3,38 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.55: Print Means Print, and Eleven New Things to Make
+
+### Highlights
+
+- **Print means print.** Print in the Slicer tab now just prints on the printer picked in the slicer. It only stops to
+  ask when the printer is busy or a toolhead is empty or holds another material.
+- **Print again, your way.** A Library project you've printed before opens the print window, where you pick the
+  printer. One you haven't printed yet opens in the slicer.
+- **Your bed, not the designer's.** Prints use the bed type picked in the slicer for that printer, or Textured PEI.
+- **Forge Slicer on OrcaSlicer 2.5.4.** It opens on Prepare, never asks you to download another slicer, and an update
+  now waits while it has unsaved work, including changed settings.
+- **Skip a part.** Stop printing one object of a running print, from the printer card, the phone, or by asking Claude.
+- **Eleven new things to make,** under Tools → Make something, now grouped by kind: Gridfinity bins and baseplates,
+  drawer trays, QR code signs, city maps, terrain maps from real heights, filament paintings from a photo, jigsaw
+  puzzles, screw-top jars, bolts and nuts, gears, and spool helpers.
+- **Anycubic Kobra printers (experimental).** The README and Help now say how to add a Kobra running Rinkhals, and what
+  works on it.
+
+### Changes and fixes
+
+- Make something's cards show pictures of the real models.
+- Make something and projects converted from the phone now slice for the real nozzle on each toolhead.
+- Converting a project never stops for a model that's too big: it's marked on the card, and the other plates are kept.
+- Split to fit and the flip print are switched off for now.
+- The cookie cutter has no name tab any more.
+- **Fixed:** A model made of parts far apart could stop slicing.
+- **Fixed:** The heart cookie cutter had a small spur inside it.
+
+### Clean-up
+
+- Tidier code behind Make something, lighter terrain and painting models, and more tests.
+
 ## 0.1.0-alpha.54: Split Painted Models by Color
 
 ### Highlights

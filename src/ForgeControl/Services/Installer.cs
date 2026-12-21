@@ -66,6 +66,28 @@ public static class Installer
         return !Running().Any(p => p.Id != me);
     }
 
+    /// <summary>
+    /// A ForgeControl setup is running (the install/update window, or a quiet --update): an update that waits for the
+    /// slicer's unsaved work looks for it to see that the installer is still there.
+    /// </summary>
+    public static bool SetupRunning()
+    {
+        try
+        {
+            foreach (var p in Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.ProcessName.StartsWith("ForgeControl-Setup", StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                catch { /* a system process with no readable name: not ours */ }
+                finally { p.Dispose(); }
+            }
+        }
+        catch { }
+        return false;
+    }
+
     static IEnumerable<Process> Running()
     {
         foreach (var p in Process.GetProcessesByName("ForgeControl").Concat(Process.GetProcessesByName("ForgeControl-Setup")))

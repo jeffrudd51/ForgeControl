@@ -95,7 +95,7 @@ public static class TextMesh
         return boxes;
     }
 
-    static Geometry Geometry(string text, double capHeightMm, string font, bool bold)
+    internal static Geometry Geometry(string text, double capHeightMm, string font, bool bold)
     {
         var typeface = new Typeface(new FontFamily(font), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
         var caps = typeface.TryGetGlyphTypeface(out var gt) ? gt.CapsHeight : 0.7;

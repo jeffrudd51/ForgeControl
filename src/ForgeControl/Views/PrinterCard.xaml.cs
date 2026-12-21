@@ -88,6 +88,11 @@ public partial class PrinterCard : UserControl
         if (Vm != null) PrinterWindow.Open(Vm);
     }
 
+    void Skip_Click(object sender, RoutedEventArgs e)
+    {
+        if (Vm != null) SkipPartsWindow.Open(Vm);
+    }
+
     /// <summary>The printer's own remote screen page (/screen/), in the browser.</summary>
     void Screen_Click(object sender, RoutedEventArgs e)
     {

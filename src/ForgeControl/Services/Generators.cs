@@ -31,6 +31,14 @@ public static class Generators
     /// <paramref name="filamentColours"/> ("#RRGGBB", one per filament) shows each filament in that colour, as a downloaded
     /// multi-colour project does: colour parts take the picture's colours, and the print window picks the spools.
     /// </summary>
+    /// <summary>The flattened printer preset with each known head's real nozzle (Job 13's per-head path).</summary>
+    internal static JsonObject MachineFor(string machineName, IReadOnlyList<Nozzle?>? nozzles)
+    {
+        var machine = SlicerProfiles.Flatten("machine", machineName);
+        NozzleSetup.Apply(machine, nozzles);
+        return machine;
+    }
+
     public static async Task<GeneratedPrint> SliceAsync(string title, IReadOnlyList<GeneratedPart> parts, string machineName, string processName,
                                                        IReadOnlyList<string> filaments, IReadOnlyList<int> heads, int headCount,
                                                        Action<JsonObject>? tweak, IProgress<string>? status, CancellationToken ct,
@@ -46,8 +54,7 @@ public static class Generators
         Directory.CreateDirectory(work);
         if (workRoot == null) Cleanup();
 
-        var machine = SlicerProfiles.Flatten("machine", machineName);
-        NozzleSetup.Apply(machine, nozzles);
+        var machine = MachineFor(machineName, nozzles);
         var process = SlicerProfiles.Flatten("process", processName);
         // The process is used with your own printer profile, not the one it was made for.
         process["compatible_printers"] = new JsonArray(JsonValue.Create(machineName));
@@ -66,9 +73,8 @@ public static class Generators
             await File.WriteAllTextAsync(f, flat.ToJsonString(), ct);
             filFiles.Add(f);
         }
-        // A build plate every filament has a temperature for. Without it the slicer uses its own default, Cool Plate, and
-        // refuses a filament with no temperature for it: "Cool Plate does not support filament 2".
-        machine["curr_bed_type"] = ProjectConverter.BedType("", machine["default_bed_type"]?.ToString() ?? "", flats);
+        // Without a bed type the slicer uses its own default, Cool Plate.
+        machine["curr_bed_type"] = ProjectConverter.BedType("", machineName, flats);
         Write("machine.json", machine);
         Write("process.json", process);
         var stls = new List<string>();

@@ -174,6 +174,12 @@ public static class Reslicer
     /// <summary>A .3mf in the project's model folder that is really what this plate was sliced from (same process and layer height).</summary>
     public static (string?, int) FindProject(ProjectInfo project, int plate, GcodeSettings s)
     {
+        // Print again: the version that print was sliced from, never one saved since. (One that had none may have got one since.)
+        if (project.IsAsPrinted && project.Plates[plate].LastPrint?.ModelSaved != null)
+        {
+            if (project.PrintedModel is not { } printed || ReadProject(printed) is not { } then) return (null, 1);
+            return PlateIn(project, plate, then.Plates) is >= 1 and var at ? (printed, at) : (null, 1);
+        }
         var dir = Path.Combine(project.Folder, "model");
         if (!Directory.Exists(dir)) return (null, 1);
         // Sliced exports (.gcode.3mf) carry the same settings, but the slicer's command line aborts on them (code -6).
@@ -195,6 +201,7 @@ public static class Reslicer
     /// </summary>
     public static (string File, int Plate)? SavedSince(ProjectInfo project, int plate)
     {
+        if (project.IsAsPrinted) return null;   // Print again: as it printed, whatever was saved since
         var gcode = project.PlateGcode(plate);
         if (!File.Exists(gcode) || ProjectStore.SlicerProjectFile(project) is not { } file || !file.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)) return null;
         if (File.GetLastWriteTimeUtc(file) <= File.GetLastWriteTimeUtc(gcode).AddMinutes(1)) return null;
@@ -634,7 +641,7 @@ public static class Reslicer
             names[p.Tool] = p.Preset;
         }
         ProjectConverter.ApplyPresets(project, outFile, cfg, machine, process ?? cfg["print_settings_id"]?.ToString() ?? "", names,
-                                      doProcess: process != null, doFilaments: picks.Count > 0);
+                                      doProcess: process != null, doFilaments: picks.Count > 0, keepBed: true);
         if (plan is { HasFineDetail: true, FineDetailSpan: { } span })
         {
             using var zip = ZipFile.Open(outFile, ZipArchiveMode.Update);

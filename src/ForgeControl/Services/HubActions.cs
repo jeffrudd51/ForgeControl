@@ -8,11 +8,11 @@ namespace ForgeControl.Services;
 
 // ---- Printing and saving from a client -----------------------------------------------------------
 public sealed record PlanRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null,
-                                  List<int>? FineTools = null, int? FineHead = null);
+                                  List<int>? FineTools = null, int? FineHead = null, bool Again = false);
 public sealed record PlanReply(string Action, string Summary, string? Problem, bool HasProject, bool HasSlicer);
 /// <summary>After: what the printer does with the filament when it finishes (AfterPrint: leave, unload, eject; 0.1.0-alpha.50).</summary>
 public sealed record PrintRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null,
-                                  string? After = null, List<int>? FineTools = null, int? FineHead = null);
+                                  string? After = null, List<int>? FineTools = null, int? FineHead = null, bool Again = false);
 public sealed record PrintReply(string RemoteFile, string Printer);
 public sealed record PendingJob(string Id, string Printer, string Name, DateTime Started, DateTime? Ended, double PrintSeconds,
                                 string Slicer, double LayerHeight, List<FilamentInfo> Filaments, string? ReprintOf, bool HasCover);
@@ -23,7 +23,7 @@ public sealed record PrinterRenameReply(bool Ok, string Message);
 
 // ---- Plate runs, rename and import from a client; one status feed -------------------------------
 public sealed record QueueRequest(string Folder, int Plate, string Printer, Dictionary<int, int>? Moves = null, string? Process = null,
-                                   List<int>? FineTools = null, int? FineHead = null);
+                                   List<int>? FineTools = null, int? FineHead = null, bool Again = false);
 public sealed record QueueReply(int Waiting);
 public sealed record PoolRequest(string Folder, List<int> Plates, List<string> Printers, Dictionary<string, Dictionary<int, int>>? Moves = null);
 public sealed record PoolReply(List<string> Log, List<PrintReply> Started);
@@ -35,7 +35,7 @@ public sealed record RenameRequest(string Name);
 public sealed record MoveRequest(int Number);
 public sealed record CollectionsRequest(List<string> Collections);
 public sealed record ImportRequest(string Upload, string? Name, string? AddTo, List<string> Sliced, List<string> Models, List<string> PlateNames,
-                                   List<SourceFile>? Sources = null, string? Notes = null);
+                                   List<SourceFile>? Sources = null, string? Notes = null, string? ToFix = null);
 public sealed record ImportSharedRequest(string Upload, string File);
 public sealed record ProjectDetail(HubProject Project, RunInfo? Run);
 /// <summary>Per printer: who started what's on it now (null = not the app: the slicer or the printer's screen),
@@ -117,6 +117,7 @@ public static class HubActions
             return await Ui<IResult>(async () =>
             {
                 if (Find(r.Printer) is not { } printer) return Fail($"The server has no printer called {r.Printer}.");
+                if (r.Again) p = ProjectStore.AsPrinted(p, r.Plate);
                 // Changed in the slicer since it was sliced: made again here first, as on the server's own Print window.
                 try { if (await Reslicer.UpdateFromSavedAsync(p, r.Plate, printer) is { } fresh) p = fresh; }
                 catch (Exception e) { return Results.Json(new PlanReply("AsSliced", "", e.Message, true, SlicerProfiles.Exe != null)); }
@@ -140,6 +141,7 @@ public static class HubActions
                 {
                     if (Find(r.Printer) is not { } printer) return Fail($"The server has no printer called {r.Printer}.");
                     if (!printer.CanStartPrint) return Fail($"{printer.Name} can't start a print right now ({Views.PrintProjectWindow.PrinterState(printer).ToLowerInvariant()}).", 409);
+                    if (r.Again) p = ProjectStore.AsPrinted(p, r.Plate);
                     var plan = Reslicer.Plan(p, r.Plate, printer);
                     if (plan.Problem != null) return Fail(plan.Problem, 409);
                     var remote = await App.Runs.PrintOneAsync(p, r.Plate, printer, null, null, plan, from, r.Moves, r.Process, r.After, r.FineTools, r.FineHead);
@@ -159,6 +161,7 @@ public static class HubActions
                 {
                     if (Find(r.Printer) is not { } printer) return Fail($"The server has no printer called {r.Printer}.");
                     if (printer.Ace == null) return Fail($"{printer.Name} has no MultiACE.", 409);
+                    if (r.Again) p = ProjectStore.AsPrinted(p, r.Plate);
                     var plan = Reslicer.Plan(p, r.Plate, printer);
                     if (plan.Problem != null) return Fail(plan.Problem, 409);
                     var name = await App.Runs.SendToMultiAceAsync(p, r.Plate, printer, null, null, plan, r.Process, r.FineTools, r.FineHead);
@@ -183,6 +186,7 @@ public static class HubActions
                 var dir = Path.Combine(p.Folder, "model");
                 Directory.CreateDirectory(dir);
                 File.Copy(tmp, Path.Combine(dir, name), true);
+                ProjectStore.SetBedChosen(p.Folder);
                 return Results.Json(new SaveReply(p.FolderName, $"Added {name}."));
             }
             finally { try { File.Delete(tmp); } catch { } }
@@ -236,6 +240,7 @@ public static class HubActions
         {
             if (Project(s, r.Folder) is not { } p || r.Plate < 0 || r.Plate >= p.Plates.Count) return Fail("No such project.", 404);
             if (Find(r.Printer) == null) return Fail($"The server has no printer called {r.Printer}.");
+            if (r.Again) p = ProjectStore.AsPrinted(p, r.Plate);
             return await Ui<IResult>(() => Results.Json(new QueueReply(App.Runs.Enqueue(p, r.Plate, r.Printer, r.Moves, r.Process, r.FineTools, r.FineHead))));
         });
 
@@ -373,9 +378,18 @@ public static class HubActions
 
         // The project's slicer file, for "Open in slicer" on a client.
         app.MapGet("/api/projects/{folder}/slicer-file", (string folder) =>
-            Project(s, folder) is { } p && ProjectStore.SlicerProjectFile(p) is { } f
-                ? Results.File(f, "application/octet-stream", Path.GetFileName(f))
-                : Fail("This project has no slicer project (.3mf) saved with it.", 404));
+        {
+            if (Project(s, folder) is not { } p || ProjectStore.SlicerProjectFile(p) is not { } f)
+                return Fail("This project has no slicer project (.3mf) saved with it.", 404);
+            if (!ProjectStore.HasDesignersBed(p)) return Results.File(f, "application/octet-stream", Path.GetFileName(f));
+            // With your bed type instead of its designer's, in a copy that goes once it's sent.
+            var tmp = Path.Combine(Path.GetTempPath(), "ForgeControl-" + Guid.NewGuid().ToString("N") + ".3mf");
+            File.Copy(f, tmp);
+            try { ProjectConverter.UseYourBed(tmp); }
+            catch (Exception e) { Log.Warn($"{p.FolderName}: couldn't set its bed type", e); File.Copy(f, tmp, true); }
+            return Results.File(new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.DeleteOnClose | FileOptions.Asynchronous),
+                                "application/octet-stream", Path.GetFileName(f));
+        });
 
         app.MapPost("/api/projects/{folder}/delete", (string folder) => Ui<IResult>(() =>
         {
@@ -435,7 +449,7 @@ public static class HubActions
                     var name = r.Name?.Trim() ?? "";
                     if (ProjectStore.SafeName(name).Length == 0) return Fail("Give the project a name.");
                     var notes = r.Notes is { Length: > 0 } n ? (n.Length > 20000 ? n[..20000] : n) : "";
-                    project = await Task.Run(() => ProjectStore.CreateFromPlates(root, name, plates, models, notes));
+                    project = await Task.Run(() => ProjectStore.CreateFromPlates(root, name, plates, models, notes, r.ToFix));
                     message = $"Saved as {project.FolderName}.";
                     if (r.Sources is { Count: > 0 }) await Task.Run(() => ProjectStore.AddSources(project, r.Sources));
                 }

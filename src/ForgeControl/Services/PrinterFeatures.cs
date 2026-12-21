@@ -17,7 +17,7 @@ public static class PrinterKind
 
 /// <summary>What a printer offers, from its kind and the objects it lists once the link is up.</summary>
 public sealed record PrinterFeatures(bool MultiAce, bool Ace, bool WebRtcCamera, bool Calibration, bool NozzleCheck,
-                                     bool Console, bool Macros, bool Files, bool History)
+                                     bool Console, bool Macros, bool Files, bool History, bool ExcludeObject)
 {
     public static PrinterFeatures From(string? kind, IEnumerable<string>? objects)
     {
@@ -33,6 +33,8 @@ public sealed record PrinterFeatures(bool MultiAce, bool Ace, bool WebRtcCamera,
             Console: true,
             Macros: true,
             Files: true,
-            History: true);
+            History: true,
+            // Klipper's exclude_object (skipping a part of a running print): a U1 that lists it (a Kobra gets no skip button).
+            ExcludeObject: u1 && objects != null && set.Contains("exclude_object"));
     }
 }

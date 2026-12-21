@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json.Nodes;
 using ForgeControl.Services;
 using ForgeControl.ViewModels;
@@ -336,5 +338,130 @@ public class NozzleTests
             ((JsonArray)machine["nozzle_diameter"]!).Select(v => v!.ToString()));
         Assert.Equal(["Standard", "Standard", "High Flow", "Standard"],
             ((JsonArray)machine["nozzle_volume_type"]!).Select(v => v!.ToString()));
+    }
+
+    // ---- mixed nozzles in the phone's project conversion and Make something (Job 26 part 3) ----------
+
+    /// <summary>A throw-away slicer data folder with a printer, process and filament preset of the app's own JSON shape.</summary>
+    static string SlicerData(string dir)
+    {
+        void Put(string type, string name, JsonObject preset)
+        {
+            var folder = Path.Combine(dir, "user", "default", type);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, name + ".json"), preset.ToJsonString());
+        }
+        Put("machine", "Test U1", new JsonObject
+        {
+            ["name"] = "Test U1", ["type"] = "machine", ["print_host"] = "127.0.0.1",
+            ["nozzle_diameter"] = new JsonArray("0.4", "0.4", "0.4", "0.4"),
+            ["default_nozzle_volume_type"] = new JsonArray("Standard", "Standard", "Standard", "Standard"),
+            ["printer_extruder_variant"] = new JsonArray(
+                "Direct Drive Standard", "Direct Drive High Flow", "Direct Drive Standard", "Direct Drive High Flow",
+                "Direct Drive Standard", "Direct Drive High Flow", "Direct Drive Standard", "Direct Drive High Flow"),
+        });
+        Put("process", "Test process", new JsonObject { ["name"] = "Test process", ["type"] = "process", ["layer_height"] = "0.2" });
+        Put("filament", "Test PLA", new JsonObject
+        {
+            ["name"] = "Test PLA", ["type"] = "filament", ["filament_type"] = new JsonArray("PLA"),
+            ["filament_colour"] = new JsonArray("#FF0000"), ["hot_plate_temp"] = new JsonArray("60"), ["textured_plate_temp"] = new JsonArray("60"),
+        });
+        return dir;
+    }
+
+    static T WithSlicerData<T>(string dir, Func<T> what)
+    {
+        var old = Environment.GetEnvironmentVariable("FORGECONTROL_SLICER_DATADIR");
+        Environment.SetEnvironmentVariable("FORGECONTROL_SLICER_DATADIR", dir);
+        try { SlicerProfiles.Reload(); return what(); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FORGECONTROL_SLICER_DATADIR", old);
+            SlicerProfiles.Reload();
+        }
+    }
+
+    [Fact]
+    public void Make_something_slices_for_each_heads_real_nozzle()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-nozzle-gen-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            SlicerData(dir);
+            var p = Printer(Std(0.4), Std(0.2), Hf(0.4), Std(0.8));
+            var machine = WithSlicerData(dir, () => Generators.MachineFor("Test U1", NozzleSetup.Of(p)));
+            Assert.Equal(["0.4", "0.2", "0.4", "0.8"], ((JsonArray)machine["nozzle_diameter"]!).Select(v => v!.ToString()));
+            Assert.Equal(["Standard", "Standard", "High Flow", "Standard"], ((JsonArray)machine["nozzle_volume_type"]!).Select(v => v!.ToString()));
+            // Without nozzles (older callers): the preset's own values stay.
+            var plain = WithSlicerData(dir, () => Generators.MachineFor("Test U1", null));
+            Assert.Equal(["0.4", "0.4", "0.4", "0.4"], ((JsonArray)plain["nozzle_diameter"]!).Select(v => v!.ToString()));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Project_conversion_writes_each_heads_real_nozzle_into_the_project()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-nozzle-conv-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            SlicerData(dir);
+            var from = Path.Combine(dir, "from.3mf");
+            var to = Path.Combine(dir, "to.3mf");
+            var cfg = new JsonObject
+            {
+                ["nozzle_diameter"] = new JsonArray("0.4", "0.4", "0.4", "0.4"),
+                ["nozzle_volume_type"] = new JsonArray("Standard", "Standard", "Standard", "Standard"),
+                ["default_nozzle_volume_type"] = new JsonArray("Standard", "Standard", "Standard", "Standard"),
+                ["filament_colour"] = new JsonArray("#FF0000"), ["filament_type"] = new JsonArray("PLA"),
+                ["filament_settings_id"] = new JsonArray("Test PLA"), ["print_settings_id"] = "Test process",
+                ["different_settings_to_system"] = new JsonArray("", ""), ["filament_self_index"] = new JsonArray("1"),
+            };
+            using (var zip = ZipFile.Open(from, ZipArchiveMode.Create))
+            using (var w = new StreamWriter(zip.CreateEntry("Metadata/project_settings.config").Open(), new UTF8Encoding(false)))
+                w.Write(cfg.ToJsonString());
+            var p = Printer(Std(0.4), Std(0.2), Hf(0.4), Std(0.8));
+            WithSlicerData(dir, () =>
+            {
+                ProjectConverter.ApplyPresets(from, to, cfg, "Test U1", "Test process", ["Test PLA"],
+                                              doProcess: false, doFilaments: false, nozzles: NozzleSetup.Of(p));
+                return 0;
+            });
+            using var made = ZipFile.OpenRead(to);
+            using var r = new StreamReader(made.GetEntry("Metadata/project_settings.config")!.Open());
+            var got = (JsonObject)JsonNode.Parse(r.ReadToEnd())!;
+            Assert.Equal(["0.4", "0.2", "0.4", "0.8"], ((JsonArray)got["nozzle_diameter"]!).Select(v => v!.ToString()));
+            Assert.Equal(["Standard", "Standard", "High Flow", "Standard"], ((JsonArray)got["nozzle_volume_type"]!).Select(v => v!.ToString()));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task The_phones_project_conversion_asks_for_the_printers_real_nozzles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-nozzle-phone-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            SlicerData(dir);
+            var p = Printer(Std(0.4), Std(0.2), Hf(0.4), Std(0.8));
+            var src = new ConvertSource("x.3mf", "Some U1", "Snapmaker U1", "P", 0.2, new(), new());
+            string? machine = null;
+            IReadOnlyList<Nozzle?>? nozzles = null;
+            Task<ConvertResult> Fake(ConvertSource s, string m, string process, IReadOnlyList<string> f, IProgress<string>? progress,
+                                     CancellationToken ct, JsonObject? changes, IReadOnlyList<Nozzle?>? n)
+            {
+                machine = m; nozzles = n;
+                return Task.FromResult(new ConvertResult("p.3mf", new(), new()));
+            }
+            var result = await WithSlicerData(dir, () => PhoneSlicer.ConvertForPhoneAsync(src, p, "Test process", ["Test PLA"], null, default, null, Fake));
+            Assert.Equal("Test U1", machine);
+            Assert.Equal(new double?[] { 0.4, 0.2, 0.4, 0.8 }, nozzles!.Select(n => n?.Size));
+            Assert.Equal(new[] { false, false, true, false }, nozzles!.Select(n => n!.HighFlow));
+            Assert.Equal("p.3mf", result.Project);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
     }
 }
