@@ -23,7 +23,8 @@ public static class OnePlate
 
     /// <summary>
     /// Places every rectangle on the bed, <see cref="Gap"/> apart: one spot per size, in their order, or null when they
-    /// don't all fit. Only those marked <c>MayTurn</c> are turned, and only when they need it.
+    /// don't all fit. Only those marked <c>MayTurn</c> are turned, and only when they need it. Together they sit in the
+    /// middle of the bed, not in the corner they are packed from.
     /// </summary>
     public static List<Spot>? Pack(double bedW, double bedD, IReadOnlyList<(double W, double D, bool MayTurn)> sizes)
     {
@@ -55,7 +56,13 @@ public static class OnePlate
                 }
                 return false;
             }
-            if (Place(0)) return spots.ToList();
+            if (Place(0))
+            {
+                if (placed.Count == 0) return [];
+                var dx = (bedW - placed.Min(p => p.X0) - placed.Max(p => p.X1)) / 2;
+                var dy = (bedD - placed.Min(p => p.Y0) - placed.Max(p => p.Y1)) / 2;
+                return spots.Select(s => s with { X = s.X + dx, Y = s.Y + dy }).ToList();
+            }
         }
         return null;
     }

@@ -194,7 +194,8 @@ public sealed class ColorPhotoMaker : Maker
             var picture = TextMesh.OnSta(() => { var b = Lithophane.Bitmap(Lithophane.LoadTurned(photo, spec.Turn)); b.Freeze(); return b; });
             var shape = plan.Width >= plan.Height ? "landscape" : "portrait";
             Host.ShowPng(PaintingMaker.SideBySide(picture, looks),
-                $"Your photo, and how it should look {(_backlit ? "with a light behind it" : "in ordinary light")}: {plan.Width:0} × {plan.Height:0} mm, {shape}.");
+                $"Your photo, and how it should look {(_backlit ? "with a light behind it" : "in ordinary light")}: {plan.Width:0} × {plan.Height:0} mm, {shape}."
+                + (spec.Stand ? $" With its stand it prints {Lithophane.SlotFor(plan.Height).ToString("0.#", Inv)} mm taller: a plain white strip at the bottom that sits in the stand." : ""));
         }
         catch (Exception ex) { Host.ShowNote(ex.Message); }
     }

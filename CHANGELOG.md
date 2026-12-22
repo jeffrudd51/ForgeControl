@@ -3,6 +3,21 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.69: Front and Center
+
+### Highlights
+
+- **Prints in the middle of the plate.** A lithophane or photo with its stand and purge tower is laid out as one group in the center of the bed.
+- **The full size, stand included.** The Color lithophane and Color photo windows say how much taller the picture prints when it has a stand.
+
+### Changes and fixes
+
+- **Fixed:** Pictures made with a stand are centered on the plate.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.68: Pictures That Stick
 
 ### Highlights

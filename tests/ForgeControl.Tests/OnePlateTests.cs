@@ -17,6 +17,9 @@ public class OnePlateTests
                 Assert.True(a.X + a.W + 5.99 <= b.X || b.X + b.W + 5.99 <= a.X || a.Y + a.D + 5.99 <= b.Y || b.Y + b.D + 5.99 <= a.Y, $"{i} and {j} are too close");
             }
         Assert.All(sizes.Zip(spots), x => Assert.True(x.First.MayTurn || !x.Second.Turned));
+        // The group is in the middle of the bed.
+        Assert.Equal(bed / 2, (boxes.Min(b => b.X) + boxes.Max(b => b.X + b.W)) / 2, 6);
+        Assert.Equal(bed / 2, (boxes.Min(b => b.Y) + boxes.Max(b => b.Y + b.D)) / 2, 6);
     }
 
     [Theory]
@@ -73,6 +76,10 @@ public class OnePlateTests
             Assert.True(OnePlate.Fit(file, Bed270));
             Assert.Empty(OnePlate.Touching(file, Bed270));
             Assert.Empty(OnePlate.OnOtherPlates(file));
+            // A phone photo and its stand are near the middle of the plate, not in its corner.
+            using var zip = System.IO.Compression.ZipFile.OpenRead(file);
+            var on = ProjectConverter.PlateObjects(zip, 0, (0, 0, 270, 270));
+            Assert.All(on, o => Assert.True(o.X0 > 40 && o.Y0 > 40, $"{o.Id} at {o.X0}, {o.Y0}"));
         }
         finally { File.Delete(file); }
     }
