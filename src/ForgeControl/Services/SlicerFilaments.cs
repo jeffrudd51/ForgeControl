@@ -18,7 +18,7 @@ public static class SlicerFilaments
     static string? _last;
 
     /// <summary>
-    /// {"printers":[{"host":"100.68.0.26","name":"Work U1","slots":["Sunlu PETG", null, …],"colors":["#FF6A2B", null, …]}]}.
+    /// {"printers":[{"host":"100.64.0.3","name":"Work U1","slots":["Sunlu PETG", null, …],"colors":["#FF6A2B", null, …]}]}.
     /// The slicer gives each filament slot its spool's preset and colour by itself when these change.
     /// </summary>
     public static string Json(IEnumerable<(string Host, string Name, IReadOnlyList<string?> Slots)> printers,

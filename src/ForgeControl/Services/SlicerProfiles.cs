@@ -158,7 +158,7 @@ public static class SlicerProfiles
 
     // ---- printers --------------------------------------------------------------------------
 
-    /// <summary>Your slicer printer profile whose print host is this printer ("Work - Snapmaker U1 (0.4 nozzle)" ↔ 100.68.0.26).</summary>
+    /// <summary>Your slicer printer profile whose print host is this printer ("Work - Snapmaker U1 (0.4 nozzle)" ↔ 100.64.0.3).</summary>
     public static string? MachineFor(string host)
     {
         var matches = MachineProfiles().Where(m => m.Host.Equals(host, StringComparison.OrdinalIgnoreCase)).Select(m => m.Name)

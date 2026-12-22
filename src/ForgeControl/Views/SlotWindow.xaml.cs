@@ -20,7 +20,7 @@ public partial class SlotWindow : Window
         { "Generic", "Anycubic", "Snapmaker", "Sunlu", "Biqu", "Bambu Lab", "Polymaker", "eSun", "Elegoo",
           "Creality", "Flashforge", "Overture", "Kingroon", "iSANMATE" };
     static readonly string[] CommonSubtypes =
-        { "Basic", "Matte", "Silk", "High Speed", "Rapid", "SnapSpeed", "HF", "CF", "Plus", "Galaxy", "Marble",
+        { "Basic", "Matte", "Silk", "High Speed", "Rapid", "SnapSpeed", "HF", "CF", "Plus", "Plus 2.0", "Galaxy", "Marble",
           "Metal", "Wood", "Glow", "Translucent", "Rainbow", "95A", "90A" };
     static readonly string[] SwatchColors =
         { "#FFFFFF", "#000000", "#808080", "#C0C0C0", "#E02020", "#FF7A00", "#FFD400", "#22A03C",
@@ -312,7 +312,7 @@ public partial class SlotWindow : Window
         }
         catch { /* MultiACE unreachable: keep the built-in list */ }
         var current = MaterialBox.Text;
-        MaterialBox.ItemsSource = materials;
+        MaterialBox.ItemsSource = SlotMaterial.WithPlus(materials);
         MaterialBox.Text = current;
         FillBrands();
 
@@ -344,7 +344,18 @@ public partial class SlotWindow : Window
         SubtypeBox.Text = current;
     }
 
-    void Material_Changed(object sender, RoutedEventArgs e) { if (IsLoaded) Dispatcher.BeginInvoke(FillBrands); }
+    void Material_Changed(object sender, RoutedEventArgs e) { if (IsLoaded) Dispatcher.BeginInvoke(() => { SplitPlus(); FillBrands(); }); }
+
+    /// <summary>"PLA+ 2.0" picked or typed as the material: shown as the printer keeps it, PLA with the type Plus 2.0.</summary>
+    void SplitPlus()
+    {
+        var (material, sub) = SlotMaterial.Split(MaterialBox.Text, SubtypeBox.Text);
+        if (material == MaterialBox.Text.Trim()) return;
+        MaterialBox.Text = material;
+        SubtypeBox.Text = sub;
+        Status(InfoStatus, $"The printer calls this PLA, so it's kept as PLA with the type {sub}. Pick the colour, then Save.");
+    }
+
     void Brand_Changed(object sender, RoutedEventArgs e) { if (IsLoaded) Dispatcher.BeginInvoke(FillSubtypes); }
 
     // ---- live state: header, which buttons can be used ---------------------------------

@@ -509,7 +509,7 @@ function buildCard(card, p) {
 }
 
 // ---- the filament sheet: what's in a toolhead's ACE slot, and loading / unloading it ----------------------
-const MATERIALS = ["PLA", "PETG", "ABS", "ASA", "TPU", "PLA-CF", "PETG-CF", "PA", "PA-CF", "PC", "PVA"];
+const MATERIALS = ["PLA", "PLA+", "PLA+ 2.0", "PETG", "ABS", "ASA", "TPU", "PLA-CF", "PETG-CF", "PA", "PA-CF", "PC", "PVA"];
 const SWATCHES = ["#FFFFFF", "#000000", "#808080", "#C0C0C0", "#E02020", "#FF7A00", "#FFD400", "#22A03C",
                   "#1E88E5", "#3949AB", "#8E24AA", "#F06292", "#8D6E63", "#D4AF37"];
 let slotCtx = null;   // { printer, head, color, busy, msg, err }

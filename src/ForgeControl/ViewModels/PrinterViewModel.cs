@@ -1501,9 +1501,9 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public async Task SaveSlotAsync(int ace, int slot, string material, string brand, string subtype, string color)
     {
         if (!Features.MultiAce) throw new InvalidOperationException("This printer doesn't offer that.");
-        material = material.Trim().ToUpperInvariant();
+        (material, subtype) = SlotMaterial.Split(material, subtype);   // "PLA+ 2.0" → PLA, Plus 2.0
+        material = material.ToUpperInvariant();
         brand = brand.Trim() is { Length: > 0 } b ? b : "Generic";
-        subtype = subtype.Trim();
         if (material.Length == 0) throw new ArgumentException("Pick a material.");
         if (!System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$")) throw new ArgumentException("That isn't a colour.");
         static string Q(string s) => s.Replace("\"", "");

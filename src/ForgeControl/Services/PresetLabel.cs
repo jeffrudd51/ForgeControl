@@ -32,7 +32,8 @@ public static class PresetLabel
         s = Regex.Replace(s, @"@.*$", " ");                                  // @U1 0.4 nozzle
         foreach (var word in brand.Split(' ', StringSplitOptions.RemoveEmptyEntries).Append("Generic"))
             s = Regex.Replace(s, $@"\b{Regex.Escape(word)}\b", " ", RegexOptions.IgnoreCase);
-        s = Regex.Replace(s, $@"\b{Regex.Escape(material)}\+?\b", " ", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, $@"\b{Regex.Escape(material)}\+", " Plus ", RegexOptions.IgnoreCase);   // PLA+ 2.0 → Plus 2.0
+        s = Regex.Replace(s, $@"\b{Regex.Escape(material)}\b", " ", RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"\bHS\b", "High Speed", RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"\s+", " ").Trim(' ', '-', '_');
         return s.Length > 0 ? s : "Basic";

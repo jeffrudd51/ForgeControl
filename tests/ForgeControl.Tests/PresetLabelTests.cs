@@ -14,6 +14,9 @@ public class PresetLabelTests
     [InlineData("Snapmaker PLA Basic @U1", "Snapmaker", "PLA", "Basic")]
     [InlineData("Generic PLA High Speed @U1 0.4 nozzle", "Generic", "PLA", "High Speed")]
     [InlineData("Sunlu PETG (Claude 2026-10-31)", "SUNLU", "PETG", "Basic")]
+    [InlineData("Sunlu PLA Plus 2.0", "Sunlu", "PLA", "Plus 2.0")]
+    [InlineData("SUNLU PLA+ 2.0 @System", "SUNLU", "PLA", "Plus 2.0")]
+    [InlineData("SUNLU Silk PLA+ @System", "SUNLU", "PLA", "Silk Plus")]
     public void Type_from_the_preset_name(string name, string brand, string material, string subtype) =>
         Assert.Equal(subtype, PresetLabel.Subtype(name, brand, material));
 }

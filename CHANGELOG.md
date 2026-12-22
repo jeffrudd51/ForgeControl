@@ -3,6 +3,21 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.64: PLA+ in the Material List
+
+### Highlights
+
+- **PLA+ and PLA+ 2.0.** Both are now in the Material list when you set what's in a slot, on the PC and on the phone
+  page. The printer keeps them as PLA, with Plus or Plus 2.0 as the type.
+
+### Changes and fixes
+
+- **Presets with PLA+ in their name.** Picking one under This spool is now fills in Plus or Plus 2.0 as the type.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.63: Your Photos in Color
 
 ### Highlights

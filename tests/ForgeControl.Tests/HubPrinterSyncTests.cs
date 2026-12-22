@@ -14,12 +14,12 @@ public class HubPrinterSyncTests
     {
         var theirs = new[]
         {
-            new HubPrinter("Home U1", "100.82.13.117", 7125, 80),
-            new HubPrinter("Wadsworth", "100.74.38.77", 7125, 80, UsbCamera: true),
-            new HubPrinter("Work U1", "100.68.0.26", 7125, 80),
+            new HubPrinter("Home U1", "100.64.0.1", 7125, 80),
+            new HubPrinter("Wadsworth", "100.64.0.2", 7125, 80, UsbCamera: true),
+            new HubPrinter("Work U1", "100.64.0.3", 7125, 80),
         };
         // This PC: an old printer the server no longer has, the others in another order, its own camera/photo choices.
-        var mine = new List<PrinterConfig> { P("Work U1", "100.68.0.26", usb: true), P("Old", "10.0.0.9"), P("Home U1", "100.82.13.117", photos: @"C:\p") };
+        var mine = new List<PrinterConfig> { P("Work U1", "100.64.0.3", usb: true), P("Old", "10.0.0.9"), P("Home U1", "100.64.0.1", photos: @"C:\p") };
 
         var m = HubClient.Mirror(theirs, mine);
 
