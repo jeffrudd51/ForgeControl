@@ -11,7 +11,7 @@ How ForgeControl is built and why. This describes the app as it is (0.1.0-alpha.
 - **A Library of good prints**, each ready to print again on any printer with the settings it last printed with.
 - **Small storage.** Only prints you keep are saved; failed and unwanted prints leave nothing behind.
 - **Nothing starts by itself.** Every print, and every next plate, starts because you said the bed is clear.
-- **Projects are made in Forge Slicer.** ForgeControl prints them as sliced and only adapts them to the printer (§7).
+- **Projects are made in ForgeControl Slicer.** ForgeControl prints them as sliced and only adapts them to the printer (§7).
 - **Your calibrated numbers are the truth.** A value saved by a test is written into your filament preset, with a
   note of where it came from, so the printer, the slicer and every PC use the same number. ForgeControl keeps no
   copy that can drift.
@@ -23,7 +23,7 @@ How ForgeControl is built and why. This describes the app as it is (0.1.0-alpha.
 
 ```
               ┌──────────── ForgeControl Server (one Windows PC) ─────────────┐
-              │  Library folder · history · queues · staging · Forge Slicer CLI   │
+              │  Library folder · history · queues · staging · ForgeControl Slicer  │
               │  spool list · humidity log · slicer presets' master copy          │
               │  Kestrel on <tailscale-ip>:7130 (paired PCs only)             │
               └──────────────▲────────────────────────────────────────────────┘
@@ -58,7 +58,7 @@ How ForgeControl is built and why. This describes the app as it is (0.1.0-alpha.
 | Models | Meshes made in code (`Generators`, `Sculpt`), cut by `MeshSplit`; the slicer's Design tab driven over a named pipe (`DesignControl`); an optional local AI (Stable Diffusion XL + Hunyuan3D-2 mini) on an NVIDIA PC |
 | Notifications | The app's own alert cards and history (`AlertLog`), plus Windows toasts for history and busy modes |
 | Server | ASP.NET Core Kestrel, hosted in the app |
-| Slicing | Forge Slicer's command line, headless, with your own presets flattened to full settings |
+| Slicing | ForgeControl Slicer's command line, headless, with your own presets flattened to full settings |
 | Claude | The Claude Code CLI in stream-JSON mode, plus a loopback-only MCP server (`ClaudeMcpServer`) with a token made fresh at each start |
 | Shipping | One self-contained, single-file `ForgeControl-Setup.exe`: installs itself, per user, no admin |
 
@@ -95,7 +95,7 @@ src/ForgeControl/
     QuickPrint (+ QuickPrintBar)                  printing without a window: Print in the slicer
     ProjectConverter (+ ConvertWindow)            another printer's .3mf → U1 plates: objects moved from the source
                                                   bed's plate grid to the U1's, project_settings.config replaced by
-                                                  {printable_area} only, Forge Slicer CLI --load-settings machine
+                                                  {printable_area} only, ForgeControl Slicer CLI --load-settings machine
                                                   --export-3mf, then the U1 process + your filaments written into
                                                   project_settings.config in the project's own shapes (only keys it
                                                   has; exclude_object kept), then --slice 0
@@ -155,7 +155,7 @@ the version before it kept as `<preset>.json.bak`. None of these can leave a hal
 
 ## 6. Capturing prints
 
-- When any print starts (from the app, Forge Slicer or the printer's screen), the server stages it: downloads the gcode in
+- When any print starts (from the app, ForgeControl Slicer or the printer's screen), the server stages it: downloads the gcode in
   the background and records the printer, slicer, layer height and each filament used.
 - **Finished** → every PC shows a banner on that printer's card until someone answers *Save to Library* or *Don't
   save*; the first answer wins everywhere. Saving makes a project, a reprint (history line, no new folder) or a new
@@ -178,11 +178,11 @@ layer move. Each printer is matched to *your* printer preset whose print host is
    profile (cached by project, plate, profile and gcode). The project must really be what was sliced: same process
    profile and layer height.
 3. **Other profile, no project** → a copy with every absolute Z move after the first layer change shifted by the
-   difference in Z offset (start G-code untouched). This is also the fallback if Forge Slicer fails.
+   difference in Z offset (start G-code untouched). This is also the fallback if ForgeControl Slicer fails.
 
 Filaments are never re-sliced. The material in each slot must match the plate (⚠ otherwise); the color is free.
 **Print with** moves a filament to another toolhead holding the same material by renumbering the gcode
-(`GcodeRemap`): tool changes, temperatures, pre-extrude and the per-filament lists. Forge Slicer numbers tools by filament,
+(`GcodeRemap`): tool changes, temperatures, pre-extrude and the per-filament lists. ForgeControl Slicer numbers tools by filament,
 so a 7-color project has T4–T6, which a 4-head U1 doesn't have; those are put on a free head with the same
 material. Before starting, the printer's tool map is reset to straight-through (T0→0 … T3→3).
 
@@ -191,8 +191,8 @@ with that spool's preset (`FilamentPicks`) into a copy of the project's slicer p
 
 **Dropped on purpose (0.9.2–0.9.3):** swapping filament types, moving parts to other toolheads in the project,
 Claude editing projects, printing from whatever is loaded, and remembered filament versions. Each made a print
-differ from what was tested in Forge Slicer, which caused more failures than it saved time. Projects are made and changed
-in Forge Slicer (**Open in Forge Slicer** writes saves back into the project).
+differ from what was tested in ForgeControl Slicer, which caused more failures than it saved time. Projects are made and changed
+in ForgeControl Slicer (**Open in ForgeControl Slicer** writes saves back into the project).
 
 ## 8. Plate runs and the queue
 
@@ -277,7 +277,7 @@ and the time the longest, and the dryer window offers it as **Use this**.
 
 - **`Generators`** makes a filament swatch, a name plate (optionally two colours) or a box with a drop-in or hinged
   lid, lays it out and slices it with your presets, then renumbers it to the toolheads you pick. The result can be
-  printed or opened in Forge Slicer.
+  printed or opened in ForgeControl Slicer.
 - **`Solids`** has the closed shapes the newer makers share (a skin through a chain of outlines, any flat shape with
   holes, a grid of squares). **`Organizers`** makes Gridfinity bins and baseplates and drawer trays,
   **`QrSigns`** QR signs (with our own encoder, `QrCode`), and **`CityMap`** a piece of a town.
@@ -305,13 +305,13 @@ and the time the longest, and the dryer window offers it as **Use this**.
 
 ## 13. One set of slicer presets
 
-The server's Forge Slicer user presets (the slicer's `user\default` folder: printer, filament, process) are the master
+The server's ForgeControl Slicer user presets (the slicer's `user\default` folder: printer, filament, process) are the master
 copy, mirrored in `<Library>\Slicer presets\current` with the last 10 replaced versions of each (deleted ones
-too). Every 30 s each client copies changes into its own Forge Slicer and sends its own edits back. The newest edit wins
+too). Every 30 s each client copies changes into its own ForgeControl Slicer and sends its own edits back. The newest edit wins
 and the loser stays in the history. The first sync merges instead of overwriting: presets only on the client are
 added, and same-named ones that differ keep the client's as "<name> (from <PC>)". If most presets vanish at once
-(Forge Slicer reinstalled), it merges again instead of deleting. Forge Slicer reads presets only at start, so the tray says
-"restart Forge Slicer".
+(ForgeControl Slicer reinstalled), it merges again instead of deleting. ForgeControl Slicer reads presets only at start, so the tray says
+"restart ForgeControl Slicer".
 
 ## 14. The server
 
@@ -340,7 +340,7 @@ address and localhost. The phone page pairs the same way and is listed with the 
 Clients send their version with each request; features that need a newer server check its version first.
 
 **Moving the server** (`ServerMove`): the new PC (a paired client) copies every Library file it doesn't already have
-with the same size, seeds the master presets into its Forge Slicer, takes the server's settings (secrets per PC are left
+with the same size, seeds the master presets into its ForgeControl Slicer, takes the server's settings (secrets per PC are left
 out), and calls `finish`. The old server becomes its client and, for 14 days, answers other clients with `410` and
 the new address, which they follow by themselves. The Library alone can be moved at any time (`LibraryMover`): copy,
 check, then the old folder goes to the Recycle Bin.

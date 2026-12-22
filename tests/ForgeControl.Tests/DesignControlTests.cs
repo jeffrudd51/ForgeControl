@@ -21,7 +21,7 @@ public class DesignControlTests
     }
 
     /// <summary>
-    /// Against a running Forge Slicer (FORGECONTROL_DESIGN_PIPE = its pipe name; skipped without it): a plate with a
+    /// Against a running ForgeControl Slicer (FORGECONTROL_DESIGN_PIPE = its pipe name; skipped without it): a plate with a
     /// hole, sent to Prepare, arrives there at its size.
     /// </summary>
     [Fact]

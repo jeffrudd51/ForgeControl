@@ -3,6 +3,27 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.72: ForgeControl Slicer
+
+### Highlights
+
+- **A new name for the slicer.** Forge Slicer is now ForgeControl Slicer. Your presets, projects and settings stay as they are.
+- **Printing to a Kobra S1.** Prints start on Anycubic Kobra printers with Rinkhals, from the slicer, the Library and Claude. This is still experimental: watch the first one.
+
+### Changes and fixes
+
+- Use the built-in Kobra preset or your own copy of it. With two Kobras of one model, put each one's address in its own preset, and Print picks the right one.
+- Claude can print a file sliced for your Kobra, and sees it through the printer's own camera.
+- A project from a newer slicer opens with one short note.
+- **Fixed:** Files start on a Kobra wherever they are on the printer.
+- **Fixed:** The Print button works with the built-in Anycubic presets.
+- **Fixed:** The phone page shows a Kobra's camera.
+- **Fixed:** Changing a printer's type or ports in Settings takes effect right away.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.71: Picture in the Middle
 
 ### Highlights

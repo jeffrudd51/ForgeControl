@@ -128,9 +128,9 @@ public static class Installer
         File.Copy(src, tmp, overwrite: true);
         File.Move(tmp, InstalledExe, overwrite: true);
 
-        // Forge Slicer, carried at the end of the setup file. If it can't be unpacked, the slicer that's there stays.
+        // ForgeControl Slicer, carried at the end of the setup file. If it can't be unpacked, the slicer that's there stays.
         try { SlicerPayload.Install(src, InstallDir); }
-        catch (Exception e) { Log.Warn("Couldn't unpack Forge Slicer", e); }
+        catch (Exception e) { Log.Warn("Couldn't unpack ForgeControl Slicer", e); }
 
         AppIdentity.EnsureShortcut(InstalledExe);
 

@@ -68,7 +68,7 @@
             <StackPanel x:Name="MakeSection" Margin="0,16,0,0">
                 <TextBlock Text="Make something" FontSize="20" FontWeight="SemiBold" Margin="6,0,0,0"/>
                 <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="6,4,0,4"
-                           Text="Click one to open it: set the sizes, see what you'll print, then print it or open it in Forge Slicer."/>
+                           Text="Click one to open it: set the sizes, see what you'll print, then print it or open it in ForgeControl Slicer."/>
                 <WrapPanel x:Name="MakeGroups"/>
             </StackPanel>
         </StackPanel>

@@ -245,6 +245,30 @@ public static class PrintService
 {
     public const string RemoteFolder = "ForgeControl";
 
+    /// <summary>What our files start with on a Kobra, where they can't be in a folder of their own (<see cref="RemoteName"/>).</summary>
+    const string KobraPrefix = "ForgeControl_";
+
+    /// <summary>
+    /// Where a gcode goes on the printer, relative to gcodes/: our own folder on a U1. A Kobra can't start a file in a
+    /// folder (its Klipper takes any name with a "/" as a path from the top of its disk: "Unable to open file:
+    /// /ForgeControl/x.gcode"), so there it goes straight into gcodes/, with our name in front so that it never
+    /// replaces a file of yours.
+    /// </summary>
+    public static string RemoteName(bool kobra, string file)
+    {
+        var name = file.Replace('\\', '/').Split('/')[^1];
+        return !kobra ? $"{RemoteFolder}/{name}" : name.StartsWith(KobraPrefix, StringComparison.OrdinalIgnoreCase) ? name : KobraPrefix + name;
+    }
+
+    /// <summary>A file name without what we put in front of it on a Kobra.</summary>
+    public static string WithoutPrefix(string name) =>
+        name.StartsWith(KobraPrefix, StringComparison.OrdinalIgnoreCase) && name.Length > KobraPrefix.Length ? name[KobraPrefix.Length..] : name;
+
+    /// <summary>Is this file on a printer one that ForgeControl sent?</summary>
+    public static bool IsOurs(string path) =>
+        path.StartsWith(RemoteFolder + "/", StringComparison.OrdinalIgnoreCase)
+        || !path.Contains('/') && path.StartsWith(KobraPrefix, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Uploads the gcode (unless the printer already has it), sets the toolheads to print as sliced
     /// (T0 → toolhead 0 …) and starts. Returns the file name on the printer.
@@ -273,7 +297,7 @@ public static class PrintService
     {
         if (!File.Exists(localGcode)) throw new FileNotFoundException("The plate's gcode file is missing from the project folder.");
         var name = Path.GetFileName(localGcode);
-        var remote = $"{RemoteFolder}/{name}";
+        var remote = RemoteName(p.IsKobra, name);
 
         // Never print a gcode on a head with a different nozzle than it was sliced for; unknown lets it through with a warning.
         // Whole files can be large, so read the gcode off the UI thread (the nozzles are read here first).
@@ -318,7 +342,7 @@ public static class PrintService
             if (!same)   // also replaces an earlier copy that was sent without the line
             {
                 var mb = size / 1048576.0;
-                await p.UploadAsync(send, RemoteFolder, new Progress<double>(v =>
+                await p.UploadAsync(send, remote, new Progress<double>(v =>
                 {
                     upload?.Report(v);
                     status?.Report($"Sending the gcode to {p.Name}… {v * mb:0} of {mb:0} MB");

@@ -142,7 +142,7 @@ public static class SlicerWatch
         var typed = Path.GetFileNameWithoutExtension(file);
         var suggestion = NameCleaner.Clean(typed);
         var name = Prompt.Ask(owner, "New Library project",
-            $"You saved \"{Path.GetFileName(file)}\" in Forge Slicer. Make it a new Library project? Name:", typed, suggestion);
+            $"You saved \"{Path.GetFileName(file)}\" in ForgeControl Slicer. Make it a new Library project? Name:", typed, suggestion);
         if (name == null || ProjectStore.SafeName(name).Length == 0) return;
         try
         {
@@ -161,7 +161,7 @@ public static class SlicerWatch
                 w.Targets[Path.GetFileName(file)] = new Target(null, p.Folder, name);
             }
             (Application.Current.MainWindow as MainWindow)?.RefreshGallery();
-            App.Notify("New Library project", $"{made}: it has no plates yet. Print it from Forge Slicer and save the finished print to it, or add sliced plates.");
+            App.Notify("New Library project", $"{made}: it has no plates yet. Print it from ForgeControl Slicer and save the finished print to it, or add sliced plates.");
         }
         catch (Exception ex) { Ask.Show(owner, "Couldn't make the project: " + ex.Message, "New Library project", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }

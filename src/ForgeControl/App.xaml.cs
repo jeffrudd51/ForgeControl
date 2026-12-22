@@ -724,6 +724,8 @@ public partial class App : Application
         // Same address and ports, new name: renamed, not a new printer.
         static bool Same(PrinterConfig a, PrinterConfig b) =>
             string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) && a.MoonrakerPort == b.MoonrakerPort && a.WebPort == b.WebPort;
+        // A printer whose ports or type (U1 or Kobra) changed starts afresh: its connection and camera are made for those.
+        static bool Reusable(PrinterConfig a, PrinterConfig b) => Same(a, b) && PrinterKind.Normalize(a.Kind) == PrinterKind.Normalize(b.Kind);
         var renames = new List<(string From, string To)>();
         foreach (var c in configs)
             if (_printers.FirstOrDefault(v => Same(v.Config, c)) is { } v && v.Name != c.Name && !configs.Any(o => o != c && o.Name == v.Name))
@@ -736,8 +738,8 @@ public partial class App : Application
         var keep = new List<PrinterViewModel>();
         foreach (var c in configs)
         {
-            var existing = _printers.FirstOrDefault(v => v.Name == c.Name && v.Host == c.Host && !keep.Contains(v))
-                           ?? (renames.Any(r => r.To == c.Name) ? _printers.FirstOrDefault(v => Same(v.Config, c) && !keep.Contains(v)) : null);
+            var existing = _printers.FirstOrDefault(v => v.Name == c.Name && Reusable(v.Config, c) && !keep.Contains(v))
+                           ?? (renames.Any(r => r.To == c.Name) ? _printers.FirstOrDefault(v => Reusable(v.Config, c) && !keep.Contains(v)) : null);
             if (existing != null) { existing.Rename(c); keep.Add(existing); }
             else
             {

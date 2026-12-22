@@ -53,8 +53,8 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="MakeButton" Content="Make it" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Click="Make_Click"/>
                 <Button x:Name="PrintButton" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="8,0,0,0" Click="Print_Click" Visibility="Collapsed"/>
-                <Button x:Name="SlicerButton" Content="Open in Forge Slicer" Padding="16,6" Margin="8,0,0,0" Click="OpenInSlicer_Click" Visibility="Collapsed"
-                        ToolTip="Open the laid-out project in Forge Slicer to change anything before printing"/>
+                <Button x:Name="SlicerButton" Content="Open in ForgeControl Slicer" Padding="16,6" Margin="8,0,0,0" Click="OpenInSlicer_Click" Visibility="Collapsed"
+                        ToolTip="Open the laid-out project in ForgeControl Slicer to change anything before printing"/>
                 <Button Content="Close" Padding="16,6" Margin="8,0,0,0" Click="Close_Click"/>
             </StackPanel>
             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">

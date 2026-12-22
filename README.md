@@ -24,7 +24,7 @@ One PC can run it on its own. It can also keep the Library for a few PCs, with t
   any slot and on any printer. What a print uses is counted as it prints, so a nearly empty spool warns you first.
 - **Tune a filament with a guided wizard.** Temperature, flow, pressure advance, retraction, cooling and more, with a
   test print, a picture to read and the value saved straight into the slicer preset.
-- **Print without leaving the app.** Forge Slicer, built on the newest stable OrcaSlicer, runs in the Slicer tab next
+- **Print without leaving the app.** ForgeControl Slicer, built on the newest stable OrcaSlicer, runs in the Slicer tab next
   to the printers. A finished plate goes to the Library, to a printer, or to a queue.
 - **Ask Claude while you work.** A side panel runs Claude Code on your own account, with your printers and presets at
   hand. It uses the same checks and limits as the buttons, and asks before anything unusual.
@@ -81,13 +81,13 @@ The setup guide asks what this PC is:
 
 | Choice | For | Then asks for |
 | --- | --- | --- |
-| **ForgeControl** | One PC on its own | Library folder, printers, Forge Slicer, Claude, startup options |
+| **ForgeControl** | One PC on its own | Library folder, printers, ForgeControl Slicer, Claude, startup options |
 | **ForgeControl Server** | The PC that keeps the Library for several PCs | The same, then opens **Pair Device** |
 | **ForgeControl Client** | Any other PC | The server's address and a pairing code (it takes the server's printers), Claude, startup options |
 
 - **Library folder:** any folder; the default is `Documents\ForgeControl\Projects`.
 - **Printers:** a name and an address for each (local network address, or a Tailscale one), with **Test**.
-- **Forge Slicer:** comes with ForgeControl. Each printer is matched to your printer preset whose print host is its
+- **ForgeControl Slicer:** comes with ForgeControl. Each printer is matched to your printer preset whose print host is its
   address, with that preset's Z offset. **Check again** after fixing it in the Slicer tab.
 - **Claude** (optional): installs and signs in Claude Code if needed (see [Claude](#claude)).
 - **Startup:** start with Windows (on by default for a server, which is also kept awake), close to tray, and optional
@@ -99,7 +99,7 @@ the app runs.
 ## The top bar
 
 **Printers · Slicer · Library · Stats · Queue · Spools · Tools**, then Claude, the alerts bell, **?** Help and
-⚙ Settings. The **Slicer** tab appears when Forge Slicer is set up on this PC. **Queue** shows how many plates are
+⚙ Settings. The **Slicer** tab appears when ForgeControl Slicer is set up on this PC. **Queue** shows how many plates are
 waiting. The bell turns red with a count for alerts you haven't looked at.
 
 ForgeControl doesn't pop up notices to explain things; it only asks before something you'd regret (print, cancel,
@@ -162,7 +162,7 @@ any PC.
   MultiACE; not Bambu/Snapmaker tags), **Use tag instead**, and **Load into T#** / **Unload T#** / **Eject spool**.
   Loading and unloading are off while printing (fine while paused) and while MultiACE is already moving filament.
 - **This spool is** (in a slot's window): pick the filament preset you slice that spool with, and its brand, material
-  and type (and colour, if the preset has one) fill in. Then the printer, ForgeControl and Forge Slicer call it the
+  and type (and colour, if the preset has one) fill in. Then the printer, ForgeControl and its slicer call it the
   same thing, and plates sliced with that preset match it on every printer.
 - **Filament left:** a spool with an RFID tag is tracked by the tag chip's ID, in any slot and on any printer. For a
   spool that isn't tracked yet, pick its size and how full it is (Full, ¾, ½, ¼). The printer counts the grams down as
@@ -179,15 +179,16 @@ any PC.
 ## Anycubic Kobra printers (experimental)
 
 ForgeControl can also show and print to an Anycubic Kobra when the printer runs the
-[Rinkhals](https://github.com/rinkhals-community/Rinkhals) custom firmware. **This has not been tried on a real printer
- yet**: the status, slot and filament-check code has only been tested against recorded data.
+[Rinkhals](https://github.com/rinkhals-community/Rinkhals) custom firmware. **This is new**: in a first test on a real Kobra S1 (December 2026) prints wouldn't start. That has been
+fixed since, but not tried again on the printer.
 
 - **Printers:** the models Rinkhals supports: Kobra 2 Pro, Kobra 3, 3 Max, 3 V2, S1 and S1 Max, each on the stock
   Anycubic firmware that Rinkhals lists for it. The Kobra X can't run Rinkhals, so it doesn't work. Installing Rinkhals
   is the owner's choice and at their own risk; an Anycubic firmware update removes it, so turn automatic updates off.
 - **Add it:** in ⚙ Settings → Printers & Library → Edit printers… pick **Anycubic Kobra (Rinkhals)** for the printer
   and give its address (`printer.local` or the printer's address); Moonraker port 7125 and web port 80 stay as they
-  are. Its printer preset comes from what the printer reports ("Anycubic Kobra S1 0.4 nozzle").
+  are. In the Slicer tab, pick the built-in preset for it ("Anycubic Kobra S1 0.4 nozzle") or a copy of yours; with two
+  Kobras of one model, give each a copy with its address in, so Print knows which one you mean.
 - **What works:** live status (job, progress, temperatures and the nozzle), the camera from Rinkhals' MJPEG stream,
   the ACE slots in units of 4 (ACE 1, ACE 2) with material, colour and which tool points at each ("T0 → ACE 1 slot
   1"), the nozzle check (a file sliced for another nozzle is refused before upload), the filament check for the one
@@ -205,7 +206,7 @@ ForgeControl can also show and print to an Anycubic Kobra when the printer runs 
 It opens on **Prepare**. **Bed type:** ForgeControl uses the one selected in the slicer for that printer, and Textured PEI
 when none is. A downloaded project's own bed type is never used.
 
-Forge Slicer runs inside the tab, next to your printers, so you can save and print without another window. It is
+ForgeControl Slicer runs inside the tab, next to your printers, so you can save and print without another window. It is
 based on **OrcaSlicer 2.5.4**, the newest stable release of OrcaSlicer when this version was built, with
 ForgeControl's own name, colours and U1 presets. It is not a separate program: it comes with ForgeControl, and it is
 already set up for your printers. Its updates come with ForgeControl's, so it never asks you to download another slicer.
@@ -234,7 +235,7 @@ again:
 
 ### Saving a finished print
 
-- Every print is **staged** when it starts (the gcode, preview and details), including prints started from Forge
+- Every print is **staged** when it starts (the gcode, preview and details), including prints started from ForgeControl
   Slicer or the printer's screen.
 - When it **finishes**, the printer card shows a banner: **Save to Library** / **Don't save**. Saving makes a new
   project, a **reprint** of an existing one (a history line and your notes, no new folder), or a **new plate** in a
@@ -249,10 +250,10 @@ Each card shows the preview, how often it was printed, its filament colors and, 
 "10 plates · 3 printed". Projects are always in number order. The search box says how many saved prints there are; it
 also finds collection names.
 
-**Click a card** and it opens in Forge Slicer, so you can get its settings right. Print it from there. When a Library
+**Click a card** and it opens in ForgeControl Slicer, so you can get its settings right. Print it from there. When a Library
 print finishes well, its printer's card asks **Keep** or **Don't keep** for the settings it printed with (a failed or
 cancelled print never asks). Keep them, and from then on a click on the card (or **Print again**) opens the print window
-with those settings, and you pick the printer. Right-click → **Open in Forge Slicer** to change them. If the filaments loaded there don't match, pick which toolhead
+with those settings, and you pick the printer. Right-click → **Open in ForgeControl Slicer** to change them. If the filaments loaded there don't match, pick which toolhead
 to print from. If the project was changed since, **print the changed version** is a link in that window. A project with
 several plates has **Print again** on each plate whose settings you kept.
 
@@ -263,8 +264,8 @@ projects' pictures, then the projects that aren't in one. Click a folder to open
 
 **Right-click a card:**
 
-- **Open in Forge Slicer:** opens a working copy of the project's newest `.3mf`. While ForgeControl runs, **Save** in
-  Forge Slicer puts it back into the project (the previous one goes to `model\backup`, last 5) and **Save As** with a
+- **Open in ForgeControl Slicer:** opens a working copy of the project's newest `.3mf`. While ForgeControl runs, **Save** in
+  ForgeControl Slicer puts it back into the project (the previous one goes to `model\backup`, last 5) and **Save As** with a
   new name offers a new Library project. The next time a plate is printed, it's made again from the saved project, so
   what you changed is what prints.
 - **Print options…** opens the Print window (or the project's plates), to pick another printer, toolhead or print
@@ -280,7 +281,7 @@ projects' pictures, then the projects that aren't in one. Click a folder to open
 
 ### Adding projects
 
-**Library → New project:** pick sliced files (Forge Slicer's *Export plate sliced file* / *Export all sliced file*
+**Library → New project:** pick sliced files (ForgeControl Slicer's *Export plate sliced file* / *Export all sliced file*
 `.gcode.3mf`, or `.gcode`). Each plate's picture, name, time, weight and filaments are read from the file. Plates
 sliced for another printer model are flagged.
 
@@ -294,11 +295,11 @@ your own presets:
 - **A filament per colour:** one of yours of the same material and finish (PLA Matte → your PLA Matte), changeable.
 - **Convert and slice:** ForgeControl moves the objects from the designer's bed onto the U1's plates (same plate,
   same spot, centred; plates whose parts run into each other are arranged for the U1's bed when they don't slice),
-  then Forge Slicer slices every plate with your presets, with each plate's picture put in its file. Forge Slicer
+  then ForgeControl Slicer slices every plate with your presets, with each plate's picture put in its file. ForgeControl Slicer
   never sees another printer's settings. Projects already made for a U1 keep theirs. The plate type is the
   designer's when all your chosen filaments have a temperature for it, else your printer's (Textured PEI Plate). The
   usual import window follows: name it, look the plates over, **Create project**. The converted U1 project is kept in
-  the project's `model` folder, so **Open in Forge Slicer** works for tweaks.
+  the project's `model` folder, so **Open in ForgeControl Slicer** works for tweaks.
 - **Painted models:** **Split by colour** in the Convert window cuts a painted model into parts of one colour, each on
   a plate of its own colour. Pegs join the parts where there is room, and the rest are glued.
 - **Too big, or off the plate:** it doesn't stop the conversion, one at a time or in bulk. The project goes into the
@@ -310,7 +311,7 @@ your own presets:
 - Converted plates label their parts, so a part that fails can be skipped while the rest of the plate prints (see
   **Skip a part…** on the printer card). Plates converted by an older version have no labels.
 - Projects saved by other OrcaSlicer-family programs (Snapmaker Orca, Meshory's output, Anycubic Slicer Next…) are
-  tidied first, the way opening and saving them in Forge Slicer would.
+  tidied first, the way opening and saving them in ForgeControl Slicer would.
 
 **Library → Import folder…** brings in a whole folder and its subfolders. It lists every project it finds (`.3mf`
 projects to convert for the U1, and sliced `.gcode.3mf` files, added as they are) with its picture, subfolder,
@@ -325,7 +326,7 @@ on.
 **New downloads:** a 3MF, STL, STEP or OBJ (or a zip with them in it) that lands in your Downloads folder shows a bar
 at the top of the Library: **Add to Library** converts it for the U1 and opens the usual import; **Not this one**
 sets it aside. ⚙ Settings → Printers & Library → Library can turn this off. A 3MF project inside a zip is used first
-(it keeps the designer's plates and colours); with only STL/STEP/OBJ files, Forge Slicer lays them out on as many U1
+(it keeps the designer's plates and colours); with only STL/STEP/OBJ files, ForgeControl Slicer lays them out on as many U1
 plates as needed. Bare models print in one filament with the process you choose.
 
 ### Printing from the Library
@@ -351,7 +352,7 @@ card → **Print options…** for the project as it is now:
      background (a few seconds; the Slicer tab isn't touched);
    - no slicer project → only the **Z offset** is moved to this printer's profile.
 
-   The slicer project must be what was really sliced (same process profile and layer height). **Add Forge Slicer
+   The slicer project must be what was really sliced (same process profile and layer height). **Add ForgeControl Slicer
    project…** adds one by hand and checks it first. **Total for this print** shows the filament's cost from the spools
    it prints from.
 4. Tick **The bed is clear** → **Print**: the file is uploaded to the printer's `ForgeControl/` folder, the tool map
@@ -397,8 +398,8 @@ time.
 - **By printer:** prints, hours, filament, cost, % finished, cancelled, failed, the longest print and the last print.
 - **Most printed Library projects** in the range, with their cost.
 
-The numbers come from each printer's own job history, so they include prints started anywhere (ForgeControl, Forge
-Slicer or the printer's screen). For a cancelled print, only the filament actually used is counted. A printer that's
+The numbers come from each printer's own job history, so they include prints started anywhere (ForgeControl, its
+slicer or the printer's screen). For a cancelled print, only the filament actually used is counted. A printer that's
 offline is left out and named at the top, and counted in as soon as it's back. Costs come from the spools' prices, or
 from the default price per kg on the Spools tab.
 
@@ -469,7 +470,7 @@ The list is kept on the server; paired PCs show the same.
   - **Filament painting**: a photo printed flat in thin layers of 2 to 4 filaments. Dark parts stay low in the darkest
     filament and light parts rise to the lightest; each filament prints from its own toolhead, so there are no color
     changes. Set each filament's see-through (1 mm for a dark color, 3 mm for white) to preview how the layers blend.
-- **Make it** lays out a swatch or a make and slices it with your presets; then Print, or Open in Forge Slicer to change
+- **Make it** lays out a swatch or a make and slices it with your presets; then Print, or Open in ForgeControl Slicer to change
   anything first. Once Print has sent it, the make windows close and the Printers tab shows it printing.
 
 Under the tiles, **Waiting for your result** lists a test that has printed but has no result yet: **Enter result…** or
@@ -527,7 +528,7 @@ photo folders and the safety rules (it asks before doing anything to a printer).
 - No card for ForgeControl's own actions, which run with the same checks and limits as its buttons: print a Library
   plate or a file it sliced, queue a plate, start the next one ("the bed is clear"), nudge the Z offset (0.1 mm a
   step, 0.5 mm in all), set temperatures, the fan, speed and flow, and pause or resume. It also slices models with
-  Forge Slicer, reads your presets, and models parts in the Slicer tab's **Design** tab.
+  ForgeControl Slicer, reads your presets, and models parts in the Slicer tab's **Design** tab.
 - **Make things:** Claude can sculpt an organic part (a figure, an animal, a handle) as one smooth mesh, or, on a PC
   with an NVIDIA graphics card, draw a picture with its own image AI and turn that into a detailed model (a one-time
   15 GB setup in ⚙ Settings → Claude, on that PC only).
@@ -561,16 +562,16 @@ Switching a single PC to **ForgeControl Server** keeps its Library. Paired PCs a
 **Who gets the pop-ups:**
 
 - "Finished" pops up only on the PC that sent the print; every PC shows the printer card's banner and can save.
-- Prints started in Forge Slicer or on the printer's screen pop up on the PC chosen per printer in the server's
+- Prints started in ForgeControl Slicer or on the printer's screen pop up on the PC chosen per printer in the server's
   Server and clients window.
 - Failures, pauses and problems pop up everywhere.
 
 **One set of slicer presets:** the server's presets (printer, filament, process) are the master copy, backed up in
 `<Library>\Slicer presets\current`, with the last 10 replaced versions of each in `…\history`. Every 30 s a client
-brings its Forge Slicer in step and sends its own edits back; the newest edit wins and the other stays in the
+brings its ForgeControl Slicer in step and sends its own edits back; the newest edit wins and the other stays in the
 history. The first sync merges: presets only on the client are added, and same-named ones that differ keep the
-client's as "<name> (from <PC>)". Forge Slicer reads presets only when it starts, so the tray says **restart Forge
-Slicer** when they change while it's open.
+client's as "<name> (from <PC>)". ForgeControl Slicer reads presets only when it starts, so the tray says **restart
+ForgeControl Slicer** when they change while it's open.
 
 ### The phone page
 
@@ -634,7 +635,7 @@ everything is low priority (no sound). Camera snapshots are off by default, sinc
 | --- | --- |
 | `%APPDATA%\ForgeControl\settings.json` | Settings (per PC); `settings.bak.json` is the previous copy |
 | `%APPDATA%\ForgeControl\forgecontrol.log` | The log: connections, prints, sync, updates, problems (`forgecontrol.1.log` is the older part) |
-| `%APPDATA%\ForgeControl\slicer` | Forge Slicer's settings and your presets (a changed preset is written safely, with the one before it as `.bak`) |
+| `%APPDATA%\ForgeControl\slicer` | ForgeControl Slicer's settings and your presets (a changed preset is written safely, with the one before it as `.bak`) |
 | `%LOCALAPPDATA%\ForgeControl\staging` | Prints waiting for Save to Library |
 | `%LOCALAPPDATA%\ForgeControl\reslice` | Re-sliced and Z-shifted copies (two weeks) |
 | `%LOCALAPPDATA%\ForgeControl\remap` | Copies with toolheads renumbered (two days) |
@@ -655,10 +656,10 @@ everything is low priority (no sound). Camera snapshots are off by default, sinc
 | A client says it can't reach the server | Check Tailscale on both PCs and that the server is running. Allow ForgeControl through the server's firewall. |
 | A client gets "not paired" | On the server: **Pair Device**. On the client: **Disconnect**, then connect again with the new code. |
 | "No printer preset has … as its print host" | In the Slicer tab, set that printer preset's print host to the printer's address, then **Check again**. |
-| Forge Slicer doesn't show synced profiles | Restart Forge Slicer (it reads presets only when it starts). |
+| ForgeControl Slicer doesn't show synced profiles | Restart ForgeControl Slicer (it reads presets only when it starts). |
 | An update looks stuck | It says when ForgeControl did not close. Close its window, or choose Exit in its tray icon. |
 | A calibration test made no file | The test needs the printer's printer preset and a 0.4 mm nozzle. The log and the test's folder say why. |
-| A preset's fan is off, so Cooling is refused | Switch the overhang fan on in Forge Slicer for that preset (the note names the nozzle), or print the test. |
+| A preset's fan is off, so Cooling is refused | Switch the overhang fan on in ForgeControl Slicer for that preset (the note names the nozzle), or print the test. |
 | Something isn't working | ⚙ Settings → **Diagnostics** says what's down and why. **Copy diagnostics** gives a report to paste into a message (no keys or tokens); **Open log** shows the details. |
 | The settings were damaged | ForgeControl uses `settings.bak.json` by itself and keeps the damaged file as `settings.damaged-<time>.json`; the log says so. |
 

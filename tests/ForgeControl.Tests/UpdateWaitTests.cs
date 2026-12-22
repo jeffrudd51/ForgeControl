@@ -8,9 +8,9 @@ namespace ForgeControl.Tests;
 public class UpdateWaitTests
 {
     [Theory]
-    [InlineData("*Cube.3mf - Forge Slicer", true)]
+    [InlineData("*Cube.3mf - ForgeControl Slicer", true)]
     [InlineData("*Untitled - OrcaSlicer", true)]
-    [InlineData("Cube.3mf - Forge Slicer", false)]
+    [InlineData("Cube.3mf - ForgeControl Slicer", false)]
     [InlineData("Slicer", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
@@ -104,12 +104,12 @@ public class UpdateWaitTests
     public void An_edited_preset_title_keeps_the_update_waiting_until_it_is_saved()
     {
         // The slicer's patch puts a '*' on the title when a preset is edited but not saved, as for an edited project.
-        var f = new Fake { Unsaved = UpdateWait.Unsaved("*Cube.3mf - Forge Slicer") };
+        var f = new Fake { Unsaved = UpdateWait.Unsaved("*Cube.3mf - ForgeControl Slicer") };
         var (wait, _) = Make(f);
         Assert.True(wait.Request());
         wait.Check();
         Assert.True(wait.Waiting);                       // the preset is still unsaved
-        f.Unsaved = UpdateWait.Unsaved("Cube.3mf - Forge Slicer");   // saved the preset
+        f.Unsaved = UpdateWait.Unsaved("Cube.3mf - ForgeControl Slicer");   // saved the preset
         wait.Check();
         Assert.False(wait.Waiting);
         Assert.Equal(1, f.Proceeded);

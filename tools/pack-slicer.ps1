@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Puts Forge Slicer inside ForgeControl-Setup.exe (run by the Release publish, after NameSetup).
+  Puts ForgeControl Slicer inside ForgeControl-Setup.exe (run by the Release publish, after NameSetup).
 
 .DESCRIPTION
   Gathers our OrcaSlicer build (program, python, resources with the junction resolved, the Visual C++ runtime),
@@ -35,9 +35,9 @@ $sources = @(Get-ChildItem $Build -File | Where-Object { $_.Name -notmatch $skip
 $stamp = '{0}|{1}|{2}' -f $sources.Count, ($sources | Measure-Object Length -Sum).Sum, (($sources | ForEach-Object { $_.LastWriteTimeUtc.Ticks }) | Measure-Object -Maximum).Maximum
 
 if ((Test-Path $zip) -and (Test-Path $stampFile) -and (Get-Content $stampFile -Raw).Trim() -eq $stamp) {
-    Write-Host "Forge Slicer: using the cached zip"
+    Write-Host "ForgeControl Slicer: using the cached zip"
 } else {
-    Write-Host "Forge Slicer: packing $($sources.Count) files..."
+    Write-Host "ForgeControl Slicer: packing $($sources.Count) files..."
     $stage = Join-Path $Cache 'stage'
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item -ItemType Directory $stage | Out-Null
@@ -47,7 +47,7 @@ if ((Test-Path $zip) -and (Test-Path $stampFile) -and (Get-Content $stampFile -R
     if ($LASTEXITCODE -ge 8) { throw "Copying python failed ($LASTEXITCODE)." }
     robocopy (Join-Path $Build 'resources') (Join-Path $stage 'resources') /E /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying resources failed ($LASTEXITCODE)." }
-    # Not needed by Forge Slicer: Bambu printers' error-code texts (106 MB, only read for Bambu devices; the slicer
+    # Not needed by ForgeControl Slicer: Bambu printers' error-code texts (106 MB, only read for Bambu devices; the slicer
     # copes without them) and every translation but English (ForgeControl is in English).
     Remove-Item (Join-Path $stage 'resources\hms') -Recurse -Force -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $stage 'resources\i18n') -Directory | Where-Object Name -ne 'en' | Remove-Item -Recurse -Force
@@ -67,4 +67,4 @@ try {
     [byte[]]$trailer = [Text.Encoding]::ASCII.GetBytes($hash) + [BitConverter]::GetBytes([long]$length) + [Text.Encoding]::ASCII.GetBytes('FGSLICER')
     $out.Write($trailer, 0, $trailer.Length)
 } finally { $out.Dispose() }
-Write-Host ("Forge Slicer: added {0:N0} MB to {1}" -f ($length / 1MB), (Split-Path $Exe -Leaf))
+Write-Host ("ForgeControl Slicer: added {0:N0} MB to {1}" -f ($length / 1MB), (Split-Path $Exe -Leaf))

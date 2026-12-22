@@ -222,15 +222,16 @@ public static class PhoneServer
         return new PhonePrinter(p.Name, p.IsOnline, p.StatusText, p.HasJob ? p.JobTitle : "", p.HasJob ? p.JobSubtitle : "",
             p.Progress, p.TimeLeftText, p.EtaText, p.BedText, p.ChamberText, p.CanPause, p.CanResume, p.CanCancel, p.Busy,
             p.ErrorText, p.HasNextUp ? p.NextUpText : null, p.HasLight, p.LightOn,
-            web.Length > 0 ? web + "/webcam/snapshot.jpg" : "", web.Length > 0 ? web + "/webcam/stream.mjpg" : "",
+            cfg == null ? "" : CameraFeed.SnapshotUrl(cfg.Host, cfg.WebPort, cfg.Kind).ToString(),
+            cfg == null ? "" : CameraFeed.StreamUrl(cfg.Host, cfg.WebPort, kind: cfg.Kind).ToString(),
             p.Tools.Select(t => new PhoneTool(t.Label, t.TempText, t.TargetText, t.IsActive, t.HasFilament ? t.FilamentText : "",
                 t.HasFilament && t.FilamentBrush is SolidColorBrush b ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : null,
                 t.Slot?.AceIndex, t.Slot?.SlotIndex, t.SlotLabel, t.Slot?.IsEmpty ?? true, t.Slot?.Type ?? "", t.Slot?.Brand ?? "",
                 t.Slot?.Subtype ?? "", t.FilamentGrams)).ToList(),
             p.CanStartPrint,
             // A USB camera plugged into the printer: the phone offers a switch to it.
-            web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/snapshot.jpg" : null,
-            web.Length > 0 && p.HasUsbCamera ? web + "/webcam2/stream.mjpg" : null,
+            web.Length > 0 && p.IsU1 && p.HasUsbCamera ? web + "/webcam2/snapshot.jpg" : null,
+            web.Length > 0 && p.IsU1 && p.HasUsbCamera ? web + "/webcam2/stream.mjpg" : null,
             p.CanMoveFilament, p.Moves.Select(m => new PhoneMove(m.Label, m.Status, m.Error)).ToList(),
             // MultiACE: the card's update line ("MultiACE 2.01 available", "Updating firmware…", a note), and the image it
             // installs, so the phone can ask before it starts.

@@ -46,8 +46,8 @@ public partial class GalleryView : UserControl
         /// <summary>Settings were kept after a good print of one of its plates: a click opens the print window with them.</summary>
         public bool HasKept => Project.Plates.Any(pl => pl.LastPrint != null);
         public string Tip => !HasKept ? "Open it in the slicer (right-click for more)"
-                           : IsMulti ? "Its plates, with the settings you kept: pick the printer (right-click → Open in Forge Slicer to change them)"
-                           : "Print it with the settings you kept: pick the printer (right-click → Open in Forge Slicer to change them)";
+                           : IsMulti ? "Its plates, with the settings you kept: pick the printer (right-click → Open in ForgeControl Slicer to change them)"
+                           : "Print it with the settings you kept: pick the printer (right-click → Open in ForgeControl Slicer to change them)";
         ImageSource? _cover;
         public ImageSource? Cover { get => _cover; set => Set(ref _cover, value); }
         bool _selected;

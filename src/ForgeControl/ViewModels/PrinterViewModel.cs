@@ -19,17 +19,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     readonly int _webPort;
     PrinterConfig _config;
 
-    /// <summary>Same printer, settings edited (e.g. its photo folder): keep the connection, use the new settings.</summary>
-    public void UpdateConfig(PrinterConfig c)
-    {
-        _config = c;
-        ReloadPlug();
-        Features = PrinterFeatures.From(c.Kind, _mr.KnownObjects);
-        OnPropertyChanged(nameof(Kind));
-        OnPropertyChanged(nameof(KindLabel));
-        OnPropertyChanged(nameof(IsU1));
-        OnPropertyChanged(nameof(IsKobra));
-    }
+    /// <summary>The printer as set up in Settings.</summary>
     public PrinterConfig Config => _config;
 
     /// <summary>What this printer offers, from its kind and its live object list.</summary>
@@ -1387,10 +1377,10 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Uploads a gcode file into a folder on the printer. Progress is 0..1. <paramref name="tag"/>: bytes to insert
+    /// Uploads a gcode file to a path under gcodes/ on the printer. Progress is 0..1. <paramref name="tag"/>: bytes to insert
     /// on the way (the OrcaSlicer line, see <see cref="GcodeHeader"/>); the local file isn't changed.
     /// </summary>
-    public async Task UploadAsync(string localPath, string remoteFolder, IProgress<double> progress, (byte[] Insert, long At)? tag = null,
+    public async Task UploadAsync(string localPath, string remote, IProgress<double> progress, (byte[] Insert, long At)? tag = null,
                                   (byte[] Insert, long At)? tail = null)
     {
         Stream raw = File.OpenRead(localPath);
@@ -1401,11 +1391,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         var content = new System.Net.Http.MultipartFormDataContent
         {
             { new System.Net.Http.StringContent("gcodes"), "root" },
-            { new System.Net.Http.StringContent(remoteFolder), "path" },
         };
+        var slash = remote.LastIndexOf('/');
+        if (slash > 0) content.Add(new System.Net.Http.StringContent(remote[..slash]), "path");
         var body = new System.Net.Http.StreamContent(new ProgressStream(file, progress), 256 * 1024);
         body.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
-        content.Add(body, "file", Path.GetFileName(localPath));
+        content.Add(body, "file", remote[(slash + 1)..]);
         using var resp = await Upload.PostAsync(new Uri(_mr.HttpBase, "server/files/upload"), content);
         if (!resp.IsSuccessStatusCode)
             throw new MoonrakerException($"upload failed (HTTP {(int)resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
@@ -1431,12 +1422,20 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     // The U1 print options picked for this printer (Print window, remembered in settings.json) go in one
     // SET_PRINT_PREFERENCES line right before the start: only the chosen ones, never for a Kobra, a calibration test
     // or a printer that is printing or paused. A line the printer refuses throws, so the print doesn't start.
-    public Task StartPrintAsync(string path, PrintOptionPrefs? options = null, bool calibration = false)
+    /// <returns>The file that was started. A Kobra can't start one in a folder, so there it's a copy outside it.</returns>
+    public async Task<string> StartPrintAsync(string path, PrintOptionPrefs? options = null, bool calibration = false)
     {
         var prefs = calibration ? new PrintOptionPrefs() : options ?? PrintOptions.For(App.Settings, Name);
-        return PrintOptions.BeforeStartAsync(IsKobra, PrintState, calibration, prefs,
+        if (IsKobra && path.Contains('/'))
+        {
+            var copy = PrintService.RemoteName(kobra: true, path);
+            await PrinterFiles.CopyAsync(_mr, path, copy);
+            path = copy;
+        }
+        await PrintOptions.BeforeStartAsync(IsKobra, PrintState, calibration, prefs,
             async line => await GcodeAsync(line),
             async () => await _mr.CallAsync("printer.print.start", new JsonObject { ["filename"] = path }, timeoutSeconds: 60));
+        return path;
     }
 
     /// <summary>Wraps a file stream to report how much has been read (for upload progress).</summary>

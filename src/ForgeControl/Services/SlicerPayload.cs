@@ -6,7 +6,7 @@ using System.Text;
 namespace ForgeControl.Services;
 
 /// <summary>
-/// Forge Slicer travels inside ForgeControl-Setup.exe: tools\pack-slicer.ps1 appends a zip of it after the program
+/// ForgeControl Slicer travels inside ForgeControl-Setup.exe: tools\pack-slicer.ps1 appends a zip of it after the program
 /// (the .NET bundle doesn't mind what follows it), then a trailer:
 /// <c>[zip][64-char hex SHA-256 of the zip][8-byte zip length, little-endian]["FGSLICER"]</c>.
 /// Installing unpacks it to &lt;install dir&gt;\slicer when it differs from what's there. The installed exe keeps the
@@ -84,7 +84,7 @@ public static class SlicerPayload
         }
         foreach (var o in Directory.GetDirectories(installDir, "slicer.old*"))
             try { Directory.Delete(o, recursive: true); } catch { /* still in use: next install */ }
-        Log.Info($"Forge Slicer unpacked in {started.Elapsed.TotalSeconds:0.0} s");
+        Log.Info($"ForgeControl Slicer unpacked in {started.Elapsed.TotalSeconds:0.0} s");
         return true;
     }
 
@@ -109,13 +109,13 @@ public static class SlicerPayload
             var exe = Environment.ProcessPath;
             var dir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
             if (exe == null || File.Exists(Path.Combine(FolderFor(dir), "orca-slicer.exe")) || Find(exe) == null) return false;
-            Log.Info("Forge Slicer is missing next to ForgeControl: unpacking it again");
+            Log.Info("ForgeControl Slicer is missing next to ForgeControl: unpacking it again");
             Install(exe, dir);
             return File.Exists(Path.Combine(FolderFor(dir), "orca-slicer.exe"));
         }
         catch (Exception e)
         {
-            Log.Warn("Couldn't put Forge Slicer back", e);
+            Log.Warn("Couldn't put ForgeControl Slicer back", e);
             return false;
         }
     }

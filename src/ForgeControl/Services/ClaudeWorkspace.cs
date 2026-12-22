@@ -100,7 +100,7 @@ public static class ClaudeWorkspace
         return path;
     }
 
-    static string Instructions(AppSettings s)
+    internal static string Instructions(AppSettings s)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"""
@@ -121,8 +121,16 @@ public static class ClaudeWorkspace
             | --- | --- | --- | --- | --- |
             """);
         foreach (var p in s.Printers)
-            sb.AppendLine($"| {p.Name} | {p.Host} | http://{p.Host}:{p.MoonrakerPort} | http://{p.Host}:{p.WebPort}/webcam/snapshot.jpg | `{Safe(p.Name)}\\` |");
+            sb.AppendLine($"| {p.Name} | {p.Host} | http://{p.Host}:{p.MoonrakerPort} | {CameraFeed.SnapshotUrl(p.Host, p.WebPort, p.Kind)} | `{Safe(p.Name)}\\` |");
         if (s.Printers.Count == 0) sb.AppendLine("| (none set up yet: ForgeControl ⚙ Settings → Printers) | | | | |");
+        if (s.Printers.Where(p => PrinterKind.IsKobra(p.Kind)).Select(p => p.Name).ToList() is { Count: > 0 } kobras)
+            sb.AppendLine($"""
+
+                **Not a U1:** {string.Join(", ", kobras)} {(kobras.Count == 1 ? "is an Anycubic Kobra" : "are Anycubic Kobras")} with the Rinkhals firmware: one toolhead,
+                Anycubic's own Klipper (GoKlipper) behind Moonraker, and its ACE slots in the `mmu` object. The U1's macros and
+                MultiACE commands don't exist there. It can't start a gcode file that's in a folder ("Unable to open file"):
+                files go straight into gcodes. Print with `print_plate` or `print_file` like on the others (one colour).
+                """);
 
         sb.AppendLine($"""
 
@@ -155,7 +163,7 @@ public static class ClaudeWorkspace
 
         sb.AppendLine("""
 
-            ## Forge Slicer
+            ## ForgeControl Slicer
 
             ForgeControl's own slicer (an OrcaSlicer build, in its Slicer tab) is the slicer here.
             Slice with ForgeControl's tools (below): `slicer_presets` shows each printer's printer preset, the

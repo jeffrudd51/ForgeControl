@@ -20,7 +20,7 @@ public sealed class CameraFeed
     /// <summary>The shared feed for one of a printer's cameras (<see cref="BuiltIn"/> or <see cref="Usb"/>).</summary>
     public static CameraFeed For(string host, int webPort, string name, string path = BuiltIn, string kind = PrinterKind.U1)
     {
-        var key = $"{host}:{webPort}/{path}";
+        var key = $"{host}:{webPort}/{path}/{PrinterKind.Normalize(kind)}";   // the address differs per kind
         if (!Shared.TryGetValue(key, out var f)) Shared[key] = f = new CameraFeed(host, webPort, path == BuiltIn ? name : name + " USB", path, kind);
         return f;
     }

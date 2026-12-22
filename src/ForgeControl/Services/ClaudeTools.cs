@@ -51,7 +51,7 @@ public static class ClaudeTools
         Tool("print_plate", "Print a Library project's plate on a printer, the way ForgeControl's Print button does (re-sliced for that printer and your spools when needed, recorded in the Library). The printer must be idle and the filaments loaded must match." + Ask,
             new JsonObject { ["printer"] = Str("Printer name"), ["project"] = Num("Project number (#)"), ["plate"] = Num("Plate number, 1-based (1 for a one-plate project)") },
             "printer", "project", "plate"),
-        Tool("print_file", "Print a gcode file sliced for the U1 in Forge Slicer. The printer must be idle and each toolhead the file uses must hold the right material." + Ask,
+        Tool("print_file", "Print a gcode file sliced for that printer's model in ForgeControl Slicer. The printer must be idle and each toolhead the file uses must hold the right material." + Ask,
             new JsonObject { ["printer"] = Str("Printer name"), ["gcode_path"] = Str("Full path of the .gcode file on this PC") },
             "printer", "gcode_path"),
         Tool("queue_plate", "Put a Library plate at the end of a printer's queue (it starts when the person says the bed is clear)." + Ask,
@@ -76,7 +76,7 @@ public static class ClaudeTools
             new JsonObject { ["printer"] = Str("Printer name"), ["part"] = Str("Part name or its readable label, from the printers tool") },
             "printer", "part"),
         Tool("slicer_presets", "The slicer's presets: each printer's printer preset and the filament preset matching each loaded spool, then every process and filament preset for the U1.", new JsonObject()),
-        Tool("slice_model", "Slice a model or project (.stl, .3mf, .obj, .step) for a printer in the background with Forge Slicer. Uses that printer's printer preset, the process preset given, and a filament preset per filament (by default the preset matching the spool loaded on that toolhead). Nothing is sent to the printer: it returns the gcode path(s) and estimates; print with print_file. Slow for big models (minutes).",
+        Tool("slice_model", "Slice a model or project (.stl, .3mf, .obj, .step) for a printer in the background with ForgeControl Slicer. Uses that printer's printer preset, the process preset given, and a filament preset per filament (by default the preset matching the spool loaded on that toolhead). Nothing is sent to the printer: it returns the gcode path(s) and estimates; print with print_file. Slow for big models (minutes).",
             new JsonObject
             {
                 ["printer"] = Str("Printer name"),
@@ -89,7 +89,7 @@ public static class ClaudeTools
             "printer", "model_path", "process"),
         Tool("open_in_slicer", "Open a model or project (for example slice_model's project) in ForgeControl's Slicer tab, for the person to look at or change. Opening a project there may ask about the one already open." + Ask,
             new JsonObject { ["path"] = Str("Full path of the file on this PC") }, "path"),
-        Tool("design_commands", "The Design tab's commands (Forge Slicer's parametric CAD: sketches, extrude, revolve, fillet, chamfer, holes, booleans, patterns, shell…) with their parameters. Read this before the first `design` call.", new JsonObject()),
+        Tool("design_commands", "The Design tab's commands (ForgeControl Slicer's parametric CAD: sketches, extrude, revolve, fillet, chamfer, holes, booleans, patterns, shell…) with their parameters. Read this before the first `design` call.", new JsonObject()),
         Tool("design", $"Model a mechanical part (brackets, boxes, clips, hinges, mounts) in the Slicer tab's Design tab, where the person watches it being built: runs up to {DesignMaxSteps} Design commands, in order, and returns each answer (stops at the first that fails). For figures and other organic shapes use sculpt instead. Starts the slicer if needed. Check your work with describe_scene / measure / mass_properties.",
             new JsonObject
             {
@@ -226,11 +226,12 @@ public static class ClaudeTools
         heater.Equals("bed", StringComparison.OrdinalIgnoreCase) ? "heater_bed" : heater[1] == '0' ? "extruder" : "extruder" + heater[1];
 
     /// <summary>
-    /// Why a gcode file can't be sent this way, or null: it must be a .gcode the slicer (or OrcaSlicer) sliced for a U1.
-    /// Returns the materials it needs per toolhead it uses.
+    /// Why a gcode file can't be sent this way, or null: it must be a .gcode the slicer (or OrcaSlicer) sliced for a U1,
+    /// or for the model of <paramref name="kobra"/> when it goes to a Kobra. Returns the materials it needs per toolhead it uses.
     /// </summary>
-    public static (string? Problem, Dictionary<int, string> Needs) CheckFile(string path)
+    public static (string? Problem, Dictionary<int, string> Needs) CheckFile(string path, PrinterViewModel? kobra = null)
     {
+        string? model = null;
         var needs = new Dictionary<int, string>();
         if (!path.EndsWith(".gcode", StringComparison.OrdinalIgnoreCase)) return ("Only .gcode files can be printed this way.", needs);
         if (!File.Exists(path)) return ($"There's no file at {path}.", needs);
@@ -240,12 +241,13 @@ public static class ClaudeTools
         foreach (var l in File.ReadLines(path))
         {
             if (l.StartsWith("; generated by ") && (l.Contains("Forca", StringComparison.OrdinalIgnoreCase) || l.Contains("OrcaSlicer"))) ours = true;
-            else if (l.StartsWith("; printer_model = ") && l.Contains("U1")) u1 = true;
+            else if (l.StartsWith("; printer_model = ")) (model, u1) = (l[18..].Trim().Trim('"'), l.Contains("U1"));
             else if (l.StartsWith("; filament_type = ")) types = l[18..].Split(';').Select(x => x.Trim().Trim('"')).ToList();
             else if (l.Length >= 2 && l[0] == 'T' && char.IsDigit(l[1]) && int.TryParse(l.AsSpan(1).Trim().ToString().Split(' ', ';')[0], out var t)) tools.Add(t);
         }
-        if (!ours) return ("That file wasn't sliced by Forge Slicer.", needs);
-        if (!u1) return ("That file wasn't sliced for a Snapmaker U1.", needs);
+        if (!ours) return ("That file wasn't sliced by ForgeControl Slicer.", needs);
+        if (kobra != null) { if (KobraCheck.ModelProblem(model, kobra.KobraModel) is { } other) return (other, needs); }
+        else if (!u1) return ("That file wasn't sliced for a Snapmaker U1.", needs);
         if (tools.Count == 0) tools.Add(0);
         foreach (var t in tools) needs[t] = t < types.Count ? types[t] : "";
         return (null, needs);
@@ -1197,7 +1199,7 @@ public static class ClaudeTools
 
     static async Task<string> PrintFileAsync(PrinterViewModel p, string path)
     {
-        var (problem, needs) = CheckFile(path);
+        var (problem, needs) = CheckFile(path, p.IsKobra ? p : null);
         if (problem != null) throw new InvalidOperationException(problem);
         if (!p.CanStartPrint) throw new InvalidOperationException($"{p.Name} isn't ready to print ({p.StatusText}).");
         FilamentsMatch(p, needs.Select(kv => new FilamentInfo { Tool = kv.Key, Type = kv.Value }).Where(x => x.Type.Length > 0));

@@ -18,7 +18,7 @@ public sealed class PrinterFile
     public double FilamentGrams { get; set; }
     public string Slicer { get; set; } = "";
     public string? ThumbnailPath { get; set; }            // relative to gcodes/
-    public bool FromForgeControl => Path.StartsWith(PrintService.RemoteFolder + "/", StringComparison.OrdinalIgnoreCase);
+    public bool FromForgeControl => PrintService.IsOurs(Path);
 }
 
 /// <summary>One job in the printer's history.</summary>
@@ -86,6 +86,10 @@ public static class PrinterFiles
                                || rel.StartsWith($"{folder}/", StringComparison.OrdinalIgnoreCase)) return rel;
         return $"{folder}/{rel}";
     }
+
+    /// <summary>A copy on the printer itself, both paths relative to gcodes/ (an older copy is replaced).</summary>
+    public static Task CopyAsync(MoonrakerClient mr, string from, string to) =>
+        mr.CallAsync("server.files.copy", new JsonObject { ["source"] = "gcodes/" + from, ["dest"] = "gcodes/" + to }, timeoutSeconds: 120);
 
     public static Task DeleteAsync(MoonrakerClient mr, string path) =>
         mr.CallAsync("server.files.delete_file", new JsonObject { ["path"] = "gcodes/" + path }, timeoutSeconds: 30);

@@ -20,10 +20,10 @@ public static class SlicerProfiles
     public static string? Exe => Slicers.Exe;
 
     /// <summary>What messages call the slicer.</summary>
-    public const string SlicerName = "Forge Slicer";
+    public const string SlicerName = "ForgeControl Slicer";
 
     /// <summary>The Library card menu's "Open in the slicer".</summary>
-    public const string OpenInLabel = "Open in Forge Slicer";
+    public const string OpenInLabel = "Open in ForgeControl Slicer";
 
     static string? ResourcesDir => Exe is { } e ? Path.Combine(Path.GetDirectoryName(e)!, "resources", "profiles") : null;
 
@@ -171,9 +171,31 @@ public static class SlicerProfiles
 
     /// <summary>
     /// The slicer printer profile for this printer. A U1: your profile whose print host is its address.
-    /// A Kobra: from what the printer reports (see <see cref="KobraMachine"/>).
+    /// A Kobra: your own copy of its preset with its address in, when it's for the nozzle that's fitted; else the
+    /// built-in one, from what the printer reports (see <see cref="KobraMachine"/>).
     /// </summary>
-    public static string? MachineFor(PrinterViewModel printer) => printer.IsKobra ? printer.KobraMachine : MachineFor(printer.Host);
+    public static string? MachineFor(PrinterViewModel printer)
+    {
+        var mine = MachineFor(printer.Host);
+        return !printer.IsKobra || mine != null && FitsKobra(mine, printer) ? mine : printer.KobraMachine;
+    }
+
+    /// <summary>Is this preset of yours for the Kobra's model and the nozzle it has now?</summary>
+    static bool FitsKobra(string machine, PrinterViewModel printer)
+    {
+        try
+        {
+            var flat = Flatten("machine", machine);
+            return KobraCheck.ModelProblem(Str(flat["printer_model"]), printer.KobraModel) == null
+                && double.TryParse(Str(flat["nozzle_diameter"]), NumberStyles.Float, CultureInfo.InvariantCulture, out var size)
+                && printer.Tools.FirstOrDefault()?.Nozzle is { } nozzle && Math.Abs(nozzle.Size - size) < 0.01;
+        }
+        catch (Exception e)
+        {
+            if (Warned.Add("kobra|" + machine)) Log.Warn($"Slicer: the printer profile \"{machine}\" can't be used for {printer.Name}", e);
+            return false;
+        }
+    }
 
     /// <summary>
     /// A Kobra's machine preset: "&lt;printer model&gt; &lt;size&gt; nozzle" (e.g. "Anycubic Kobra S1 0.4 nozzle"). The model

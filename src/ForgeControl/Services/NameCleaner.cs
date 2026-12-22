@@ -34,7 +34,7 @@ public static class NameCleaner
     /// </summary>
     public static (string Stem, string? ForPrinter, string? Moved) SplitSuffixes(string fileName)
     {
-        var s = StripExtension(System.IO.Path.GetFileName(fileName));
+        var s = StripExtension(PrintService.WithoutPrefix(System.IO.Path.GetFileName(fileName)));
         string? moved = null, forPrinter = null;
         if (Moves.Match(s) is { Success: true } m)
         {

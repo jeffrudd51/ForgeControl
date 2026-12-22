@@ -14,7 +14,7 @@
     <AssemblyName>ForgeControl</AssemblyName>
     <Product>ForgeControl</Product>
     <AssemblyTitle>ForgeControl</AssemblyTitle>
-    <Version>0.1.0-alpha.71</Version>
+    <Version>0.1.0-alpha.72</Version>
     <!-- The version as written above, without a "+commit" suffix (Installer.Version, GitHub's releases) -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -67,7 +67,7 @@
     <Move SourceFiles="$(PublishDir)ForgeControl.exe" DestinationFiles="$(PublishDir)ForgeControl-Setup.exe" />
   </Target>
 
-  <!-- Forge Slicer rides at the end of the setup file (Services\SlicerPayload.cs). -p:NoSlicer=true leaves it out. -->
+  <!-- ForgeControl Slicer rides at the end of the setup file (Services\SlicerPayload.cs). -p:NoSlicer=true leaves it out. -->
   <Target Name="PackSlicer" AfterTargets="NameSetup" Condition="'$(Configuration)' == 'Release' And '$(NoSlicer)' != 'true'">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\pack-slicer.ps1&quot; -Exe &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)ForgeControl-Setup.exe'))&quot;" />
   </Target>

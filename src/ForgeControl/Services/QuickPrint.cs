@@ -35,7 +35,12 @@ public static class QuickPrint
         var none = new Dictionary<int, int>();
         if (!File.Exists(gcode)) return new(null, QuickStop.Problem, "The sliced file is missing. Slice it again.", none);
         var machine = GcodeSettings.Read(gcode).Printer;
-        var mine = machine.Length == 0 ? [] : printers.Where(p => string.Equals(profileOf(p), machine, StringComparison.OrdinalIgnoreCase)).ToList();
+        var all = printers.ToList();
+        var mine = machine.Length == 0 ? [] : all.Where(p => string.Equals(profileOf(p), machine, StringComparison.OrdinalIgnoreCase)).ToList();
+        // A Kobra takes any plate sliced for its model, whatever the preset is called ("Anycubic Kobra S1 0.4 nozzle -
+        // Copy"); its nozzle is checked before anything is sent.
+        if (mine.Count == 0 && all.Any(p => p.IsKobra) && KobraCheck.ModelOf(ProjectConverter.GcodeSettings(gcode)) is { Length: > 0 } model)
+            mine = all.Where(p => p.IsKobra && KobraCheck.ModelProblem(model, p.KobraModel) == null).ToList();
         if (mine.Count != 1)
             return new(null, QuickStop.Problem,
                 machine.Length == 0 ? "The plate doesn't say which printer it was sliced for."

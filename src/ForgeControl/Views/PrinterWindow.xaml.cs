@@ -428,7 +428,7 @@ public partial class PrinterWindow : Window
         if (Ask.Show(this,
                 $"Delete {ours.Count} file{(ours.Count == 1 ? "" : "s")} ({Size(size)}) that ForgeControl sent to {_p.Name}?\n\n" +
                 "These are copies in the printer's ForgeControl folder. The Library keeps the originals and sends them again when you print." +
-                (current.Length > 0 && current.StartsWith(PrintService.RemoteFolder + "/") ? "\n\nThe file printing now is kept." : ""),
+                (PrintService.IsOurs(current) ? "\n\nThe file printing now is kept." : ""),
                 "Clean up uploads", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         var done = 0;
         foreach (var f in ours)
@@ -491,8 +491,8 @@ public partial class PrinterWindow : Window
             Status("Setting toolheads to print as sliced…");
             await _p.ResetToolMapAsync();
             Status($"Starting on {_p.Name}…");
-            await _p.StartPrintAsync(path);
-            if (!App.Settings.IsClient) JobOrigins.Set(_p.Name, JobOrigins.Server, path);
+            var started = await _p.StartPrintAsync(path);
+            if (!App.Settings.IsClient) JobOrigins.Set(_p.Name, JobOrigins.Server, started);
             Status($"Started {title} on {_p.Name}.");
         }
         catch (Exception ex) { Status($"Couldn't start it: {ex.Message}", true); }

@@ -44,7 +44,7 @@
                         <StackPanel>
                             <TextBlock Text="ForgeControl Server" FontWeight="SemiBold"/>
                             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                       Text="The central PC. It keeps the Library and queues, slices with Forge Slicer and stays on. Your other PCs and phones connect to it over Tailscale."/>
+                                       Text="The central PC. It keeps the Library and queues, slices with ForgeControl Slicer and stays on. Your other PCs and phones connect to it over Tailscale."/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="ClientRadio" GroupName="Role" Style="{StaticResource Choice}">
@@ -90,9 +90,9 @@
                     <v:PrintersEditor x:Name="Editor"/>
                 </StackPanel>
 
-                <!-- Forge Slicer -->
+                <!-- ForgeControl Slicer -->
                 <StackPanel x:Name="SlicerPage" Visibility="Collapsed">
-                    <TextBlock Text="Forge Slicer" Style="{StaticResource H}"/>
+                    <TextBlock Text="ForgeControl Slicer" Style="{StaticResource H}"/>
                     <TextBlock Style="{StaticResource Lead}"
                                Text="ForgeControl&apos;s own slicer (in the Slicer tab) converts and re-slices projects in the background, with your own presets. Each printer uses the slicer printer preset whose print host is that printer&apos;s address."/>
                     <TextBlock x:Name="SlicerFound" TextWrapping="Wrap"/>

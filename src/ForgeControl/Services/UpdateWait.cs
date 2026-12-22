@@ -16,7 +16,7 @@ public static class UpdateWait
     /// <summary>Written while an update waits for the slicer: the setup window and the publish script read it.</summary>
     public static string StatusFile => Path.Combine(AppSettings.LocalFolder, "update-waiting-slicer.txt");
 
-    /// <summary>The slicer's title starts with '*' while its project has unsaved changes, or a preset has been edited but not saved (Forge Slicer's patch puts has_current_preset_changes() in the title too).</summary>
+    /// <summary>The slicer's title starts with '*' while its project has unsaved changes, or a preset has been edited but not saved (ForgeControl Slicer's patch puts has_current_preset_changes() in the title too).</summary>
     public static bool Unsaved(string? title) => title != null && title.TrimStart().StartsWith('*');
 
     /// <summary>An update is waiting for the slicer to be saved or closed.</summary>

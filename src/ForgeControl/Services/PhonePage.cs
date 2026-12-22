@@ -633,7 +633,7 @@ function setCam(card, p) {
   const next = new Image();
   next.onload = () => { if (!live[p.name]) img.src = next.src; };
   next.onerror = () => { if (!img.dataset.ok) $(".cam .none", card).hidden = false; };
-  next.src = p.snapshot + "?t=" + snapTick;
+  next.src = p.snapshot + (p.snapshot.includes("?") ? "&t=" : "?t=") + snapTick;
 }
 
 async function startRtc(card, p) {
