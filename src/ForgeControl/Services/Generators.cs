@@ -14,7 +14,16 @@ public sealed record GeneratedPart(string Name, Mesh Mesh, int Filament = 1, str
 
 /// <summary>A generated model, sliced and ready: the gcode for the printer, the slicer project to tweak it, the estimates.
 /// <paramref name="PauseMinutes"/> is when a stitched flip print pauses to let the user turn the model over.</summary>
-public sealed record GeneratedPrint(string Title, string Gcode, string Project, double Minutes, double Grams, double PauseMinutes = 0);
+public sealed record GeneratedPrint(string Title, string Gcode, string Project, double Minutes, double Grams, double PauseMinutes = 0)
+{
+    /// <summary>The objects that didn't fit beside the others: they are on the project's next plate, not in the gcode.</summary>
+    public IReadOnlyList<string> LeftOut { get; init; } = [];
+
+    /// <summary>What to tell the user about them, or "".</summary>
+    public string LeftOutNote => LeftOut.Count == 0 ? ""
+        : $" Not in this print: {string.Join(", ", LeftOut.Take(4))}{(LeftOut.Count > 4 ? $" and {LeftOut.Count - 4} more" : "")}. " +
+          "It didn't all fit on one plate. Open it in the slicer to print the rest, or make it smaller.";
+}
 
 /// <summary>
 /// The Tools generators and the filament swatch: models made in code, laid out and sliced by the slicer's command line with
@@ -101,6 +110,10 @@ public static class Generators
             Slicer3mf.JoinAsParts(project, n => byName.TryGetValue(n, out var p) ? p.Group : n, n => byName.TryGetValue(n, out var p) ? p.Filament : 1);
         }
         afterJoin?.Invoke(project);
+        // Only the first plate is printed, so everything goes on it if it can.
+        var leftOut = OnePlate.OnOtherPlates(project);
+        if (leftOut.Count > 0 && OnePlate.Fit(project, machine)) leftOut.Clear();
+        if (leftOut.Count > 0) Log.Info($"Generated {title}: not on the first plate: {string.Join(", ", leftOut)}");
 
         // 2. Slice it. A prime tower the slicer left on the model is moved, as when converting.
         status?.Report($"Slicing {title} with {SlicerProfiles.SlicerName}…");
@@ -114,12 +127,13 @@ public static class Generators
                 break;
             }
             catch (InvalidOperationException) when (attempt <= 3 && ProjectConverter.TowerConflictPlate(work) is int plate
-                                                    && ProjectConverter.MovePrimeTower(project, plate, machine, attempt))
+                                                    && (ProjectConverter.MovePrimeTower(project, plate, machine, attempt)
+                                                        || (plate == 1 && OnePlate.Fit(project, machine, attempt, firstPlateOnly: leftOut.Count > 0))))
             {
                 status?.Report("Moving the prime tower off the model and slicing again…");
             }
         }
-        var sliced = Directory.EnumerateFiles(outDir, "*.gcode").FirstOrDefault()
+        var sliced = Directory.EnumerateFiles(outDir, "*.gcode").OrderBy(f => f.Length).ThenBy(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
                      ?? throw new InvalidOperationException($"{SlicerProfiles.SlicerName} sliced nothing. Its log is in {work}.");
 
         // 3. The picture for the printer's screen (drawn here: the slicer's was made before the parts were joined), and the toolheads chosen.
@@ -137,7 +151,7 @@ public static class Generators
 
         var (minutes, grams) = Estimates(final);
         Log.Info($"Generated {title}: {parts.Count} part(s), {filaments.Count} filament(s), {minutes:0} min, {grams:0.#} g");
-        return new GeneratedPrint(title, final, project, minutes, grams);
+        return new GeneratedPrint(title, final, project, minutes, grams) { LeftOut = leftOut };
     }
 
     /// <summary>The slicer's command line now and then crashes on a run that works the next time: one more try before giving up.</summary>

@@ -3,6 +3,22 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.66: Bigger Color Photos
+
+### Highlights
+
+- **Bigger color lithophanes and color photos.** Large panels now share one plate with their stand and the purge tower.
+- **Nothing left out unsaid.** If a piece doesn't fit on the plate with the rest, the window names it before you print.
+
+### Changes and fixes
+
+- **Fixed:** Large color lithophanes slice reliably.
+- **Fixed:** The stand is part of the print for large panels too.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.65: Write a Tag Once
 
 ### Highlights

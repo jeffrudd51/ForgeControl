@@ -884,7 +884,7 @@ public static class ProjectConverter
     }
 
     /// <summary>Rewrites one file inside a .3mf.</summary>
-    static void ReplaceEntry(string zipFile, string name, byte[] content)
+    internal static void ReplaceEntry(string zipFile, string name, byte[] content)
     {
         using var zip = ZipFile.Open(zipFile, ZipArchiveMode.Update);
         zip.GetEntry(name)?.Delete();
@@ -896,16 +896,26 @@ public static class ProjectConverter
     /// Where the objects on one plate (0-based) stand, in that plate's own coordinates: each object's bounding box seen
     /// from above (its meshes' corners through every transform on the way).
     /// </summary>
-    static List<(double X0, double Y0, double X1, double Y1)> PlateFootprints(ZipArchive zip, int plate, (double X, double Y, double W, double D) bed)
+    static List<(double X0, double Y0, double X1, double Y1)> PlateFootprints(ZipArchive zip, int plate, (double X, double Y, double W, double D) bed) =>
+        PlateObjects(zip, plate, bed).Select(o => (o.X0, o.Y0, o.X1, o.Y1)).ToList();
+
+    /// <summary>A plate's lower left corner on the slicer's field of plates (0-based, as many columns as the square root).</summary>
+    internal static (double X, double Y) PlateCorner(int plate, int plates, (double X, double Y, double W, double D) bed)
     {
-        var result = new List<(double, double, double, double)>();
+        var cols = (int)Math.Ceiling(Math.Sqrt(Math.Max(1, plates)));
+        return (bed.X + (plate % cols) * bed.W * 1.2, bed.Y - (plate / cols) * bed.D * 1.2);
+    }
+
+    /// <summary><see cref="PlateFootprints"/> with each object's id.</summary>
+    internal static List<(string Id, double X0, double Y0, double X1, double Y1)> PlateObjects(ZipArchive zip, int plate, (double X, double Y, double W, double D) bed)
+    {
+        var result = new List<(string, double, double, double, double)>();
         var settings = ReadText(zip, "Metadata/model_settings.config") ?? "";
         var plates = Regex.Matches(settings, @"<plate>(.*?)</plate>", RegexOptions.Singleline).Select(m => m.Value).ToList();
         if (plate >= Math.Max(1, plates.Count)) return result;
         var ids = plates.Count == 0 ? null
             : Regex.Matches(plates[plate], @"key=""object_id"" value=""(\d+)""").Select(m => m.Groups[1].Value).ToHashSet();
-        var cols = (int)Math.Ceiling(Math.Sqrt(Math.Max(1, plates.Count)));
-        var (cx, cy) = (bed.X + (plate % cols) * bed.W * 1.2, bed.Y - (plate / cols) * bed.D * 1.2);
+        var (cx, cy) = PlateCorner(plate, plates.Count, bed);
 
         var main = ReadText(zip, "3D/3dmodel.model") ?? "";
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["/3D/3dmodel.model"] = main };
@@ -946,7 +956,7 @@ public static class ProjectConverter
             var t = Regex.Match(item.Value, @"transform=""([^""]+)""");
             var pts = Corners("/3D/3dmodel.model", id, 0).Select(p => t.Success ? Apply(t.Groups[1].Value, p) : p).ToList();
             if (pts.Count == 0) continue;
-            result.Add((pts.Min(p => p[0]) - cx + bed.X, pts.Min(p => p[1]) - cy + bed.Y, pts.Max(p => p[0]) - cx + bed.X, pts.Max(p => p[1]) - cy + bed.Y));
+            result.Add((id, pts.Min(p => p[0]) - cx + bed.X, pts.Min(p => p[1]) - cy + bed.Y, pts.Max(p => p[0]) - cx + bed.X, pts.Max(p => p[1]) - cy + bed.Y));
         }
         return result;
 
@@ -1429,7 +1439,7 @@ public static class ProjectConverter
 
     internal static string S(JsonNode? n) => n switch { JsonArray a => a.Count > 0 ? a[0]?.ToString() ?? "" : "", null => "", _ => n.ToString() };
 
-    static List<string> Arr(JsonNode? n) => n switch
+    internal static List<string> Arr(JsonNode? n) => n switch
     {
         JsonArray a => a.Select(x => x?.ToString() ?? "").ToList(),
         null => new(),

@@ -382,7 +382,7 @@ public partial class GeneratorWindow : Window, IMakerHost
             var supports = _maker.SupportsNote(parts);
             var generatorNote = _maker.GeneratorNote.Length > 0 ? " " + _maker.GeneratorNote : "";
             var pauseNote = _made.PauseMinutes > 0 ? $" Pauses at about {Math.Max(1, Math.Round(_made.PauseMinutes)):0} min to flip." : "";
-            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}{generatorNote}{pauseNote}", Colors2.Green);
+            Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}{generatorNote}{pauseNote}{_made.LeftOutNote}", _made.LeftOut.Count > 0 ? Colors2.Amber : Colors2.Green);
             MakeButton.Visibility = Visibility.Collapsed;
             PrintButton.Content = _colourJob ? "Choose spools and print…" : $"Print on {p.Name}";
             if (_colourJob) ShowPng(Generators.Preview(parts, PartColors()), "The colour parts, in the picture's colours");

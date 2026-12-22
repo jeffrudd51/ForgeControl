@@ -25,6 +25,14 @@ public class NewMakersLiveTests
     [InlineData("painting")]
     [InlineData("colorphoto")]
     [InlineData("colorlitho")]
+    [InlineData("colorlitho-100")]
+    [InlineData("colorlitho-100-tall")]
+    [InlineData("colorlitho-150")]
+    [InlineData("colorlitho-150-tall")]
+    [InlineData("colorlitho-200")]
+    [InlineData("colorlitho-200-tall")]
+    [InlineData("colorlitho-220")]
+    [InlineData("colorlitho-220-tall")]
     [InlineData("puzzle-color")]
     [InlineData("puzzle-gray")]
     [InlineData("terrain")]
@@ -66,6 +74,7 @@ public class NewMakersLiveTests
             "painting" => LivePainting(work),
             "colorphoto" => LiveColor(work, false),
             "colorlitho" => LiveColor(work, true),
+            _ when what.StartsWith("colorlitho-") => LiveColor(work, true, int.Parse(what.Split('-')[1]), what.EndsWith("tall") ? 1 : 0),
             "puzzle-color" => LivePuzzle(work, true),
             "puzzle-gray" => LivePuzzle(work, false),
             "handle-blocks" => Mechanical.DrawerHandle(new(128, 32, 16, 4, "blocks")),
@@ -92,13 +101,20 @@ public class NewMakersLiveTests
             Enumerable.Repeat(Env("FORGECONTROL_CONVERT_FILAMENT")!, colors).ToList(), Enumerable.Range(0, colors).ToList(), 4,
             // The painting's bands are whole 0.12 mm layers: the window sets the process and the object to that, as here.
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.12"; }
-            : what is "colorphoto" or "colorlitho" or "puzzle-color" ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.08"; }
+            : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.08"; }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
             : what == "holder" ? Generators.LithophaneProcess : null,
             null, CancellationToken.None, workRoot: work,
             afterJoin: what == "painting" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.12)
-                : what is "colorphoto" or "colorlitho" or "puzzle-color" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.08) : null);
+                : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? f => Slicer3mf.SetObjectLayerHeight(f, 0.08) : null);
         var gcode = File.ReadAllText(print.Gcode);
+        if (what.StartsWith("colorlitho"))
+        {
+            // In the print, or said to be missing: never dropped without a word.
+            Assert.Equal(print.LeftOut.Count == 0, gcode.Contains("printing object stand"));
+            File.AppendAllText(Path.Combine(work, "result.txt"), $"{what} left out:{print.LeftOutNote}\n");
+            if (what != "colorlitho-220") Assert.Empty(print.LeftOut);
+        }
         if (what == "painting")
         {
             Assert.Contains("; layer_height = 0.12", gcode);
@@ -125,7 +141,7 @@ public class NewMakersLiveTests
     }
 
     /// <summary>A rainbow fading to black, in full color from white, cyan, magenta and yellow, with its stand.</summary>
-    static List<GeneratedPart> LiveColor(string work, bool backlit)
+    static List<GeneratedPart> LiveColor(string work, bool backlit, double size = 90, int turn = 0)
     {
         var photo = Path.Combine(work, "color-photo.png");
         const int w = 120, h = 80;
@@ -154,7 +170,7 @@ public class NewMakersLiveTests
             new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(248, 224, 16), 1.2),
         };
         var white = new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(245, 245, 240), backlit ? 0.8 : 1);
-        return ColorPhoto.Make(photo, new ColorPhoto.Spec(90, 0, 0.08, backlit ? 0.8 : 0.48, cmy, white, backlit,
+        return ColorPhoto.Make(photo, new ColorPhoto.Spec(size, turn, 0.08, backlit ? 0.8 : 0.48, cmy, white, backlit,
             backlit ? 0.6 : 0.8, backlit ? 2.4 : 0.8, true));
     }
 
