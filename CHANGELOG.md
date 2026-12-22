@@ -3,6 +3,26 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.62: Turn Your Model in the Preview
+
+### Highlights
+
+- **Turn the preview with your mouse.** In the Make something windows, drag the model to turn it, scroll to zoom
+  and double-click to put it back.
+- **Handles shown on a drawer.** The drawer handle maker shows each handle fitted on a drawer front, the way it will
+  look, not lying the way it prints.
+- **A better bolted bar on blocks.** Each block now curves down to the bar in one smooth sweep, and the screw head sits
+  on a flat landing cut into the curve.
+
+### Changes and fixes
+
+- Model previews look smoother and cleaner, with soft shading and crisp edges.
+- The cup pull's hood is a smooth round dome.
+
+### Clean-up
+
+- More tests for the fitted preview and the handle shapes.
+
 ## 0.1.0-alpha.61: Eleven More Drawer Handles
 
 ### Highlights

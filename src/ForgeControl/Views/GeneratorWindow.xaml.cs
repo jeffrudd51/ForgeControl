@@ -2,7 +2,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using ForgeControl.Services;
 using ForgeControl.ViewModels;
@@ -217,8 +219,85 @@ public partial class GeneratorWindow : Window, IMakerHost
 
     void Redraw() => _maker.Redraw();
 
+    // ---- the live view: the model turns and zooms with the mouse ----------------------------------
+
+    double _yaw, _pitch, _zoom = 1;
+    Point? _drag;
+    Point3D _center;
+    double _extent;
+    int _scene;
+    readonly ModelVisual3D _lights = new(), _models = new();
+
+    async void Show3D(IReadOnlyList<(Mesh Mesh, Color Color, double OffsetX)> parts)
+    {
+        var gen = ++_scene;
+        try
+        {
+            var (models, center, extent) = await Task.Run(() => { var m = ModelPreview.Models(parts, out var c, out var e); return (m, c, e); });
+            if (gen != _scene || extent <= 0) return;
+            (_center, _extent) = (center, extent);
+            _models.Content = models;
+            if (Preview3D.Children.Count == 0) { Preview3D.Children.Add(_lights); Preview3D.Children.Add(_models); }
+            UpdateCamera();
+            Preview3D.Visibility = TurnHint.Visibility = Visibility.Visible;
+            PreviewImage.Visibility = Visibility.Hidden;
+        }
+        catch (Exception ex) { Log.Warn("Generator: couldn't show the live view", ex); Hide3D(); }
+    }
+
+    void Hide3D()
+    {
+        _scene++;
+        _drag = null;
+        Preview3D.Visibility = TurnHint.Visibility = Visibility.Collapsed;
+        PreviewImage.Visibility = Visibility.Visible;
+    }
+
+    void UpdateCamera()
+    {
+        var look = ModelPreview.Look(_yaw, _pitch);
+        Preview3D.Camera = ModelPreview.Camera(_center, _extent, look, _zoom);
+        _lights.Content = ModelPreview.Lights(look);
+    }
+
+    void Preview_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (Preview3D.Visibility != Visibility.Visible) return;
+        if (e.ClickCount == 2) { (_yaw, _pitch, _zoom) = (0, 0, 1); UpdateCamera(); return; }
+        _drag = e.GetPosition(PreviewArea);
+        PreviewArea.CaptureMouse();
+        PreviewArea.Cursor = Cursors.SizeAll;
+    }
+
+    void Preview_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_drag is not { } from) return;
+        var to = e.GetPosition(PreviewArea);
+        _yaw -= (to.X - from.X) * 0.5;
+        _pitch = Math.Clamp(_pitch - (to.Y - from.Y) * 0.4, -58, 118);   // from straight above to straight below, no further
+        _drag = to;
+        UpdateCamera();
+    }
+
+    void Preview_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        _drag = null;
+        PreviewArea.ReleaseMouseCapture();
+        PreviewArea.Cursor = null;
+    }
+
+    void Preview_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Preview3D.Visibility != Visibility.Visible) return;
+        _zoom = Math.Clamp(_zoom * Math.Pow(1.15, e.Delta / 120.0), 0.4, 8);
+        UpdateCamera();
+        e.Handled = true;
+    }
+
     void ShowPng(byte[] png, string note)
     {
+        if (Generators.Last is { } last && ReferenceEquals(last.Png, png) && png.Length > 0) Show3D(last.Parts);
+        else Hide3D();
         if (png.Length == 0) { PreviewImage.Source = null; return; }
         var img = new BitmapImage();
         img.BeginInit();
@@ -440,7 +519,7 @@ public partial class GeneratorWindow : Window, IMakerHost
     void IMakerHost.Changed() => Changed();
     void IMakerHost.ShowSecondRows(bool on) => ShowSecondRows(on);
     void IMakerHost.ShowPng(byte[] png, string note) => ShowPng(png, note);
-    void IMakerHost.ShowNoPicture(string note) { PreviewImage.Source = null; PreviewNote.Text = note; }
+    void IMakerHost.ShowNoPicture(string note) { Hide3D(); PreviewImage.Source = null; PreviewNote.Text = note; }
     void IMakerHost.ShowNote(string text) => Show(Note, text, Colors2.Amber);
     void IMakerHost.ShowStatus(string text) => Show(Note, text, (Brush)FindResource("TextFillColorSecondaryBrush"));
     void IMakerHost.SetBusy(bool on) => Busy(on);
@@ -448,6 +527,7 @@ public partial class GeneratorWindow : Window, IMakerHost
 
     string? IMakerHost.ShowPhoto(string file, string note)
     {
+        Hide3D();
         PreviewImage.Source = null;
         try
         {

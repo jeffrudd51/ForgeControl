@@ -151,6 +151,12 @@ public static class Generators
         }
     }
 
+    /// <summary>The last preview drawn: its parts, laid out, and the picture, so a window showing that picture can turn the model.</summary>
+    public sealed record PreviewScene(IReadOnlyList<(Mesh Mesh, System.Windows.Media.Color Color, double OffsetX)> Parts, byte[] Png);
+
+    static volatile PreviewScene? _last;
+    public static PreviewScene? Last { get => _last; private set => _last = value; }
+
     /// <summary>A picture of the parts in their filaments' colors; separate objects (box, lid) side by side.</summary>
     public static byte[] Preview(IReadOnlyList<GeneratedPart> parts, IReadOnlyList<System.Windows.Media.Color>? colors)
     {
@@ -170,7 +176,23 @@ public static class Generators
                 }
                 x += maxX - minX + 10;
             }
-            return ModelPreview.Render(list);
+            return PreviewOf(list);
+        }
+        catch (Exception e)
+        {
+            Log.Warn("Generators: couldn't draw the preview", e);
+            return Array.Empty<byte>();
+        }
+    }
+
+    /// <summary>A picture of meshes already laid out and coloured (and kept as <see cref="Last"/>, so it can be turned).</summary>
+    public static byte[] PreviewOf(IReadOnlyList<(Mesh Mesh, System.Windows.Media.Color Color, double OffsetX)> list)
+    {
+        try
+        {
+            var png = ModelPreview.Render(list);
+            Last = new(list, png);
+            return png;
         }
         catch (Exception e)
         {

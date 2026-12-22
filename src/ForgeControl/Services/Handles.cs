@@ -75,6 +75,27 @@ public static partial class Mechanical
         return [new("handle", OnPlate(mesh), 1, "handle")];
     }
 
+    /// <summary>
+    /// The printed handle turned the way it sits on a drawer, for the preview: along the drawer is X, up the drawer
+    /// is Z, and it stands out towards −Y from the drawer face at Y 0.
+    /// </summary>
+    public static Mesh HandleAsFitted(HandleSpec s, Mesh printed)
+    {
+        Func<double, double, double, (double, double, double)> turn =
+            IsKnob(s.Style) ? (x, y, z) => (x, -z, y)             // printed post down: out from the drawer is Z
+            : PrintsOnSide(s.Style) || s.Style == "cup" ? (x, y, z) => (x, -y, z)   // on its side: out is Y
+            : (x, y, z) => (x, z - s.Out, y);                    // grip down: the grip is at Z 0, the posts' ends at Out
+        return Fix(Warp(printed, turn));
+    }
+
+    /// <summary>A piece of drawer front behind a fitted handle (<see cref="HandleAsFitted"/>), for the preview.</summary>
+    public static Mesh DrawerBoard(Mesh fitted)
+    {
+        var v = fitted.Faces.SelectMany(t => t).ToList();
+        const double m = 14;
+        return new Mesh().Box(v.Min(p => p.X) - m, 0, v.Min(p => p.Z) - m, v.Max(p => p.X) + m, 4, v.Max(p => p.Z) + m);
+    }
+
     const double TaperGrow = 0.45, LabelGap = 0.8, LabelEdge = 1.4, LabelHold = 3.0;
 
     /// <summary>A label pull's card, cut a little small so it slides in: (length, height) in mm.</summary>
@@ -88,62 +109,80 @@ public static partial class Mechanical
     // ---- pulls printed on their side ------------------------------------------------------------------
 
     /// <summary>How thick a bolted-through pull's foot is under the screw's head: the screw is this plus the drawer front.</summary>
-    public static double BoltSeat(int screw) => screw == 3 ? 6 : 7;
-
-    /// <summary>How far a bolted-through pull's feet rise above the bar, along the drawer: room for the screw's head.</summary>
-    public static double BoltRise(int screw) => screw == 3 ? 11 : 13;
+    public static double BoltSeat(HandleSpec s) => BoltShape(s).Seat;
 
     /// <summary>
-    /// Bar on blocks, bolted through: a machine screw goes in from the front, through the foot and the drawer, into a
-    /// nut inside. Each foot is a block the bar runs into, rising above the bar along the drawer face; the screw goes
-    /// through that raised part, where the block is scooped down from the front to a flat seat for the screw's head,
-    /// so a short screw does and a screwdriver reaches it. Printed on its side like the others: Y out from the drawer,
-    /// Z along the drawer face (the bar from 0 to its width, the raised part above it), the screws at X 0 and S.
+    /// A bolted-through pull's block (side view: Y out, Z up): the screw's height, the top, where the flat top ends,
+    /// and the seat, which is where the S curve passes the top of the screw head. So the head sits on a flat landing
+    /// cut into the curve, flush at its top.
+    /// </summary>
+    static (double W, double Top, double Zc, double H, double Yt, double Seat) BoltShape(HandleSpec s)
+    {
+        double W = Math.Clamp(s.Wide, 10, 30), top = s.Out, Rb = BoltPlate(s.Screw), zc = W + Rb + 2, H = zc + BoltBelowTop(s.Screw), yt = top / 4;
+        var y = yt + (top - yt) * Math.Acos(2 * (zc + Rb - W) / (H - W) - 1) / Math.PI;
+        return (W, top, zc, H, yt, Math.Max(5, Math.Floor(y)));
+    }
+
+    /// <summary>Half the width of a bolted-through pull's pocket for the screw's head: a pan head's radius and some room.</summary>
+    static double BoltPlate(int screw) => screw == 3 ? 3.6 : 4.6;
+
+    /// <summary>How far a bolted-through pull's screw is below the top of its blocks.</summary>
+    public static double BoltBelowTop(int screw) => BoltPlate(screw) + 3.5;
+
+    /// <summary>
+    /// Bar on blocks, bolted through: a machine screw goes in from the front, through the block and the drawer, into a
+    /// nut inside. Each block sits against the drawer, taller than the bar, and its top sweeps down in one smooth S curve
+    /// to the top of the bar at the front. The screw goes through the block above the bar, its head on a flat
+    /// landing cut into the curve (flush at its top, see <see cref="BoltShape"/>), so the block's front stays smooth round it. Printed on its side like the others: X along
+    /// the drawer, Y out from it, Z up the drawer face (the bar from 0 to its width).
     /// </summary>
     static Mesh BoltedPull(HandleSpec s)
     {
-        double S = s.Spacing, T = PullThick, half = T / 2, W = Math.Clamp(s.Wide, 10, 30), top = s.Out;
-        double ys = BoltSeat(s.Screw), E = BoltRise(s.Screw), zc = W + E / 2;   // the screw's height
-        double xs = (s.Screw == 3 ? 3.6 : 4.6) + 0.4;   // half the flat seat: a pan head's radius and some room
-        double xo = -xs - 1.5;                            // the foot's outer end
-        double L = Math.Min(8, top - ys);                 // the scoop's length
-        double xi = xs + L + 6;                           // the foot's inner end: room for the rounded top
-        var hole = CupHole(s.Screw) / 2;
+        double S = s.Spacing, T = PullThick, half = T / 2, Rb = BoltPlate(s.Screw), xo = -Rb - 4, xi = Rb + 4;
+        var (W, top, zc, H, yt, ys) = BoltShape(s);
+        var h = CupHole(s.Screw) / 2;
 
-        // The bar between the feet, its ends inside them.
+        // The bar between the blocks, its ends inside them.
         var bar = new List<(double X, double Y)> { (xi - 1, top - half), (S - xi + 1, top - half) };
         var m = Sweep(bar, [half, half], [half, half], W, out _, out _);
 
-        // The block under the raised part, as wide as the bar: drawer face to the front, chamfered on the bed.
-        var block = Loft([(xo, 0), (xi, 0), (xi, top), (xo, top)], [(0, BedChamfer), (BedChamfer, 0), (W, 0)]);
-
-        // The raised part: from the seat, a scoop curving up (a quarter ellipse, flat at the seat, upright at the top)
-        // to the front, flat to the inner end and down to the drawer. It starts clear of the screw hole; the seat round
-        // the hole is the round piece below. Its top edges are rounded like the rest.
-        var rows = new List<(double Z, double Inset)> { (W, 0), (W + E - EdgeRound, 0) };
-        for (var k = 1; k <= 6; k++) { var a = Math.PI / 2 * k / 6; rows.Add((W + E - EdgeRound + EdgeRound * Math.Sin(a), EdgeRound * (1 - Math.Cos(a)))); }
-        var outline = new List<(double X, double Y)> { (3, 0), (xi, 0), (xi, top), (xs + L, top) };
-        for (var k = 23; k >= 1; k--)
+        // The block's side view (Y out, Z up): flat on top from the drawer to yt, then an S curve down to the bar's top
+        // at the front, level at both ends.
+        double CurveZ(double y) => W + (H - W) * (1 + Math.Cos(Math.PI * (y - yt) / (top - yt))) / 2;
+        double CurveY(double z) => yt + (top - yt) * Math.Acos(2 * (z - W) / (H - W) - 1) / Math.PI;
+        var curve = Enumerable.Range(0, 41).Select(k => top - (top - yt) * k / 40.0).Select(y => (Y: y, Z: CurveZ(y))).ToList();
+        List<(double X, double Y)> Below(double zTo) =>
+            [(0, 0), (top - BedChamfer, 0), (top, BedChamfer), .. curve.Where(p => p.Z < zTo - 0.05).Select(p => (p.Y, p.Z)), (CurveY(zTo), zTo), (0, zTo)];
+        List<(double X, double Y)> Above(double zFrom) =>
+            [(0, zFrom), (CurveY(zFrom), zFrom), .. curve.Where(p => p.Z > zFrom + 0.05).Select(p => (p.Y, p.Z)), (0, H)];
+        var whole = Below(H).Take(4).Concat(curve.Skip(1).Select(p => (p.Y, p.Z))).Append((0, H)).ToList();
+        // Each piece runs along X; a block's outer ends are rounded 1 mm (within the bed chamfer's 1 mm).
+        Mesh Along(List<(double X, double Y)> outline, double x0, double x1, bool round0, bool round1)
         {
-            var a = Math.PI / 2 * k / 24;
-            var y = top - (top - ys) * Math.Cos(a);
-            if (y < top - EdgeRound - 0.5) outline.Add((xs + L * Math.Sin(a), y));   // none so near the top corner that its rounding folds
+            const double r = 1;
+            var rows = new List<(double Z, double Inset)>();
+            if (round0) for (var k = 0; k <= 6; k++) { var a = Math.PI / 2 * k / 6; rows.Add((x0 + r - r * Math.Cos(a), r - r * Math.Sin(a))); }
+            else rows.Add((x0, 0));
+            if (round1) for (var k = 6; k >= 0; k--) { var a = Math.PI / 2 * k / 6; rows.Add((x1 - r + r * Math.Cos(a), r - r * Math.Sin(a))); }
+            else rows.Add((x1, 0));
+            var inside = outline.Aggregate((X: 0.0, Y: 0.0), (t, p) => (t.X + p.X / outline.Count, t.Y + p.Y / outline.Count));
+            return Fix(Warp(Loft(outline, rows, inside), (u, v, w) => (w, u, v)));
         }
-        outline.AddRange([(xs, ys), (3, ys)]);
-        var scoop = Loft(outline, rows, (xi - 2.7, 3.2));   // inside the rounded top, and seeing all of the scoop
-
-        // The seat round the screw: the raised part's section, from the drawer face to the seat, with the clearance hole
-        // right through. Its outer top corner is rounded; the side under the scoop is inside the scoop.
-        var sec = new List<(double X, double Y)> { (xo, -E / 2), (xs, -E / 2), (xs, E / 2) };
-        for (var k = 0; k <= 6; k++) { var a = Math.PI / 2 + Math.PI / 2 * k / 6; sec.Add((xo + EdgeRound + EdgeRound * Math.Cos(a), E / 2 - EdgeRound + EdgeRound * Math.Sin(a))); }
-        var seat = new Mesh().Radial(144, [0, ys], (a, _) => PolarRadius(sec, a), [0, ys], (_, _) => hole);
+        var pieces = new List<Mesh>
+        {
+            Along(whole, xo, -Rb, true, false),
+            Along(whole, Rb, xi, false, true),
+            Along(Below(zc - Rb), -Rb - 0.3, Rb + 0.3, false, false),
+            Along(Above(zc + Rb), -Rb - 0.3, Rb + 0.3, false, false),
+        };
+        // The landing: the block from the drawer to the seat, the clearance hole right through.
+        var cell = new Mesh().Radial(96, [0, ys], (ang, _) => (Rb + 0.3) / Math.Max(Math.Abs(Math.Cos(ang)), Math.Abs(Math.Sin(ang))), [0, ys], (_, _) => h);
+        pieces.Add(Fix(Warp(cell, (x, y, z) => (x, z, y + zc))));
 
         foreach (var flip in new[] { false, true })
         {
             Func<double, double> X = flip ? x => S - x : x => x;
-            m.Merge(Fix(Warp(block, (x, y, z) => (X(x), y, z))));
-            m.Merge(Fix(Warp(scoop, (x, y, z) => (X(x), y, z))));
-            m.Merge(Fix(Warp(seat, (x, y, z) => (X(x), z, y + zc))));
+            foreach (var piece in pieces) m.Merge(Fix(Warp(piece, (x, y, z) => (X(x), y, z))));
         }
         return m;
     }
@@ -551,7 +590,7 @@ public static partial class Mechanical
     {
         double S = s.Spacing, plate = 4, t = 2.4;
         double a = S / 2 - 7.5, b = s.Out - plate, c = Math.Clamp(s.Wide * 2, 24, 60);
-        var hoodTop = HoodTop(b, c);
+        var hoodTop = HoodOuter(a, b, c, t);
         double hx = S / 2, z1 = Math.Ceiling(hoodTop + 3), zh = z1 / 2, cell = 4.5, x0 = -S / 2 - 9, x1 = S / 2 + 9;
         var holeR = CupHole(s.Screw) / 2;
         var m = new Mesh();
@@ -590,18 +629,41 @@ public static partial class Mechanical
     }
 
     /// <summary>
-    /// The cup's hood: at each height a half-ellipse shell (a across, b out from the plate at the bed, each shrinking
-    /// as <see cref="Dome"/> says), t thick, open at the bed and joined 1 mm into the plate. It closes at the top
-    /// where it meets the plate.
+    /// How high the hood's smooth outside rises: a quarter ellipsoid tall enough to stay at least 0.8 of the wall
+    /// outside the inside, which is limited to 45° (see <see cref="Hood"/>).
+    /// </summary>
+    static double HoodOuter(double a, double b, double c, double t)
+    {
+        double ci = c - t, top = Math.Max(c, HoodTop(b - t, ci) + t);
+        bool Fits(double co)
+        {
+            for (var z = 0.0; z <= co; z += 0.25)
+            {
+                var f = Math.Sqrt(Math.Max(0, 1 - z * z / (co * co)));
+                if (a * f - Dome(a - t, ci, z) < t * 0.8 && Dome(a - t, ci, z) > 0) return false;
+                if (b * f - Dome(b - t, ci, z) < t * 0.8 && Dome(b - t, ci, z) > 0) return false;
+            }
+            return true;
+        }
+        while (!Fits(top)) top += 0.5;
+        return top;
+    }
+
+    /// <summary>
+    /// The cup's hood: at each height a half-ellipse shell, open at the bed and joined 1 mm into the plate. The outside
+    /// is a smooth quarter ellipsoid (a across, b out from the plate, <see cref="HoodOuter"/> high): its top faces up, so
+    /// it can be round. The inside is the roof over your fingers, so it narrows as <see cref="Dome"/> says, never
+    /// steeper than 45°, and needs no supports. The wall is t thick at the bed and thicker near the top.
     /// </summary>
     static Mesh Hood(double a, double b, double c, double t)
     {
         const int arc = 48;
-        var top = HoodTop(b, c);
+        var top = HoodOuter(a, b, c, t);
         var rows = (int)Math.Ceiling(top / 0.5);
         List<(double X, double Y, double Z)> Ring(double z)
         {
-            double ao = Dome(a, c, z), bo = Dome(b, c, z), ai = Math.Max(0, ao - t), bi = Math.Max(0, bo - t);
+            var e = Math.Sqrt(Math.Max(0, 1 - z * z / (top * top)));
+            double ao = a * e, bo = b * e, ai = Math.Min(Dome(a - t, c - t, z), Math.Max(0, ao - t * 0.8)), bi = Math.Min(Dome(b - t, c - t, z), Math.Max(0, bo - t * 0.8));
             var r = new List<(double X, double Y, double Z)> { (ao, -1, z) };
             for (var k = 0; k <= arc; k++) { var f = Math.PI * k / arc; r.Add((ao * Math.Cos(f), bo * Math.Sin(f), z)); }
             r.Add((-ao, -1, z));

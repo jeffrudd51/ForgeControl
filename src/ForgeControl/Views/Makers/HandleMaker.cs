@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using ForgeControl.Services;
 
 namespace ForgeControl.Views.Makers;
@@ -48,12 +49,26 @@ public sealed class HandleMaker : Maker
 
     public override List<GeneratedPart> Parts() => Mechanical.DrawerHandle(Spec());
 
+    /// <summary>The handle as it sits on a drawer front, not as it lies on the bed.</summary>
+    public override void Redraw()
+    {
+        try
+        {
+            var s = Spec();
+            var fitted = Mechanical.HandleAsFitted(s, Parts()[0].Mesh);
+            var board = Color.FromRgb(0xE4, 0xE0, 0xD8);
+            Host.ShowPng(Generators.PreviewOf([(fitted, Host.PartColors()[0], 0), (Mechanical.DrawerBoard(fitted), board, 0)]), MakeNote());
+            Host.ShowNote("");
+        }
+        catch (Exception ex) { Host.ShowNote(ex.Message); }
+    }
+
     public override string MakeNote()
     {
         var s = Spec();
         if (Knob) return $"One M{s.Screw} screw, as long as the drawer front is thick plus about 10 mm.";
         if (s.Style == "bolted")
-            return $"Two M{s.Screw} machine screws from the front, as long as the drawer front is thick plus {Mechanical.BoltSeat(s.Screw):0} mm, " +
+            return $"Two M{s.Screw} machine screws from the front, as long as the drawer front is thick plus {Mechanical.BoltSeat(s):0} mm, " +
                    "with a washer and nut on each inside the drawer.";
         if (s.Style == "cup")
             return $"Two small wood screws (M{s.Screw} size, about 16 mm long) through the plate's holes into the drawer front.";

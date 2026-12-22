@@ -79,17 +79,18 @@ public class DrawerHandleTests
             Assert.True(Volume(mesh) > 0, tag);                                                       // turned the right way out
             if (tag == "bolted")
             {
-                // Feet past the screws (6.5 mm for M4), rising 13 mm above the bar; a clearance hole right through each seat, 7 mm thick, in the raised part.
+                // Blocks rising above the bar, 8.6 mm past the screws (M4); a clearance hole right through each seat.
                 Assert.True(Math.Abs(v.Max(p => p.Y) - 30) < 0.05, tag);
-                Assert.True(Math.Abs(v.Max(p => p.Z) - (16 + Mechanical.BoltRise(4))) < 1e-3, tag);
-                Assert.True(Math.Abs(v.Max(p => p.X) - (96 + 13)) < 0.05, $"{tag} {v.Max(p => p.X)}");
-                foreach (var cx in new[] { 6.5, 102.5 })
+                Assert.True(v.Max(p => p.Z) > 16 + 10, $"{tag} {v.Max(p => p.Z)}");
+                Assert.True(Math.Abs(v.Max(p => p.X) - (96 + 17.2)) < 0.05, $"{tag} {v.Max(p => p.X)}");
+                var zc = v.Max(p => p.Z) - Mechanical.BoltBelowTop(4);
+                foreach (var cx in new[] { 8.6, 104.6 })
                 {
-                    var ring = v.Where(p => Math.Abs(Math.Sqrt((p.X - cx) * (p.X - cx) + (p.Z - 22.5) * (p.Z - 22.5)) - 2.25) < 0.01).ToList();
+                    var ring = v.Where(p => Math.Abs(Math.Sqrt((p.X - cx) * (p.X - cx) + (p.Z - zc) * (p.Z - zc)) - 2.25) < 0.01).ToList();
                     Assert.True(ring.Count > 0, tag);
-                    Assert.True(Math.Abs(ring.Min(p => p.Y)) < 1e-3 && Math.Abs(ring.Max(p => p.Y) - Mechanical.BoltSeat(4)) < 1e-3, tag);
-                    // Nothing over the seat: a screwdriver comes straight in to the head (4 mm round the hole).
-                    Assert.True(v.Where(p => Math.Abs(p.X - cx) < 4 && Math.Abs(p.Z - 22.5) < 4).All(p => p.Y < Mechanical.BoltSeat(4) + 1e-3), tag);
+                    Assert.True(Math.Abs(ring.Min(p => p.Y)) < 1e-3 && Math.Abs(ring.Max(p => p.Y) - Mechanical.BoltSeat(new(96, 30, 16, 4, "bolted"))) < 1e-3, tag);
+                    // Nothing in front of the seat within 4.5 mm of the screw: the head and a screwdriver go straight in.
+                    Assert.True(v.Where(p => Math.Sqrt((p.X - cx) * (p.X - cx) + (p.Z - zc) * (p.Z - zc)) < 4.5).All(p => p.Y < Mechanical.BoltSeat(new(96, 30, 16, 4, "bolted")) + 1e-3), tag);
                 }
             }
             else if (Mechanical.PrintsOnSide(tag))
@@ -175,11 +176,42 @@ public class DrawerHandleTests
         Assert.True(bad.Count == 0, string.Join("; ", bad));
     }
 
+    /// <summary>
+    /// The preview shows each handle as it sits on a drawer: its back on the drawer face (Y 0), standing out towards
+    /// −Y as far as asked, and the board behind it.
+    /// </summary>
+    [Fact]
+    public void The_preview_shows_every_style_fitted_on_a_drawer()
+    {
+        foreach (var (tag, _) in Mechanical.HandleStyles)
+        {
+            var knob = Mechanical.IsKnob(tag);
+            Mechanical.HandleSpec s = new(knob ? 0 : 96, 30, knob ? 34 : tag == "label" ? 22 : 16, 4, tag);
+            var fitted = Mechanical.HandleAsFitted(s, Make(tag, s.Spacing, s.Out, s.Wide));
+            var v = Verts(fitted);
+            Assert.True(Math.Abs(v.Max(p => p.Y)) < 0.05, $"{tag}: back at {v.Max(p => p.Y)}");
+            Assert.True(Math.Abs(v.Min(p => p.Y) + 30) < 0.05, $"{tag}: front at {v.Min(p => p.Y)}");
+            Assert.True(Volume(fitted) > 0, tag);
+            var board = Verts(Mechanical.DrawerBoard(fitted));
+            Assert.Equal(0, board.Min(p => p.Y), 3);
+            Assert.True(board.Min(p => p.X) < v.Min(p => p.X) && board.Max(p => p.Z) > v.Max(p => p.Z), tag);
+        }
+        // The camera turns: no turn is the picture's own view (from the front right, above); 180° looks from the back.
+        var look = ModelPreview.Look(0, 0);
+        Assert.True(look.X < 0 && look.Y > 0 && look.Z < 0);
+        var back = ModelPreview.Look(180, 0);
+        Assert.Equal(-look.X, back.X, 6);
+        Assert.Equal(-look.Y, back.Y, 6);
+        Assert.True(ModelPreview.Look(0, 200).Z < 1);                       // never straight over the top
+    }
+
     static bool NearHole(string tag, (double X, double Y, double Z) p, double maxX, double maxZ, double midX, double midY)
     {
         if (Mechanical.IsKnob(tag)) return Math.Sqrt(Math.Pow(p.X - midX, 2) + Math.Pow(p.Y - midY, 2)) < 2.0;
         if (tag == "bolted")
-            return new[] { 6.5, maxX - 6.5 }.Any(cx => Math.Sqrt(Math.Pow(p.X - cx, 2) + Math.Pow(p.Z - (maxZ - Mechanical.BoltRise(4) / 2), 2)) < 2.3);
+            // the hole, and the roof of the head's pocket: a short bridge across it
+            return new[] { 8.6, maxX - 8.6 }.Any(cx => Math.Sqrt(Math.Pow(p.X - cx, 2) + Math.Pow(p.Z - (maxZ - Mechanical.BoltBelowTop(4)), 2)) < 2.3
+                || Math.Abs(p.X - cx) < 5 && Math.Abs(p.Z - (maxZ - 3.5)) < 0.05);
         if (Mechanical.PrintsOnSide(tag))
             return new[] { Mechanical.PullThick / 2, 96 + Mechanical.PullThick / 2 }.Any(cx => Math.Sqrt(Math.Pow(p.X - cx, 2) + Math.Pow(p.Z - maxZ / 2, 2)) < 1.75);
         if (tag == "cup")
