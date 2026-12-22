@@ -22,7 +22,7 @@ public partial class MakeWindow : Window
             new(GeneratorKind.Keyring, "Keyring", "A rounded tag with a loop, and raised words.", "make-keyring.jpg"),
             new(GeneratorKind.QrSign, "QR code sign", "Guests scan it to join your Wi-Fi or open a link.", "make-qr.jpg"),
             new(GeneratorKind.CookieCutter, "Cookie cutter", "Round, heart or star, with a wide lip to press.", "make-cutter.jpg"),
-            new(GeneratorKind.Puzzle, "Jigsaw puzzle", "Pieces that print put together, with words in a second color.", "make-puzzle.jpg"),
+            new(GeneratorKind.Puzzle, "Jigsaw puzzle", "Your photo as a jigsaw, in color or black and white, printed put together.", "make-puzzle.jpg"),
             new(GeneratorKind.Words, "Words on a model", "Raised words on the top or the front of your own STL.", "make-words.jpg"),
         ]),
         new("Organizing", [
@@ -44,6 +44,8 @@ public partial class MakeWindow : Window
         new("Photos", [
             new(GeneratorKind.Painting, "Filament painting", "A photo in thin layers of color, printed flat from 2 to 4 filaments.", "make-painting.jpg"),
             new(GeneratorKind.Lithophane, "Lithophane", "A photo as a thin panel that glows when you hold it to a lamp.", "make-light.jpg"),
+            new(GeneratorKind.ColorPhoto, "Color photo", "A photo in full color on a flat panel, from white, cyan, magenta and yellow.", "make-colorphoto.jpg"),
+            new(GeneratorKind.ColorLithophane, "Color lithophane", "A lithophane in full color that glows with a light behind it.", "make-colorlitho.jpg"),
             new(GeneratorKind.Photo, "Photo to model", "A model of a photo, changed the way you ask.", "make-photo.jpg"),
         ]),
     ];

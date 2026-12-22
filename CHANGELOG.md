@@ -3,6 +3,28 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.63: Your Photos in Color
+
+### Highlights
+
+- **Your photo as a jigsaw puzzle.** The Jigsaw puzzle maker now cuts your photo into pieces, in full color or in black
+  and white. Hold the black and white one up to a light to see the photo.
+- **Color photo.** A photo in full color on a flat panel, from white, cyan, magenta and yellow. Find it in Make
+  something → Photos.
+- **Color lithophane.** A photo in full color that glows with a light behind it, also in Make something → Photos.
+- **Landscape or portrait.** Every photo panel and puzzle takes the photo's shape, you can turn the photo, and the
+  stand is made to fit.
+
+### Changes and fixes
+
+- The lithophane's size is now its longest side, and a tall panel gets a deeper slot in its stand.
+- The plain jigsaw puzzle with words on top is still there: pick No photo.
+- **Fixed:** Make it works reliably in the filament painting window.
+
+### Clean-up
+
+- More tests for photos in color and for puzzle pieces that come apart.
+
 ## 0.1.0-alpha.62: Turn Your Model in the Preview
 
 ### Highlights

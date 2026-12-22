@@ -16,7 +16,8 @@ public class MakePictures
 {
     const int W = 640, H = 476, Over = 3;
 
-    sealed record Part(Mesh Mesh, (double R, double G, double B) Color, bool Smooth = false, Func<double, double>? Glow = null);
+    sealed record Part(Mesh Mesh, (double R, double G, double B) Color, bool Smooth = false, Func<double, double>? Glow = null,
+                       Func<double, double, double, (double R, double G, double B)?>? Paint = null);
 
     static readonly (double, double, double) Orange = (0.93, 0.36, 0.13), White = (0.92, 0.92, 0.90), Blue = (0.16, 0.42, 0.78),
         Teal = (0.10, 0.58, 0.55), Pink = (0.90, 0.36, 0.52), Grey = (0.40, 0.43, 0.48), Yellow = (0.96, 0.72, 0.12);
@@ -60,8 +61,6 @@ public class MakePictures
         var sign = QrSigns.QrSign("https://github.com/jeffrudd51/ForgeControl", "FORGE CONTROL", font, 90, true);
         Save(folder, "make-qr.jpg", Scene([new(sign[0].Mesh, White), new(sign[1].Mesh, (0.07, 0.08, 0.10))], yaw: -10, pitch: 62));
 
-        var puzzle = Puzzle.Make(new(150, 100, 5, 4, Words: "FORGE", Font: font));
-        Save(folder, "make-puzzle.jpg", Scene([new(puzzle[0].Mesh, Teal), new(puzzle[1].Mesh, Yellow)], yaw: -14, pitch: 52));
 
         var gears = Mechanical.Gears(new(2, 30, 10, 8, "herringbone", 15));
         Save(folder, "make-gear.jpg", Scene([new(gears[0].Mesh, Orange), new(Moved(gears[1].Mesh, -4, 0, 0), Grey)], yaw: -20, pitch: 46));
@@ -139,6 +138,57 @@ public class MakePictures
         var dark = (0.10, 0.12, 0.16);
         Save(folder, "make-painting.jpg", Scene(paint.Parts.Select(p => new Part(p.Mesh,
             p.Filament == 1 ? dark : p.Filament == 2 ? Orange : White)).ToList(), yaw: 0, pitch: 82, zoom: 0.96), paintPhoto);
+
+        // Color photo and color lithophane: the same photo, each panel's face painted with the colors its layers work out
+        // to (ColorPhoto.Looks, from the real model's layers).
+        foreach (var backlit in new[] { false, true })
+        {
+            var cmy = new[]
+            {
+                new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(0, 168, 224), 1.2),
+                new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(224, 30, 140), 1.2),
+                new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(248, 224, 16), 1.2),
+            };
+            var whiteFil = new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(245, 245, 240), backlit ? 0.8 : 1);
+            var spec = new ColorPhoto.Spec(100, 0, 0.08, backlit ? 0.8 : 0.48, cmy, whiteFil, backlit, backlit ? 0.6 : 0.8, backlit ? 2.4 : 0.8, false);
+            var (colorParts, plan) = ColorPhoto.Build(paintPhoto, spec);
+            var look = ColorPhoto.Looks(plan, spec);
+            var faceTop = colorParts.Where(p => p.Group == "picture").SelectMany(p => p.Mesh.Faces).SelectMany(v => v).Max(v => v.Z);
+            (double, double, double)? Face(double x, double y, double z)
+            {
+                if (z < faceTop - (backlit ? 3 : 0.05) || y < -plan.Height / 2) return null;
+                var col = Math.Clamp((int)((x + plan.Width / 2) / plan.Width * look.Width), 0, look.Width - 1);
+                var row = Math.Clamp((int)((plan.Height / 2 - y) / plan.Height * look.Height), 0, look.Height - 1);
+                var i = (row * look.Width + col) * 4;
+                return (look.Rgba[i] / 255.0, look.Rgba[i + 1] / 255.0, look.Rgba[i + 2] / 255.0);
+            }
+            var scene = colorParts.Where(p => p.Group == "picture").Select(p => new Part(p.Mesh, White, Paint: Face)).ToList();
+            Save(folder, backlit ? "make-colorlitho.jpg" : "make-colorphoto.jpg", Scene(scene, yaw: -8, pitch: 62, shift: 0.22, zoom: 0.84, dark: backlit), paintPhoto);
+        }
+
+        // Jigsaw puzzle: the same photo in color, cut into pieces, its face painted with the colors its layers work out to.
+        {
+            var cmy = new[]
+            {
+                new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(0, 168, 224), 1.2),
+                new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(224, 30, 140), 1.2),
+                new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(248, 224, 16), 1.2),
+            };
+            var inks = new ColorPhoto.Spec(100, 0, 0.08, 0.48, cmy, new(System.Windows.Media.Color.FromRgb(245, 245, 240), 1), false, 0.8, 0.8, false);
+            var (pieces, cut) = PhotoPuzzle.Build(new(paintPhoto, 0, 100, 12, PhotoPuzzle.Kind.Color, 4, inks, Tray: false));
+            var plan = ColorPhoto.Work(paintPhoto, inks with { WhiteMin = 2.56, WhiteMax = 2.56 });
+            var look = ColorPhoto.Looks(plan, inks);
+            var faceTop = pieces.SelectMany(p => p.Mesh.Faces).SelectMany(v => v).Max(v => v.Z);
+            (double, double, double)? Face(double x, double y, double z)
+            {
+                if (z < faceTop - 0.05) return null;
+                var col = Math.Clamp((int)(x / cut.Wide * look.Width), 0, look.Width - 1);
+                var row = Math.Clamp((int)((cut.Deep - y) / cut.Deep * look.Height), 0, look.Height - 1);
+                var i = (row * look.Width + col) * 4;
+                return (look.Rgba[i] / 255.0, look.Rgba[i + 1] / 255.0, look.Rgba[i + 2] / 255.0);
+            }
+            Save(folder, "make-puzzle.jpg", Scene(pieces.Select(p => new Part(p.Mesh, White, Paint: Face)).ToList(), yaw: -8, pitch: 62, shift: 0.22, zoom: 0.84), paintPhoto);
+        }
 
         // Terrain map: our own hills, or saved tiles when FORGECONTROL_MAKE_TERRAIN and FORGECONTROL_MAKE_AT are given.
         var landArea = SyntheticTerrain();
@@ -419,7 +469,7 @@ public class MakePictures
                     var p = eye + ray * (depth[i] / -ray.Dot(back));
                     var n = (t.Na * wa + t.Nb * wb + t.Nc * wc).Unit();
                     if (n.Dot(ray) > 0) n = n * -1;
-                    var c = t.Part.Color;
+                    var c = t.Part.Paint?.Invoke(p.X, p.Y, p.Z) ?? t.Part.Color;
                     if (t.Part.Glow != null)
                     {
                         var through = n.Y < -0.2 && p.Z > lo.Z + 3 ? t.Part.Glow(thick - Math.Min(thick, Math.Max(0, p.Y))) : 0.02;

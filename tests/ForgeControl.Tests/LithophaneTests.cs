@@ -115,10 +115,13 @@ public class LithophaneTests
             Assert.InRange(front.Where(p => p.Z > 8.99).Min(p => p.Y) - front.Where(p => p.Z < 3.02).Min(p => p.Y), 0.5, 0.55);
             Assert.InRange(stand.Max(p => p.Z), 8.99, 9.01);
             Assert.Equal(0, stand.Min(p => p.Z), 3);
-            // Wider: 185 x 191 mm can't have the holder behind it, so the holder is turned a quarter to stand beside it.
+            // Wider: 185 x 185 mm, so a 9.5 mm slot (a taller panel gets a deeper one) and a 194.5 mm panel: the holder
+            // can't go behind it, so it is turned a quarter to stand beside it. 5 + 3.4 / cos 5° + 9.5 tan 5° + 5 + 45 deep.
             var wide = Lithophane.Make(HalfAndHalf(dir), 185, 0.8, 3, frame: true, holder: true);
             var turned = Vertices(wide[1].Mesh);
-            Assert.InRange(turned.Max(p => p.X) - turned.Min(p => p.X), 58.93, 58.95);
+            Assert.InRange(Vertices(wide[0].Mesh).Max(p => p.Y) - Vertices(wide[0].Mesh).Min(p => p.Y), 194.4, 194.6);
+            Assert.InRange(turned.Max(p => p.Z), 12.49, 12.51);
+            Assert.InRange(turned.Max(p => p.X) - turned.Min(p => p.X), 59.23, 59.26);
             Assert.InRange(turned.Max(p => p.Y) - turned.Min(p => p.Y), 195.39, 195.41);   // 185.4 + 2 x 5
             Assert.Equal(0, turned.Min(p => p.X), 3);
             Assert.Equal(0, turned.Min(p => p.Y), 3);

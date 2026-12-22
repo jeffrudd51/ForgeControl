@@ -448,13 +448,13 @@ The list is kept on the server; paired PCs show the same.
 - **Filament swatch**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
   ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.
 - **Make something**: under the tool tiles, a tile for each thing it makes (click one to open it): a name plate, a box with a lid (drop-in or
-  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane (with a holder that leans it back a little and room for a tea light behind it; a big one can have its holder on a plate of its own), or a model made from a photo.
+  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane, landscape or portrait (with a holder made to its size that leans it back a little, with room for a tea light behind it; a big one can have its holder on a plate of its own), a color photo or a color lithophane in full color from white, cyan, magenta and yellow (each with a stand if you want one), or a model made from a photo.
   Each opens its own window with the sizes and a preview. Also:
   - **Gridfinity**: bins and baseplates on the open Gridfinity grid, with compartments, a label shelf, a curved front and
     magnet holes. They fit other people's Gridfinity prints.
   - **Drawer tray**: type the drawer's size; a big drawer is filled with equal trays, and it says how many to print.
   - **QR code sign**: for your Wi-Fi or a link, in two colors. Try the picture with your phone before you print it.
-  - **Jigsaw puzzle**: printed put together, with words in a second color and a tray.
+  - **Jigsaw puzzle**: your photo cut into pieces, in full color or in black and white (a lithophane to hold up to a light), landscape or portrait, printed put together with a tray. Or a plain one with words on top.
   - **Gears**: straight, helical or herringbone, with a second gear that meshes.
   - **Screw-top jar**: a round jar with a lid that screws on.
   - **Bolts, nuts and washers**: metric, M3 to M20, with play so printed parts turn.

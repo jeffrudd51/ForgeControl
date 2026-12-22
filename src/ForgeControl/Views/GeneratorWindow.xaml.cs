@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 namespace ForgeControl.Views;
 
-public enum GeneratorKind { Swatch, NamePlate, Box, Photo, Lithophane, Words, Keyring, CookieCutter, Gridfinity, Drawer, QrSign, City, Spool, Fasteners, Jar, Gear, Puzzle, Painting, Terrain, Handle }
+public enum GeneratorKind { Swatch, NamePlate, Box, Photo, Lithophane, Words, Keyring, CookieCutter, Gridfinity, Drawer, QrSign, City, Spool, Fasteners, Jar, Gear, Puzzle, Painting, Terrain, Handle, ColorLithophane, ColorPhoto }
 
 /// <summary>
 /// The Tools generators: a few fields, a live picture in the spools' colors, then Make it (laid out and sliced with

@@ -66,7 +66,10 @@ public static class Puzzle
         return dx * dx + dy * dy <= 1;
     }
 
-    public static List<GeneratedPart> Make(Spec s)
+    public static List<GeneratedPart> Make(Spec s) => Make(s, null);
+
+    /// <summary>The puzzle, with a photo on it when <paramref name="top"/> is given (<see cref="PhotoPuzzle"/>).</summary>
+    internal static List<GeneratedPart> Make(Spec s, PhotoPuzzle.Top? top)
     {
         if (s.Across is < 2 or > 12 || s.Back is < 2 or > 12) throw new InvalidOperationException("A puzzle is 2 to 12 pieces each way.");
         if (s.Wide is < 40 or > 250 || s.Deep is < 40 or > 250) throw new InvalidOperationException("A puzzle is 40 to 250 mm each way.");
@@ -79,10 +82,15 @@ public static class Puzzle
         {
             var board = Board(s, 0, 0, 0);
             var pieces = CityMap.Mix(board, Cuts(s), GeometryCombineMode.Exclude);
-            var m = new Mesh();
-            CityMap.Stand(m, pieces, 0, s.Thick);
-            var parts = new List<GeneratedPart> { new("puzzle", m, 1, "puzzle") };
-            if (s.Words.Trim().Length > 0)
+            var parts = new List<GeneratedPart>();
+            if (top != null) parts.AddRange(PhotoPuzzle.Cut(pieces, top));
+            else
+            {
+                var m = new Mesh();
+                CityMap.Stand(m, pieces, 0, s.Thick);
+                parts.Add(new("puzzle", m, 1, "puzzle"));
+            }
+            if (top == null && s.Words.Trim().Length > 0)
             {
                 var words = Words(s);
                 var on = CityMap.Mix(words, pieces, GeometryCombineMode.Intersect);
@@ -108,6 +116,15 @@ public static class Puzzle
     static Geometry Board(Spec s, double x, double y, double grow) => s.Round
         ? new EllipseGeometry(new Point(x + s.Wide / 2, y + s.Deep / 2), s.Wide / 2 + grow, s.Deep / 2 + grow)
         : new RectangleGeometry(new Rect(x - grow, y - grow, s.Wide + 2 * grow, s.Deep + 2 * grow), 1.5 + grow, 1.5 + grow);
+
+    /// <summary>The puzzle's outline and the lines between its pieces, for the preview.</summary>
+    internal static (Geometry Board, Geometry Cuts) Outline(Spec s) => TextMesh.OnSta(() =>
+    {
+        var (board, cuts) = (Board(s, 0, 0, 0), Cuts(s));
+        board.Freeze();
+        cuts.Freeze();
+        return (board, cuts);
+    });
 
     /// <summary>Every line between two pieces, as thick as the gap, with a knob on each that points one way or the other.</summary>
     static Geometry Cuts(Spec s)

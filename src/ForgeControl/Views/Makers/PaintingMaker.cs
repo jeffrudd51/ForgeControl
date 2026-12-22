@@ -208,7 +208,13 @@ public sealed class PaintingMaker : Maker
         return FilamentPainting.Make(photo, Spec());
     }
 
-    public override Task<List<GeneratedPart>> PartsToSliceAsync() => Task.Run(Parts);
+    // The sliders belong to the window's thread: the spec is read there, and only the slow part runs beside it.
+    public override Task<List<GeneratedPart>> PartsToSliceAsync()
+    {
+        if (_photo is not { Length: > 0 } photo || !File.Exists(photo)) throw new InvalidOperationException("Choose a photo first.");
+        var spec = Spec();
+        return Task.Run(() => FilamentPainting.Make(photo, spec));
+    }
 
     public override string TitleFor()
     {
@@ -239,6 +245,18 @@ public sealed class PaintingMaker : Maker
     /// <summary>The photo on the left and how the printed layers will look on the right.</summary>
     static byte[] SideBySide(string photo, FilamentPainting.Look looks)
     {
+        var picture = new BitmapImage();
+        picture.BeginInit();
+        picture.CacheOption = BitmapCacheOption.OnLoad;
+        picture.DecodePixelWidth = 520;
+        picture.UriSource = new Uri(photo);
+        picture.EndInit();
+        return SideBySide(picture, looks);
+    }
+
+    /// <summary>A picture on the left and how the printed layers will look on the right.</summary>
+    internal static byte[] SideBySide(ImageSource picture, FilamentPainting.Look looks)
+    {
         const int W = 760, H = 420, pad = 14;
         var left = new Rect(pad, pad, (W - 3 * pad) / 2.0, H - 2 * pad);
         var right = new Rect(left.Right + pad, pad, left.Width, H - 2 * pad);
@@ -246,12 +264,6 @@ public sealed class PaintingMaker : Maker
         using (var dc = visual.RenderOpen())
         {
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, W, H));
-            var picture = new BitmapImage();
-            picture.BeginInit();
-            picture.CacheOption = BitmapCacheOption.OnLoad;
-            picture.DecodePixelWidth = 520;
-            picture.UriSource = new Uri(photo);
-            picture.EndInit();
             DrawFitted(dc, picture, left);
             var bgra = new byte[looks.Rgba.Length];
             for (var i = 0; i < bgra.Length; i += 4)

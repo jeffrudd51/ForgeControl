@@ -92,6 +92,8 @@ public abstract class Maker
         GeneratorKind.Puzzle => new PuzzleMaker(host),
         GeneratorKind.Painting => new PaintingMaker(host),
         GeneratorKind.Terrain => new TerrainMaker(host),
+        GeneratorKind.ColorLithophane => new ColorPhotoMaker(host, backlit: true),
+        GeneratorKind.ColorPhoto => new ColorPhotoMaker(host, backlit: false),
         _ => new CookieCutterMaker(host),
     };
 

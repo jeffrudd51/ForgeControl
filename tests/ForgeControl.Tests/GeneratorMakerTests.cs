@@ -23,6 +23,7 @@ public class GeneratorMakerTests
         GeneratorKind.City => "Type a place and click Get the map.",
         GeneratorKind.Terrain => "Type a place and click Get the map.",
         GeneratorKind.Painting => "Choose a photo first.",
+        GeneratorKind.ColorPhoto or GeneratorKind.ColorLithophane or GeneratorKind.Puzzle => "Choose a photo first.",
         _ => null,
     };
 

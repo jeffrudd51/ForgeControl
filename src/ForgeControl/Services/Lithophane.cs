@@ -11,7 +11,57 @@ namespace ForgeControl.Services;
 /// </summary>
 public static class Lithophane
 {
-    sealed record Picture(byte[] Pixels, int Width, int Height);
+    internal sealed record Picture(byte[] Pixels, int Width, int Height);
+
+    /// <summary>
+    /// A photo's pixels (BGRA), the right way up from the camera's note, then turned <paramref name="turn"/> more
+    /// quarter turns clockwise (0 to 3), for a photo that should be shown the other way, landscape or portrait.
+    /// </summary>
+    internal static Picture LoadTurned(string photo, int turn)
+    {
+        if (!File.Exists(photo)) throw new InvalidOperationException($"There's no picture at {photo}.");
+        Picture pic;
+        try { pic = TextMesh.OnSta(() => Load(photo)); }
+        catch (Exception e) { throw new InvalidOperationException($"The picture couldn't be read ({Path.GetFileName(photo)}).", e); }
+        if (pic.Width <= 0 || pic.Height <= 0) throw new InvalidOperationException("The picture has no pixels.");
+        return Turn(pic, (((turn % 4) + 4) % 4) switch { 1 => 6, 2 => 3, 3 => 8, _ => 1 });
+    }
+
+    /// <summary>
+    /// The photo's shape in pixels once it is the right way up and turned <paramref name="turn"/> quarter turns, read
+    /// from its header without loading the whole picture. (0, 0) if it can't be read.
+    /// </summary>
+    public static (int W, int H) ShapeOf(string photo, int turn)
+    {
+        try
+        {
+            using var file = File.OpenRead(photo);
+            var frame = BitmapDecoder.Create(file, BitmapCreateOptions.DelayCreation, BitmapCacheOption.OnLoad).Frames[0];
+            var quarter = (Note(frame) >= 5) ^ ((((turn % 4) + 4) % 4) % 2 == 1);
+            return quarter ? (frame.PixelHeight, frame.PixelWidth) : (frame.PixelWidth, frame.PixelHeight);
+        }
+        catch (Exception) { return (0, 0); }
+    }
+
+    /// <summary>A small PNG of the photo the right way up and turned, for the window's picture.</summary>
+    public static byte[] PreviewPng(string photo, int turn, int most = 720) => TextMesh.OnSta(() =>
+    {
+        var bmp = Bitmap(LoadTurned(photo, turn));
+        var scale = Math.Min(1.0, most / (double)Math.Max(bmp.PixelWidth, bmp.PixelHeight));
+        BitmapSource small = scale < 1 ? new TransformedBitmap(bmp, new ScaleTransform(scale, scale)) : bmp;
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(small));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        return ms.ToArray();
+    });
+
+    /// <summary>A picture's pixels as a bitmap (on the thread that will use it).</summary>
+    internal static BitmapSource Bitmap(Picture pic) =>
+        BitmapSource.Create(pic.Width, pic.Height, 96, 96, PixelFormats.Bgra32, null, pic.Pixels, pic.Width * 4);
+
+    /// <summary>How deep the holder's slot is for a panel this tall: 6 mm up to 100 mm, then deeper, to 12 mm, so a tall portrait panel stands firm.</summary>
+    public static double SlotFor(double panelHeight) => Math.Clamp(Math.Round((6 + (panelHeight - 100) * 0.04) * 2) / 2, HolderSlot, 12);
 
     /// <summary>
     /// The panel as a part for the slicer: <paramref name="widthMm"/> across, as tall as the picture's shape allows
@@ -21,17 +71,14 @@ public static class Lithophane
     /// instead (the picture faces up), so it cannot tip; the layer steps show a little more.
     /// </summary>
     public static List<GeneratedPart> Make(string photo, double widthMm, double minMm, double maxMm, bool frame, bool lying = false,
-                                           bool holder = false, bool holderOnly = false)
+                                           bool holder = false, bool holderOnly = false, int turn = 0)
     {
         if (!File.Exists(photo)) throw new InvalidOperationException($"There's no picture at {photo}.");
         if (widthMm is < 20 or > 300) throw new InvalidOperationException("The width is 20 to 300 mm.");
         if (minMm < 0.4 || maxMm > 8) throw new InvalidOperationException("The thin side is at least 0.4 mm, and the thick side at most 8 mm.");
         if (maxMm <= minMm) throw new InvalidOperationException("The thick side must be more than the thin side.");
 
-        Picture pic;
-        try { pic = TextMesh.OnSta(() => Load(photo)); }
-        catch (Exception e) { throw new InvalidOperationException($"The picture couldn't be read ({Path.GetFileName(photo)}).", e); }
-        if (pic.Width <= 0 || pic.Height <= 0) throw new InvalidOperationException("The picture has no pixels.");
+        var pic = LoadTurned(photo, turn);
 
         // The picture's shape sets the height. Very tall or very wide pictures are scaled down to keep the aspect.
         double w = widthMm, h = widthMm * pic.Height / pic.Width;
@@ -40,7 +87,7 @@ public static class Lithophane
         if (w > 300) { h *= 300 / w; w = 300; }
 
         // Just the holder, for a panel already made that was too big to share a plate with it.
-        if (holderOnly) return new List<GeneratedPart> { new("holder", Holder(w, maxMm), 1, "holder") };
+        if (holderOnly) return new List<GeneratedPart> { new("holder", Holder(w, maxMm, h), 1, "holder") };
 
         // The flange wraps the panel's lowest 3 mm. Without a frame that would cover the bottom of the picture, so the
         // picture starts above the flange and the panel is 3 mm taller.
@@ -48,7 +95,7 @@ public static class Lithophane
         // the picture is hidden, and the panel prints lying flat (no feet to stand on).
         const double border = 4, flangeMm = 3;
         if (holder) lying = true;
-        var lift = holder ? HolderSlot : frame ? 0 : flangeMm;
+        var lift = holder ? SlotFor(h) : frame ? 0 : flangeMm;
         var pictureH = h;
         h += lift;
 
@@ -123,7 +170,7 @@ public static class Lithophane
             if (holder)
             {
                 // Beside the panel or behind it, turned a quarter if that's what fits. The slicer arranges them.
-                var stand = Holder(w, T);
+                var stand = Holder(w, T, pictureH);
                 switch (Layout((w, h), Size(stand)))
                 {
                     case PlateFit.AsIs: break;
@@ -157,7 +204,7 @@ public static class Lithophane
             m.Triangle((t[0].Z, t[0].X, t[0].Y), (t[1].Z, t[1].X, t[1].Y), (t[2].Z, t[2].X, t[2].Y));
     }
 
-    /// <summary>How deep the holder's slot is: the panel's plain tab is this tall.</summary>
+    /// <summary>How deep the holder's slot is at least (see <see cref="SlotFor"/>): the panel's plain tab is as tall.</summary>
     public const double HolderSlot = 6;
     /// <summary>The slot's play: 0.2 mm on each side of the panel, and at each end.</summary>
     public const double HolderPlay = 0.4;
@@ -168,18 +215,20 @@ public static class Lithophane
     public const double HolderLean = 5;
 
     /// <summary>
-    /// A holder for a panel <paramref name="w"/> wide and <paramref name="T"/> thick: a base with a slot the panel's tab
-    /// slides into (front at y = 0), leaning back <see cref="HolderLean"/>°, and a flat shelf behind it for a tea light
-    /// or a small LED.
+    /// A holder for a panel <paramref name="w"/> wide, <paramref name="T"/> thick and <paramref name="h"/> tall (its
+    /// picture): a base with a slot the panel's tab slides into (front at y = 0), leaning back <see cref="HolderLean"/>°,
+    /// as deep as <see cref="SlotFor"/> says. Behind it, a flat shelf for a tea light or a small LED; or, with no
+    /// <paramref name="shelf"/>, a foot a quarter of the panel's height deep, so a tall picture can't tip back.
     /// </summary>
-    internal static Mesh Holder(double w, double T)
+    internal static Mesh Holder(double w, double T, double h = 100, bool shelf = true)
     {
         const double wall = 5, floor = 3;
         var lean = Math.Tan(HolderLean * Math.PI / 180);
-        double sx = w + HolderPlay, top = floor + HolderSlot, rise = HolderSlot * lean;
+        var slot = SlotFor(h);
+        double sx = w + HolderPlay, top = floor + slot, rise = slot * lean;
         // The slot's width across, measured level, so it's T + play square to the leaning panel.
         var sy = (T + HolderPlay) / Math.Cos(HolderLean * Math.PI / 180);
-        double xEnd = sx + 2 * wall, yBack = wall + sy + rise + wall, yEnd = yBack + HolderShelf;
+        double xEnd = sx + 2 * wall, yBack = wall + sy + rise + wall, yEnd = yBack + (shelf ? HolderShelf : Math.Max(20, h / 4));
         var m = new Mesh();
         m.Box(0, 0, 0, xEnd, yEnd, floor);                       // the base and the shelf
         // In front of the panel and behind it: walls whose slot side leans back, pushed along the whole width.
@@ -191,7 +240,7 @@ public static class Lithophane
     }
 
     /// <summary>A mesh's footprint on the bed (X by Y).</summary>
-    static (double W, double D) Size(Mesh m)
+    internal static (double W, double D) Size(Mesh m)
     {
         var v = m.Faces.SelectMany(f => f).ToList();
         return (v.Max(p => p.X) - v.Min(p => p.X), v.Max(p => p.Y) - v.Min(p => p.Y));
@@ -212,7 +261,7 @@ public static class Lithophane
     }
 
     /// <summary>A mesh turned a quarter about Z, still at x, y ≥ 0: (x, y) becomes (y, width − x).</summary>
-    static Mesh Turn(Mesh m)
+    internal static Mesh Turn(Mesh m)
     {
         var w = m.Faces.SelectMany(f => f).Max(p => p.X);
         var turned = new Mesh();
