@@ -73,6 +73,59 @@ public static class OnePlate
     }
 
     /// <summary>
+    /// The first plate's objects that touch another one or hang over the edge, smallest first. The slicer lays the parts
+    /// out one by one; joined into one object they cover other ground, where it may have put a stand.
+    /// </summary>
+    public static List<string> Touching(string project, JsonObject machine)
+    {
+        const double room = 2;
+        var bed = ProjectConverter.Bed(machine["printable_area"]) ?? (0, 0, 270, 270);
+        using var zip = ZipFile.OpenRead(project);
+        var on = ProjectConverter.PlateObjects(zip, 0, bed);
+        return on.Where((o, i) => o.X0 < bed.X - 0.01 || o.Y0 < bed.Y - 0.01 || o.X1 > bed.X + bed.W + 0.01 || o.Y1 > bed.Y + bed.D + 0.01
+                || on.Where((_, j) => j != i).Any(p => o.X0 < p.X1 + room && o.X1 > p.X0 - room && o.Y0 < p.Y1 + room && o.Y1 > p.Y0 - room))
+            .OrderBy(o => (o.X1 - o.X0) * (o.Y1 - o.Y0)).Select(o => o.Id).ToList();
+    }
+
+    /// <summary>Moves one object of a one-plate project to a second plate, in its middle. False when it isn't that simple.</summary>
+    public static bool SetAside(string project, JsonObject machine, string id)
+    {
+        var bed = ProjectConverter.Bed(machine["printable_area"]) ?? (0, 0, 270, 270);
+        string model, settings;
+        (string Id, double X0, double Y0, double X1, double Y1) box;
+        using (var zip = ZipFile.OpenRead(project))
+        {
+            model = ProjectConverter.ReadText(zip, "3D/3dmodel.model") ?? "";
+            settings = ProjectConverter.ReadText(zip, "Metadata/model_settings.config") ?? "";
+            var on = ProjectConverter.PlateObjects(zip, 0, bed);
+            if (on.Count < 2 || on.Count(o => o.Id == id) != 1) return false;
+            box = on.First(o => o.Id == id);
+        }
+        var doc = XDocument.Parse(settings);
+        if (doc.Root!.Elements("plate").ToList() is not [var plate]) return false;
+        var instances = plate.Elements("model_instance").Where(i => i.Elements("metadata")
+            .Any(m => m.Attribute("key")?.Value == "object_id" && m.Attribute("value")?.Value == id)).ToList();
+        if (instances.Count != 1) return false;
+        instances[0].Remove();
+        static XElement Meta(string key, string value) => new("metadata", new XAttribute("key", key), new XAttribute("value", value));
+        plate.AddAfterSelf(new XElement("plate", Meta("plater_id", "2"), Meta("plater_name", ""), Meta("locked", "false"), instances[0]));
+
+        var (cx, cy) = ProjectConverter.PlateCorner(1, 2, bed);
+        var (dx, dy) = (cx + bed.W / 2 - (box.X0 + box.X1) / 2, cy + bed.D / 2 - (box.Y0 + box.Y1) / 2);
+        model = Regex.Replace(model, $@"(<item\b[^>]*\bobjectid=""{id}""[^>]*\btransform="")([^""]+)", m =>
+        {
+            var t = m.Groups[2].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+            if (t.Length != 12) return m.Value;
+            t[9] += dx;
+            t[10] += dy;
+            return m.Groups[1].Value + string.Join(' ', t.Select(v => v.ToString("0.######", CultureInfo.InvariantCulture)));
+        });
+        ProjectConverter.ReplaceEntry(project, "3D/3dmodel.model", Encoding.UTF8.GetBytes(model));
+        ProjectConverter.ReplaceEntry(project, "Metadata/model_settings.config", Encoding.UTF8.GetBytes(doc.Declaration + "\n" + doc));
+        return true;
+    }
+
+    /// <summary>
     /// The room for the tower with its brim. Its depth depends on how much it purges, so each attempt allows more. One with
     /// ribs comes out wider than its set width (about 58 mm for 30 mm), and the slicer pushes it back onto the bed, and
     /// into the model, when that isn't allowed for.

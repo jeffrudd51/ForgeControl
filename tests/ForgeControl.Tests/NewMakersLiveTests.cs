@@ -33,6 +33,16 @@ public class NewMakersLiveTests
     [InlineData("colorlitho-200-tall")]
     [InlineData("colorlitho-220")]
     [InlineData("colorlitho-220-tall")]
+    [InlineData("colorlitho-100-phone")]   // 56 x 100 mm, a phone's portrait photo
+    [InlineData("colorlitho-140-phone")]
+    [InlineData("colorlitho-180-phone")]
+    [InlineData("lightframe")]
+    [InlineData("lightframe-small")]
+    [InlineData("lightframe-full")]
+    [InlineData("lightframe-front")]
+    [InlineData("lightframe-back")]
+    [InlineData("colorlitho-60-phone")]
+    [InlineData("colorlitho-240-phone")]   // on its side with a stand there is no room for the tower
     [InlineData("puzzle-color")]
     [InlineData("puzzle-gray")]
     [InlineData("terrain")]
@@ -74,7 +84,12 @@ public class NewMakersLiveTests
             "painting" => LivePainting(work),
             "colorphoto" => LiveColor(work, false),
             "colorlitho" => LiveColor(work, true),
-            _ when what.StartsWith("colorlitho-") => LiveColor(work, true, int.Parse(what.Split('-')[1]), what.EndsWith("tall") ? 1 : 0),
+            _ when what.StartsWith("colorlitho-") => LiveColor(work, true, int.Parse(what.Split('-')[1]), what.EndsWith("tall") ? 1 : 0, what.EndsWith("phone")),
+            "lightframe" => LightFrame.Make(new(144, 108, 3.2)),
+            "lightframe-small" => LightFrame.Make(new(56.3, 100, 3)),
+            "lightframe-full" => LightFrame.Make(new(156, 120, 4)),
+            "lightframe-front" => LightFrame.Make(new(190, 140, 3, 192, 144), LightFrame.Front),
+            "lightframe-back" => LightFrame.Make(new(190, 140, 3, 192, 144), LightFrame.Back),
             "puzzle-color" => LivePuzzle(work, true),
             "puzzle-gray" => LivePuzzle(work, false),
             "handle-blocks" => Mechanical.DrawerHandle(new(128, 32, 16, 4, "blocks")),
@@ -98,13 +113,13 @@ public class NewMakersLiveTests
         };
         var colors = parts.Max(p => p.Filament);
         var print = await Generators.SliceAsync("Live " + what, parts, machine, Env("FORGECONTROL_CONVERT_PROCESS")!,
-            Enumerable.Repeat(Env("FORGECONTROL_CONVERT_FILAMENT")!, colors).ToList(), Enumerable.Range(0, colors).ToList(), 4,
+            Enumerable.Repeat(Env("FORGECONTROL_CONVERT_FILAMENT")!, colors).ToList(), (Env("FORGECONTROL_CONVERT_HEADS")?.Split(',').Select(int.Parse).Take(colors) ?? Enumerable.Range(0, colors)).ToList(), 4,
             // The painting's bands are whole 0.12 mm layers: the window sets the process and the object to that, as here.
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.12"; }
             : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.08"; }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
             : what == "holder" ? Generators.LithophaneProcess : null,
-            null, CancellationToken.None, workRoot: work,
+            null, CancellationToken.None, workRoot: work, nozzles: Env("FORGECONTROL_CONVERT_HF") != null ? Enumerable.Repeat<Nozzle?>(new Nozzle(0.4, true), 4).ToList() : null,
             afterJoin: what == "painting" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.12)
                 : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? f => Slicer3mf.SetObjectLayerHeight(f, 0.08) : null);
         var gcode = File.ReadAllText(print.Gcode);
@@ -113,7 +128,12 @@ public class NewMakersLiveTests
             // In the print, or said to be missing: never dropped without a word.
             Assert.Equal(print.LeftOut.Count == 0, gcode.Contains("printing object stand"));
             File.AppendAllText(Path.Combine(work, "result.txt"), $"{what} left out:{print.LeftOutNote}\n");
-            if (what != "colorlitho-220") Assert.Empty(print.LeftOut);
+            if (int.Parse(what.Split('-').ElementAtOrDefault(1) ?? "90") < 220) Assert.Empty(print.LeftOut);
+        }
+        if (what.StartsWith("lightframe"))
+        {
+            Assert.Empty(print.LeftOut);
+            Assert.All(parts, p => Assert.Contains("printing object " + p.Name, gcode));
         }
         if (what == "painting")
         {
@@ -141,10 +161,10 @@ public class NewMakersLiveTests
     }
 
     /// <summary>A rainbow fading to black, in full color from white, cyan, magenta and yellow, with its stand.</summary>
-    static List<GeneratedPart> LiveColor(string work, bool backlit, double size = 90, int turn = 0)
+    static List<GeneratedPart> LiveColor(string work, bool backlit, double size = 90, int turn = 0, bool phone = false)
     {
         var photo = Path.Combine(work, "color-photo.png");
-        const int w = 120, h = 80;
+        var (w, h) = phone ? (90, 160) : (120, 80);
         var px = new byte[w * h * 4];
         for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
@@ -163,6 +183,8 @@ public class NewMakersLiveTests
             enc.Save(f);
             return true;
         });
+        // A real photo is far busier than the sweep of colors above.
+        if (Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_PHOTO") is { Length: > 0 } real) File.Copy(real, photo, true);
         var cmy = new[]
         {
             new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(0, 168, 224), 1.2),

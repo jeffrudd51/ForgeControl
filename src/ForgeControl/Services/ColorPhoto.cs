@@ -33,7 +33,7 @@ public static class ColorPhoto
     public sealed record Plan(int Cols, int Rows, double Width, double Height, int[][,] ColorLayers, int[,] WhiteLayers, int ColorMost);
 
     /// <summary>The thickest the whole panel gets, in layers: what the stand's slot is made for.</summary>
-    static int Thickest(Plan plan)
+    internal static int Thickest(Plan plan)
     {
         var most = 0;
         for (var r = 0; r < plan.Rows; r++)

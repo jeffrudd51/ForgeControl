@@ -448,7 +448,7 @@ The list is kept on the server; paired PCs show the same.
 - **Filament swatch**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
   ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.
 - **Make something**: under the tool tiles, a tile for each thing it makes (click one to open it): a name plate, a box with a lid (drop-in or
-  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane, landscape or portrait (with a holder made to its size that leans it back a little, with room for a tea light behind it; a big one can have its holder on a plate of its own), a color photo or a color lithophane in full color from white, cyan, magenta and yellow (each with a stand if you want one), or a model made from a photo.
+  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane, landscape or portrait (with a holder made to its size that leans it back a little, with room for a tea light behind it; a big one can have its holder on a plate of its own), a color photo or a color lithophane in full color from white, cyan, magenta and yellow (each with a stand if you want one), a light frame for either lithophane with room for a USB LED board, or a model made from a photo.
   Each opens its own window with the sizes and a preview. Also:
   - **Gridfinity**: bins and baseplates on the open Gridfinity grid, with compartments, a label shelf, a curved front and
     magnet holes. They fit other people's Gridfinity prints.

@@ -71,7 +71,7 @@ public class GeneratorMakerTests
     }
 
     /// <summary>The window's side, with no window: rows are counted, nothing is shown.</summary>
-    sealed class FakeHost : IMakerHost
+    internal sealed class FakeHost : IMakerHost
     {
         public int Rows { get; private set; }
         public TextBlock Row(string label, FrameworkElement control) { Rows++; return new TextBlock(); }

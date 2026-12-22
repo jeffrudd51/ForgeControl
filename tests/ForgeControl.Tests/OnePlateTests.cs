@@ -1,3 +1,4 @@
+using System.IO;
 using ForgeControl.Services;
 using Xunit;
 
@@ -39,6 +40,72 @@ public class OnePlateTests
     {
         var sizes = Enumerable.Repeat((40.0, 40.0, true), 20).ToList();
         Check(270, sizes, OnePlate.Pack(270, 270, sizes)!);
+    }
+
+    /// <summary>A project of flat boxes on one plate: each object's id, name, corner and size.</summary>
+    static string Project(params (int Id, string Name, double X, double Y, double W, double D)[] boxes)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"oneplate-{Guid.NewGuid():N}.3mf");
+        static string N(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        using var zip = System.IO.Compression.ZipFile.Open(file, System.IO.Compression.ZipArchiveMode.Create);
+        void Add(string name, string text) { using var w = new StreamWriter(zip.CreateEntry(name).Open()); w.Write(text); }
+        Add("3D/3dmodel.model", "<model><resources>" + string.Concat(boxes.Select(b =>
+            $"<object id=\"{b.Id}\"><mesh><vertices><vertex x=\"0\" y=\"0\" z=\"0\" /><vertex x=\"{N(b.W)}\" y=\"{N(b.D)}\" z=\"2\" /></vertices></mesh></object>"))
+            + "</resources><build>" + string.Concat(boxes.Select(b => $"<item objectid=\"{b.Id}\" transform=\"1 0 0 0 1 0 0 0 1 {N(b.X)} {N(b.Y)} 0\" />")) + "</build></model>");
+        Add("Metadata/model_settings.config", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><config>"
+            + string.Concat(boxes.Select(b => $"<object id=\"{b.Id}\"><metadata key=\"name\" value=\"{b.Name}.stl\" /></object>"))
+            + "<plate><metadata key=\"plater_id\" value=\"1\" />"
+            + string.Concat(boxes.Select(b => $"<model_instance><metadata key=\"object_id\" value=\"{b.Id}\" /></model_instance>")) + "</plate></config>");
+        Add("Metadata/project_settings.config", "{\"filament_settings_id\":[\"a\",\"b\"],\"prime_tower_width\":\"30\"}");
+        return file;
+    }
+
+    static readonly System.Text.Json.Nodes.JsonObject Bed270 = new()
+    { ["printable_area"] = new System.Text.Json.Nodes.JsonArray("0x0", "270x0", "270x270", "0x270") };
+
+    [Fact]
+    public void A_stand_under_the_panels_tab_is_found_and_moved_clear()
+    {
+        var file = Project((2, "panel", 150, 107, 56, 109), (8, "stand", 140, 55, 66, 59));
+        try
+        {
+            Assert.Equal(["8", "2"], OnePlate.Touching(file, Bed270));
+            Assert.True(OnePlate.Fit(file, Bed270));
+            Assert.Empty(OnePlate.Touching(file, Bed270));
+            Assert.Empty(OnePlate.OnOtherPlates(file));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void Parts_apart_are_left_where_they_are_and_one_over_the_edge_is_found()
+    {
+        var file = Project((2, "panel", 10, 10, 56, 109), (8, "stand", 100, 10, 66, 59));
+        var over = Project((2, "panel", 250, 10, 56, 109));
+        try
+        {
+            Assert.Empty(OnePlate.Touching(file, Bed270));
+            Assert.Equal(["2"], OnePlate.Touching(over, Bed270));
+        }
+        finally { File.Delete(file); File.Delete(over); }
+    }
+
+    [Fact]
+    public void A_stand_with_no_room_goes_to_a_second_plate_and_is_named()
+    {
+        var file = Project((2, "panel", 10, 60, 245, 155), (8, "stand", 10, 10, 230, 57));
+        try
+        {
+            Assert.Equal("8", OnePlate.Touching(file, Bed270)[0]);
+            Assert.False(OnePlate.Fit(file, Bed270));
+            Assert.True(OnePlate.SetAside(file, Bed270, "8"));
+            Assert.Equal(["stand"], OnePlate.OnOtherPlates(file));
+            Assert.Empty(OnePlate.Touching(file, Bed270));
+            using var zip = System.IO.Compression.ZipFile.OpenRead(file);
+            var aside = Assert.Single(ProjectConverter.PlateObjects(zip, 1, (0, 0, 270, 270)));
+            Assert.Equal((20, 106.5, 250, 163.5), (aside.X0, aside.Y0, aside.X1, aside.Y1));
+        }
+        finally { File.Delete(file); }
     }
 
     [Fact]

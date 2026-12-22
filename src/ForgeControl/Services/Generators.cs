@@ -113,6 +113,13 @@ public static class Generators
         // Only the first plate is printed, so everything goes on it if it can.
         var leftOut = OnePlate.OnOtherPlates(project);
         if (leftOut.Count > 0 && OnePlate.Fit(project, machine)) leftOut.Clear();
+        // Joining the parts can put a tab where the slicer had laid the stand: lay those out again, or set the stand aside.
+        if (OnePlate.Touching(project, machine) is [var smallest, ..] && !OnePlate.Fit(project, machine, firstPlateOnly: leftOut.Count > 0)
+            && OnePlate.SetAside(project, machine, smallest))
+        {
+            OnePlate.Fit(project, machine, firstPlateOnly: true);
+            leftOut = OnePlate.OnOtherPlates(project);
+        }
         if (leftOut.Count > 0) Log.Info($"Generated {title}: not on the first plate: {string.Join(", ", leftOut)}");
 
         // 2. Slice it. A prime tower the slicer left on the model is moved, as when converting.

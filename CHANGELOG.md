@@ -3,6 +3,22 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.67: Light Up Your Lithophanes
+
+### Highlights
+
+- **A light frame for lithophanes.** In Lithophane or Color lithophane, set What to make to a light frame: a picture frame made to your photo, with room behind it for a USB LED board. Set your board's size with two sliders.
+- **Nozzle type remembered per printer.** The Slicer tab keeps High Flow or Standard for each printer. Set each printer once.
+
+### Changes and fixes
+
+- **Fixed:** Color lithophanes slice reliably with any photo, stand included.
+- **Changed:** Big light frames can be made in two prints, the front and then the back.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.66: Bigger Color Photos
 
 ### Highlights
