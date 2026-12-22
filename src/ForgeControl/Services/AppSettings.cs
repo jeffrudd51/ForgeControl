@@ -95,6 +95,8 @@ public sealed class AppSettings
     public bool BackupLastOk { get; set; }
     /// <summary>What the last backup said, for Settings and the "needs attention" bar.</summary>
     public string BackupLastResult { get; set; } = "";
+    /// <summary>Items closed on the "needs attention" bar, and when (see <see cref="AttentionDismissals"/>).</summary>
+    public Dictionary<string, DateTime> AttentionClosed { get; set; } = new();
 
     /// <summary>After a successful print, empty that printer's photo folder (to the Recycle Bin).</summary>
     public bool TrashPhotosAfterSuccess { get; set; } = true;

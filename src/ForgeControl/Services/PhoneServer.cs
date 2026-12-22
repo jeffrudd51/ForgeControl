@@ -19,7 +19,8 @@ public sealed record PhonePrinter(string Name, bool Online, string Status, strin
                                   string Error, string? NextUp, bool HasLight, bool LightOn, string Snapshot, string Stream,
                                   List<PhoneTool> Tools, bool CanStart, string? UsbSnapshot = null, string? UsbStream = null,
                                   bool CanMove = false, List<PhoneMove>? Moves = null,
-                                  string? Ace = null, string? AceFile = null, bool AceBusy = false, PhoneSkip? Skip = null);
+                                  string? Ace = null, string? AceFile = null, bool AceBusy = false, PhoneSkip? Skip = null,
+                                  string EjectNote = "");
 /// <summary>One part of the running print for the phone's map: name, readable label, state, outline (flat x,y pairs, mm).</summary>
 public sealed record PhoneSkipPart(string Name, string Label, bool Printing, bool Skipped, double[] Points);
 /// <summary>The running print's parts for the phone (null when the file has no labels): the bed (mm) and which print it is.</summary>
@@ -233,7 +234,7 @@ public static class PhoneServer
             p.CanMoveFilament, p.Moves.Select(m => new PhoneMove(m.Label, m.Status, m.Error)).ToList(),
             // MultiACE: the card's update line ("MultiACE 2.01 available", "Updating firmware…", a note), and the image it
             // installs, so the phone can ask before it starts.
-            p.HasAceUpdate ? p.AceUpdateText : null, p.AceOfferFile, p.AceUpdating, skip);
+            p.HasAceUpdate ? p.AceUpdateText : null, p.AceOfferFile, p.AceUpdating, skip, p.EjectNote);
     }
 
     /// <summary>The phone's filament sheet: set a slot's filament, load or unload a head, unload all. Moves go into the

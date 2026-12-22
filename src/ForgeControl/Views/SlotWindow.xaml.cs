@@ -158,6 +158,10 @@ public partial class SlotWindow : Window
 
     string TagUid => J.Str(SlotState?["uid"]) ?? "";
 
+    /// <summary>The printer still has the last spool here, and what's shown is another one.</summary>
+    bool AnotherSpool => _p.LooksLikeAnotherSpool(_ace, _slot, MaterialBox.Text, BrandBox.Text, SubtypeBox.Text, _color);
+    const string ReadFirst = "The printer still has the last spool down for this slot. Click Read RFID tag, then pick how full this one is.";
+
     void FillGrams()
     {
         if (SpoolSizeBox.Items.Count == 0)
@@ -179,7 +183,12 @@ public partial class SlotWindow : Window
         var idle = _p.IsOnline && _p.PrintState is not ("printing" or "paused") && !_p.AceMoving && !_readingTag && !_tracking;
         var grams = PrinterViewModel.GramsLeft(_p.SpoolForSlot(_ace, _slot));
         var tracked = _p.SpoolIdForSlot(_ace, _slot) != null;
-        if (tracked)
+        if (tracked && AnotherSpool)
+        {
+            TrackText.Text = ReadFirst;
+            TrackPanel.Visibility = Visibility.Collapsed;
+        }
+        else if (tracked)
         {
             TrackText.Text = grams is { } g ? $"About {g:0} g left. The printer counts it down as it prints." : "Tracked.";
             TrackPanel.Visibility = Visibility.Visible;
@@ -206,6 +215,7 @@ public partial class SlotWindow : Window
         if (sender is not Button { Tag: string t } || !double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var part)) return;
         var size = (SpoolSizeBox.SelectedItem as ComboBoxItem)?.Tag as int? ?? 1000;
         var grams = (int)Math.Round(size * part);
+        if (AnotherSpool) { GramsNote.Text = ReadFirst; return; }   // not onto the last spool's record
         _tracking = true; RefreshTracking();
         try
         {
@@ -390,6 +400,8 @@ public partial class SlotWindow : Window
         HeaderSub.Text = $"{_p.Name}  ·  " + (_head is { } h ? $"feeds T{h}{nozzle}" : "not wired to a toolhead")
                          + (gate ? "" : "  ·  no spool detected");
         RefreshTracking();
+        EjectText.Text = _p.EjectNote;
+        EjectBanner.Visibility = _p.EjectNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var printing = state == "printing";
         var online = _p.IsOnline;
@@ -513,10 +525,11 @@ public partial class SlotWindow : Window
             ? "Saving… it'll finish after the current filament move (the printer does one thing at a time)." : "Saving…");
         try
         {
-            await _p.SaveSlotAsync(_ace, _slot, material, brand, sub, _color);
+            var sameSpool = await _p.SaveSlotAsync(_ace, _slot, material, brand, sub, _color);
             _hasOverride = true;
             RememberColor(_color);
-            Status(InfoStatus, "Saved. The printer now knows this slot holds " + $"{brand} {material} {sub}".Trim() + ".");
+            Status(InfoStatus, "Saved. The printer now knows this slot holds " + $"{brand} {material} {sub}".Trim() + "." +
+                               (sameSpool ? "" : " The last spool's record was left as it was."));
         }
         catch (Exception ex) { Status(InfoStatus, "Couldn't save: " + ex.Message, true); }
         finally { _busy = false; Refresh(); }
@@ -558,9 +571,13 @@ public partial class SlotWindow : Window
                 return;
             }
             var mat = (J.Str(tag["material"]) ?? "PLA").ToUpperInvariant();
+            var tagBrand = J.Str(tag["brand"]) ?? "Generic";
+            var tagType = J.Str(tag["subtype"]) ?? "";
+            // OpenSpool tags have no type: keep the one shown when it's the same filament.
+            var sameFilament = mat.Equals(MaterialBox.Text.Trim(), StringComparison.OrdinalIgnoreCase) && tagBrand.Equals(BrandBox.Text.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (tagType.Length > 0 || !sameFilament) SubtypeBox.Text = tagType;
             MaterialBox.Text = mat;
-            BrandBox.Text = J.Str(tag["brand"]) ?? "Generic";
-            SubtypeBox.Text = J.Str(tag["subtype"]) ?? "";
+            BrandBox.Text = tagBrand;
             if (J.Str(tag["color"]) is { Length: 7 } c && c.StartsWith('#')) SetColor(c);
             FillBrands();
             var overridden = J.Str(sl?["source"]) == "override";
@@ -615,8 +632,17 @@ public partial class SlotWindow : Window
                     : msg);
             }
             RememberColor(_color);
-            Status(InfoStatus, $"Written: the tag now says {brand} {material}{(subOnTag && sub.Length > 0 ? " " + sub : "")} {_color}." +
-                               (!subOnTag && sub.Length > 0 ? " (OpenSpool tags have no place for the type, so that's not on it.)" : ""));
+            var written = $"Written: the tag now says {brand} {material}{(subOnTag && sub.Length > 0 ? " " + sub : "")} {_color}.";
+            if (!subOnTag && sub.Length > 0 && !sub.Equals("Basic", StringComparison.OrdinalIgnoreCase))
+            {
+                // The type has no place on this tag, so the slot keeps it: writing again wouldn't change that.
+                await _p.RefreshAceAsync();
+                await _p.SaveSlotAsync(_ace, _slot, material, brand, sub, _color);
+                _hasOverride = true;
+                written += $" This kind of tag can't hold the type, so {sub} is saved in the slot instead. No need to write it again." +
+                           (_p.SpoolIdForSlot(_ace, _slot) == null ? " Pick how full it is under Filament left, and the printer remembers the type with this spool." : "");
+            }
+            Status(InfoStatus, written);
         }
         catch (Exception ex) { Status(InfoStatus, "Couldn't write the tag: " + ex.Message, true); }
         finally { _readingTag = false; Refresh(); _ = _p.RefreshAceAsync(); }

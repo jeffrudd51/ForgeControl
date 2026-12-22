@@ -13,7 +13,7 @@ public class SlotMaterialTests
     [InlineData("PLA+", "Plus 2.0", "PLA", "Plus")]
     [InlineData("pla 2.0+", "", "PLA", "Plus 2.0")]
     [InlineData("PLA Plus 2.0", "", "PLA", "Plus 2.0")]
-    [InlineData("PLA+", "Silk", "PLA", "Silk Plus")]
+    [InlineData("PLA+ 2.0", "Go", "PLA", "Plus 2.0")]   // the last spool's type
     [InlineData("PLA", "Matte", "PLA", "Matte")]
     [InlineData("PLA-CF", "", "PLA-CF", "")]
     [InlineData("PETG", "Basic", "PETG", "Basic")]

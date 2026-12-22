@@ -118,6 +118,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         _mr.StatusChanged += Update;
         _mr.LinkChanged += Update;
         _mr.GcodeResponse += OnRunoutMessage;
+        _mr.GcodeResponse += line => { if (_eject.Line(line, DateTime.UtcNow)) UpdateEjectNote(); };
 
         // Shared with any other card (or pop-out) for the same printer: one connection per camera.
         _cam = CameraFeed.For(config.Host, config.WebPort, config.Name, CameraFeed.BuiltIn, config.Kind);
@@ -147,6 +148,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         _aceTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _aceTimer.Tick += async (_, _) =>
         {
+            UpdateEjectNote();   // an eject that stopped without saying so
             if (Features.MultiAce) await RefreshAceAsync();
             if (IsU1 && ++_usbTicks % 12 == 1) await CheckUsbCameraAsync();   // about once a minute
             if (HasPlug) await RefreshPlugAsync();
@@ -1007,6 +1009,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     string _movesText = "";
     public string MovesText { get => _movesText; private set => Set(ref _movesText, value); }
 
+    readonly EjectWatch _eject = new();
+    string _ejectNote = "";
+    /// <summary>While spools are being ejected: don't put new ones in yet. "" otherwise.</summary>
+    public string EjectNote { get => _ejectNote; private set => Set(ref _ejectNote, value); }
+    void UpdateEjectNote() => EjectNote = IsOnline && _eject.Running(DateTime.UtcNow) ? EjectWatch.Note : "";
+
     public void EnqueueMove(string label, string script)
     {
         if (Moves.Any(m => m.Script == script && m.Status is "waiting" or "running")) return;   // already queued
@@ -1118,6 +1126,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         var waiting = Moves.Count(m => m.Status == "waiting");
         MovesText = running == null ? (waiting > 0 ? $"{waiting} filament move{(waiting == 1 ? "" : "s")} waiting" : "")
                   : $"{running.Label}…" + (waiting > 0 ? $"  ·  then {waiting} more" : "");
+        _eject.Queue(running?.Script.StartsWith("ACE_EJECT", StringComparison.Ordinal) == true);
+        UpdateEjectNote();
     }
 
     // ---- Spools (MultiACE's spool table: grams left, pressure advance per nozzle) ------------
@@ -1497,8 +1507,9 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>
     /// Sets what's in an ACE slot by hand (MultiACE's slot override), keeps a spool bound to the slot in step, and waits
     /// until MultiACE has it. Used by the Filament window and the phone. <paramref name="color"/> is "#RRGGBB".
+    /// False when the slot is still tied to what looks like another spool: that one's record is left as it was.
     /// </summary>
-    public async Task SaveSlotAsync(int ace, int slot, string material, string brand, string subtype, string color)
+    public async Task<bool> SaveSlotAsync(int ace, int slot, string material, string brand, string subtype, string color)
     {
         if (!Features.MultiAce) throw new InvalidOperationException("This printer doesn't offer that.");
         (material, subtype) = SlotMaterial.Split(material, subtype);   // "PLA+ 2.0" → PLA, Plus 2.0
@@ -1507,10 +1518,12 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         if (material.Length == 0) throw new ArgumentException("Pick a material.");
         if (!System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$")) throw new ArgumentException("That isn't a colour.");
         static string Q(string s) => s.Replace("\"", "");
+        var another = LooksLikeAnotherSpool(ace, slot, material, brand, subtype, color);
         await MultiAce.SaveSlotAsync(ace, slot, material, brand, subtype, color);
         // Keep a spool record bound to this slot in step, as MultiACE's own picker does.
         var bound = J.Str((Ace?["spool_binding"] as JsonObject)?[$"{ace}_{slot}"]);
-        if (bound != null)
+        if (bound != null && another) Log.Info($"{Name}: ACE {ace + 1} slot {slot + 1} saved; spool #{bound}'s record left alone (another spool)");
+        else if (bound != null)
             await GcodeAsync($"ACE_SPOOL_SET ID={bound} MATERIAL=\"{Q(material)}\" COLOR={color[1..]} VENDOR=\"{Q(brand)}\" SUBTYPE=\"{Q(subtype)}\"");
         await GcodeAsync("MULTIACE_REFRESH_OVERRIDES");
 
@@ -1525,6 +1538,14 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         if (!landed) throw new MoonrakerException("MultiACE answered, but the slot didn't change");
         // Pull the new info straight away so the spools on the card change now.
         await RefreshAceAsync();
+        return !another;
+    }
+
+    /// <summary>The slot is still tied to its last spool, and this looks like another one (see <see cref="SlotSpool"/>).</summary>
+    public bool LooksLikeAnotherSpool(int ace, int slot, string material, string brand, string subtype, string color)
+    {
+        var state = J.At((Ace?["aces"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(u => (int)(J.Num(u["idx"]) ?? -1) == ace)?["slots"], slot);
+        return SlotSpool.MayBeAnother(SpoolForSlot(ace, slot), J.Str(state?["uid"]) ?? "", material, brand, subtype, color);
     }
 
     /// <summary>MultiACE's saved hand-set slots ("ace_slot" → material, brand, subtype, color).</summary>

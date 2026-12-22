@@ -223,20 +223,35 @@ public partial class MainWindow : Window
     {
         foreach (var p in _printers.Where(p => p.IsOnline)) _seenOnline.Add(p.Name);
         var items = new List<(string Text, string Go)>();
+        var now = DateTime.Now;
+        var closed = App.Settings.AttentionClosed ??= new();
+        var current = new List<string>();   // everything that is so now, closed or not
+        _attentionShown.Clear();
+        bool Show(string key)
+        {
+            current.Add(key);
+            if (AttentionDismissals.Hidden(closed, key, now)) return false;
+            _attentionShown.Add(key);
+            return true;
+        }
+
         var offline = _printers.Where(p => !p.IsOnline && _seenOnline.Contains(p.Name)
-                                           && DateTime.Now - _openedAt > TimeSpan.FromMinutes(2)).ToList();
+                                           && now - _openedAt > TimeSpan.FromMinutes(2)).Where(p => Show("offline:" + p.Name)).ToList();
         if (offline.Count == 1) items.Add(($"{offline[0].Name} is offline", "printers"));
         else if (offline.Count > 1) items.Add(($"{offline.Count} printers are offline", "printers"));
-        var toSave = _printers.Count(p => p.HasPending);
+        var toSave = _printers.Where(p => p.HasPending).ToList().Count(p => Show("save:" + p.Name));
         if (toSave == 1) items.Add(("A finished print is waiting to be saved", "printers"));
         else if (toSave > 1) items.Add(($"{toSave} finished prints are waiting to be saved", "printers"));
         if (!App.Settings.IsClient)
         {
-            var low = App.Spools?.All.Count(s => s.Low) ?? 0;
+            var low = App.Spools?.All.Where(s => s.Low).ToList().Count(s => Show("spool:" + s.Code)) ?? 0;
             if (low > 0) items.Add(($"{low} spool{(low == 1 ? "" : "s")} running low", "spools"));
-            if (BackupRunner.Attention(App.Settings, DateTime.Now) is { } backup) items.Add((backup, "backup"));
-            if (FreeSpace() is { } free and < 5) items.Add(($"The Library disk has {free:0.#} GB free", "settings"));
+            if (BackupRunner.Attention(App.Settings, now) is { } backup && Show(AttentionDismissals.BackupKey(backup))) items.Add((backup, "backup"));
+            if (FreeSpace() is { } free and < 5 && Show("disk")) items.Add(($"The Library disk has {free:0.#} GB free", "settings"));
         }
+
+        // Not in the first minutes: the printers and their finished prints are still coming in.
+        if (now - _openedAt > TimeSpan.FromMinutes(2) && AttentionDismissals.Prune(closed, current, now)) App.Settings.Save();
 
         AttentionItems.Children.Clear();
         foreach (var (text, go) in items)
@@ -263,6 +278,16 @@ public partial class MainWindow : Window
         }
         // Not over the slicer: it needs the room, and the Printers tab shows the same.
         AttentionBar.Visibility = items.Count > 0 && !SlicerShown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The items on the bar now, by key.</summary>
+    readonly List<string> _attentionShown = new();
+
+    void AttentionClose_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var key in _attentionShown) App.Settings.AttentionClosed[key] = DateTime.Now;
+        App.Settings.Save();
+        ShowAttention();
     }
 
     /// <summary>GB free on the Library's drive, or null when it can't be asked (a network folder).</summary>
@@ -640,7 +665,7 @@ public partial class MainWindow : Window
     {
         nameof(PrinterViewModel.StatusText), nameof(PrinterViewModel.HasJob), nameof(PrinterViewModel.IsOnline),
         nameof(PrinterViewModel.ErrorText), nameof(PrinterViewModel.MovesText), nameof(PrinterViewModel.HasPending),
-        nameof(PrinterViewModel.HasNextUp), nameof(PrinterViewModel.HasExtraSlots),
+        nameof(PrinterViewModel.HasNextUp), nameof(PrinterViewModel.HasExtraSlots), nameof(PrinterViewModel.EjectNote),
     };
 
     System.Windows.Threading.DispatcherTimer? _repaintTimer;

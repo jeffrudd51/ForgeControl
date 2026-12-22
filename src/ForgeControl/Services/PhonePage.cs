@@ -471,6 +471,7 @@ function buildCard(card, p) {
     <div class="cam"><img alt="Camera"><video muted playsinline autoplay hidden></video><span class="tag"></span><div class="none" hidden>No camera</div><button class="camswitch" hidden></button></div>
     <div class="job"></div><div class="muted jobsub"></div>
     <div class="bar"><div></div></div>
+    <div class="warn ejecting" style="margin:8px 0" hidden></div>
     <div class="stats"></div>
     <div class="tools"></div>
     <div class="next" hidden><div class="muted nexttext"></div>
@@ -524,6 +525,7 @@ function openSlot(printer, head) {
   shade.innerHTML = `<div class="sheet" role="dialog" aria-label="Filament">
     <div class="row"><div class="name" id="slTitle"></div><button onclick="closeSlot()" style="min-height:36px;padding:6px 12px">Close</button></div>
     <div class="muted" id="slSub"></div>
+    <div class="warn" id="slEject" style="margin-top:8px" hidden></div>
     <label>Material<select id="slMat">${mats.map(m => `<option>${esc(m)}</option>`).join("")}</select></label>
     <label>Brand<input type="text" id="slBrand" placeholder="Generic" autocomplete="off"></label>
     <label>Type<input type="text" id="slSub2" placeholder="Basic, Matte, Silk…" autocomplete="off"></label>
@@ -567,6 +569,7 @@ function fillSlot() {
   $("#slTitle").textContent = `${p.name} · ${tn}`;
   $("#slSub").textContent = `${t.slotLabel || "ACE slot"} · ${t.slotEmpty ? "no spool detected" : (t.filament || "Unknown filament") + (t.grams ? " · " + t.grams : "")}`;
   document.querySelectorAll("#slSw .sw").forEach(b => b.classList.toggle("on", b.dataset.c === slotCtx.color));
+  $("#slEject").hidden = !p.ejectNote; $("#slEject").textContent = p.ejectNote || "";
   const b = slotCtx.busy || !p.online;
   $("#slSave").disabled = b;
   $("#slSave").textContent = slotCtx.busy === "save" ? "Saving…" : "Save to the slot";
@@ -702,6 +705,7 @@ function fillCard(card, p) {
     </div>`).join("") : "";
   // Redrawn only when something changed: a tile replaced mid-tap loses the tap.
   if ($(".tools", card).dataset.drawn !== tools) { $(".tools", card).dataset.drawn = tools; $(".tools", card).innerHTML = tools; }
+  $(".ejecting", card).hidden = !p.ejectNote; $(".ejecting", card).textContent = p.ejectNote || "";
   const moving = (p.moves || []).filter(m => m.status === "running" || m.status === "waiting");
   if (moving.length) $(".stats", card).innerHTML += `<span>⇅ ${esc(moving[0].label)}${moving[0].status === "running" ? "…" : " · waiting"}${moving.length > 1 ? ` (+${moving.length - 1})` : ""}</span>`;
   if (slotCtx && slotCtx.printer === p.name) fillSlot();

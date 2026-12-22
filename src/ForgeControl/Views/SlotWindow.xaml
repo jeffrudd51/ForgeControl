@@ -90,6 +90,12 @@
             </StackPanel>
         </DockPanel>
 
+        <!-- Spools are being ejected: a new one put in now can freeze the ACE -->
+        <Border x:Name="EjectBanner" Margin="0,12,0,0" Padding="12,8" CornerRadius="6" BorderThickness="1"
+                BorderBrush="#F59E0B" Background="#26F59E0B" Visibility="Collapsed">
+            <TextBlock x:Name="EjectText" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        </Border>
+
         <!-- A Kobra: read-only info from Rinkhals' mmu object -->
         <TextBlock x:Name="KobraToolText" Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"/>
         <TextBlock x:Name="KobraNote" Margin="0,6,0,0" Style="{StaticResource Caption}" TextWrapping="Wrap" Visibility="Collapsed"

@@ -3,6 +3,26 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.65: Write a Tag Once
+
+### Highlights
+
+- **Write a tag once.** When a tag has no room for the type, such as Plus 2.0, Write to tag saves it in the slot for
+  you and says so.
+- **Hide Needs attention.** The bar at the top has an X to hide what's there. Anything new still shows.
+- **Wait for the eject.** While filament is being ejected, the printer's card, the slot window and the phone page
+  remind you not to put new spools in yet.
+
+### Changes and fixes
+
+- Picking PLA+ or PLA+ 2.0 replaces the type that was there.
+- Reading a tag with no type keeps the type shown when it's the same filament.
+- **Fixed:** Saving a slot after changing its spool leaves the last spool's record as it was.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.64: PLA+ in the Material List
 
 ### Highlights

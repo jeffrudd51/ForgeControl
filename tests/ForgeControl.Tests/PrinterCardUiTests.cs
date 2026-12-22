@@ -37,6 +37,16 @@ public class PrinterCardUiTests
                 card.UpdateLayout();
                 Assert.Equal(Visibility.Visible, banner.Visibility);
 
+                // The don't-put-spools-in note shows only during an eject.
+                var eject = Assert.IsAssignableFrom<FrameworkElement>(card.FindName("EjectBanner"));
+                Assert.Equal(Visibility.Collapsed, eject.Visibility);
+                printer.EjectNote = "Ejecting";
+                card.UpdateLayout();
+                Assert.Equal(Visibility.Visible, eject.Visibility);
+                printer.EjectNote = "";
+                card.UpdateLayout();
+                Assert.Equal(Visibility.Collapsed, eject.Visibility);
+
                 // The two grips that make the cards narrower or wider.
                 Assert.IsType<Thumb>(card.FindName("ResizeCorner"));
                 Assert.IsType<Thumb>(card.FindName("ResizeSide"));
@@ -49,6 +59,8 @@ public class PrinterCardUiTests
     /// <summary>A card's data, with only what this test looks at; other bindings find nothing and leave it blank.</summary>
     sealed class StubPrinter : INotifyPropertyChanged
     {
+        string _eject = "";
+        public string EjectNote { get => _eject; set { _eject = value; PropertyChanged?.Invoke(this, new(nameof(EjectNote))); } }
         public string Name { get; set; } = "";
         public string Host { get; set; } = "";
         public string StatusText { get; set; } = "Idle";

@@ -20,8 +20,8 @@ public static class SlotMaterial
         return list;
     }
 
-    /// <summary>"PLA+ 2.0" (also "PLA 2.0+", "PLA Plus 2.0") → PLA, "Plus 2.0", keeping a type that says more ("Silk").
-    /// Any other material is returned as it is.</summary>
+    /// <summary>"PLA+ 2.0" (also "PLA 2.0+", "PLA Plus 2.0") → PLA, "Plus 2.0". The type before it goes: it's usually the
+    /// last spool's ("Go"). Any other material is returned as it is.</summary>
     public static (string Material, string Subtype) Split(string material, string subtype)
     {
         material = material.Trim();
@@ -29,9 +29,6 @@ public static class SlotMaterial
         var m = Regex.Match(material, @"^PLA\s*(?:(?:\+|PLUS)\s*(?<v>\d+(?:\.\d+)?)?|(?<v>\d+(?:\.\d+)?)\s*(?:\+|PLUS))$", RegexOptions.IgnoreCase);
         if (!m.Success) return (material, subtype);
         var plus = m.Groups["v"].Success ? "Plus " + m.Groups["v"].Value : "Plus";
-        // A plain type, or another Plus one, is replaced; "Silk" stays in front.
-        var rest = Regex.Replace(subtype, @"\b(?:Basic|Plus(?:\s+\d+(?:\.\d+)?)?)(?=\s|$)", " ", RegexOptions.IgnoreCase);
-        rest = Regex.Replace(rest, @"\s+", " ").Trim();
-        return ("PLA", rest.Length > 0 ? $"{rest} {plus}" : plus);
+        return ("PLA", plus);
     }
 }

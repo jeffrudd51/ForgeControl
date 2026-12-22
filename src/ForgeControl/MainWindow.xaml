@@ -127,6 +127,11 @@
             <DockPanel>
                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE7BA;" FontSize="16" Margin="0,1,10,0"
                            VerticalAlignment="Center"/>
+                <Button x:Name="AttentionClose" DockPanel.Dock="Right" Click="AttentionClose_Click" Padding="8,5" Margin="8,0,0,0"
+                        Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Cursor="Hand"
+                        ToolTip="Hide these. Anything new still shows here." AutomationProperties.Name="Hide what needs attention">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE711;" FontSize="12"/>
+                </Button>
                 <TextBlock Text="Needs attention" FontWeight="SemiBold" Margin="0,0,14,0" VerticalAlignment="Center"/>
                 <WrapPanel x:Name="AttentionItems" VerticalAlignment="Center"/>
             </DockPanel>
