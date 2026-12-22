@@ -17,9 +17,28 @@ public class OnePlateTests
                 Assert.True(a.X + a.W + 5.99 <= b.X || b.X + b.W + 5.99 <= a.X || a.Y + a.D + 5.99 <= b.Y || b.Y + b.D + 5.99 <= a.Y, $"{i} and {j} are too close");
             }
         Assert.All(sizes.Zip(spots), x => Assert.True(x.First.MayTurn || !x.Second.Turned));
-        // The group is in the middle of the bed.
-        Assert.Equal(bed / 2, (boxes.Min(b => b.X) + boxes.Max(b => b.X + b.W)) / 2, 6);
-        Assert.Equal(bed / 2, (boxes.Min(b => b.Y) + boxes.Max(b => b.Y + b.D)) / 2, 6);
+    }
+
+    [Theory]
+    [InlineData(68, 127, 77, 58)]    // a 120 mm phone photo with its stand's strip
+    [InlineData(56, 106, 66, 59)]
+    [InlineData(100, 75, 110, 50)]
+    public void The_picture_is_in_the_middle_of_the_plate_with_the_rest_round_it(double w, double d, double standW, double standD)
+    {
+        var sizes = new List<(double, double, bool)> { (w, d, false), (standW, standD, true), OnePlate.TowerSize(30, 5, true, 1) };
+        var spots = OnePlate.Pack(270, 270, sizes)!;
+        Check(270, sizes, spots);
+        Assert.Equal((135.0, 135.0), (Math.Round(spots[0].X + w / 2, 6), Math.Round(spots[0].Y + d / 2, 6)));
+    }
+
+    [Fact]
+    public void Too_big_to_go_round_it_the_group_is_in_the_middle()
+    {
+        var sizes = new List<(double, double, bool)> { (200, 142, false), (210, 57, true), OnePlate.TowerSize(30, 5, true, 1) };
+        var spots = OnePlate.Pack(271, 271, sizes)!;
+        var boxes = sizes.Zip(spots, (s, p) => (p.X, p.Y, W: p.Turned ? s.Item2 : s.Item1, D: p.Turned ? s.Item1 : s.Item2)).ToList();
+        Assert.Equal(135.5, (boxes.Min(b => b.X) + boxes.Max(b => b.X + b.W)) / 2, 6);
+        Assert.Equal(135.5, (boxes.Min(b => b.Y) + boxes.Max(b => b.Y + b.D)) / 2, 6);
     }
 
     [Theory]
@@ -76,10 +95,10 @@ public class OnePlateTests
             Assert.True(OnePlate.Fit(file, Bed270));
             Assert.Empty(OnePlate.Touching(file, Bed270));
             Assert.Empty(OnePlate.OnOtherPlates(file));
-            // A phone photo and its stand are near the middle of the plate, not in its corner.
+            // The picture is in the middle of the plate.
             using var zip = System.IO.Compression.ZipFile.OpenRead(file);
-            var on = ProjectConverter.PlateObjects(zip, 0, (0, 0, 270, 270));
-            Assert.All(on, o => Assert.True(o.X0 > 40 && o.Y0 > 40, $"{o.Id} at {o.X0}, {o.Y0}"));
+            var o = ProjectConverter.PlateObjects(zip, 0, (0, 0, 270, 270)).Single(x => x.Id == "2");
+            Assert.Equal((135.0, 135.0), (Math.Round((o.X0 + o.X1) / 2, 3), Math.Round((o.Y0 + o.Y1) / 2, 3)));
         }
         finally { File.Delete(file); }
     }

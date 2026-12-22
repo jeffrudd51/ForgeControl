@@ -96,12 +96,15 @@ public class PrinterCardUiTests
                             // App.xaml's own resources (styles, converters, brushes). The ";component" form names the
                             // ForgeControl assembly, so it is found from the test exe too, and the relative
                             // "/Assets/Brand.xaml" inside App.xaml resolves in that same assembly.
+                            // Making the app also queues its startup: only the look, so no printers, slicer or windows
+                            // start in a test. Ready comes after it, so the theme's brushes are there.
+                            App.LookOnly = true;
                             _ = Application.LoadComponent(new Uri("/ForgeControl;component/App.xaml", UriKind.Relative));
                             _dispatcher = Dispatcher.CurrentDispatcher;
+                            _dispatcher.BeginInvoke(DispatcherPriority.Background, ready.Set);
+                            Dispatcher.Run();
                         }
-                        catch (Exception e) { failed = e; }
-                        ready.Set();
-                        if (failed == null) Dispatcher.Run();
+                        catch (Exception e) { failed = e; ready.Set(); }
                     }) { IsBackground = true, Name = "printer card test" };
                     thread.SetApartmentState(ApartmentState.STA);
                     thread.Start();

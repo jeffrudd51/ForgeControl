@@ -158,8 +158,17 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Set by the tests that lay out real windows: the app gives its look and starts nothing.</summary>
+    internal static bool LookOnly { get; set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (LookOnly)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            ThemeMode = ThemeMode.System;
+            return;
+        }
         if (e.Args.Contains("--selfcheck"))
         {
             base.OnStartup(e);

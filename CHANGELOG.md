@@ -3,6 +3,20 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.71: Picture in the Middle
+
+### Highlights
+
+- **Your picture gets the center spot.** A lithophane or photo made with a stand prints in the middle of the plate, with the stand and purge tower beside it.
+
+### Changes and fixes
+
+- **Fixed:** The picture itself is centered. Very large ones shift over just enough to leave room for the stand and tower.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.70: Room to Read
 
 ### Highlights

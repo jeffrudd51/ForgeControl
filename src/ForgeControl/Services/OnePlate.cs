@@ -23,10 +23,48 @@ public static class OnePlate
 
     /// <summary>
     /// Places every rectangle on the bed, <see cref="Gap"/> apart: one spot per size, in their order, or null when they
-    /// don't all fit. Only those marked <c>MayTurn</c> are turned, and only when they need it. Together they sit in the
-    /// middle of the bed, not in the corner they are packed from.
+    /// don't all fit. Only those marked <c>MayTurn</c> are turned, and only when they need it. The biggest one, the
+    /// picture, sits in the middle of the bed with the others round it; when they don't fit like that, they are packed
+    /// tight and the whole group is put in the middle.
     /// </summary>
-    public static List<Spot>? Pack(double bedW, double bedD, IReadOnlyList<(double W, double D, bool MayTurn)> sizes)
+    public static List<Spot>? Pack(double bedW, double bedD, IReadOnlyList<(double W, double D, bool MayTurn)> sizes) =>
+        AroundBiggest(bedW, bedD, sizes) ?? Tight(bedW, bedD, sizes);
+
+    static List<Spot>? AroundBiggest(double bedW, double bedD, IReadOnlyList<(double W, double D, bool MayTurn)> sizes)
+    {
+        const double edge = 5;
+        if (sizes.Count == 0) return [];
+        var order = Enumerable.Range(0, sizes.Count).OrderByDescending(i => sizes[i].W * sizes[i].D).ToList();
+        var spots = new Spot[sizes.Count];
+        var placed = new List<(double X0, double Y0, double X1, double Y1)>();
+        var steps = 0;
+        bool Place(int k)
+        {
+            if (k == order.Count) return true;
+            if (++steps > 200) return false;
+            var i = order[k];
+            foreach (var turned in sizes[i].MayTurn ? new[] { false, true } : new[] { false })
+            {
+                var (w, d) = turned ? (sizes[i].D, sizes[i].W) : (sizes[i].W, sizes[i].D);
+                var (midX, midY) = ((bedW - w) / 2, (bedD - d) / 2);
+                var xs = k == 0 ? [midX] : placed.SelectMany(p => new[] { p.X1 + Gap, p.X0 - Gap - w, p.X0, p.X1 - w }).Append(midX).Distinct().ToList();
+                var ys = k == 0 ? [midY] : placed.SelectMany(p => new[] { p.Y1 + Gap, p.Y0 - Gap - d, p.Y0, p.Y1 - d }).Append(midY).Distinct().ToList();
+                foreach (var (x, y) in ys.SelectMany(y => xs.Select(x => (x, y))).OrderBy(p => Math.Pow(p.x - midX, 2) + Math.Pow(p.y - midY, 2)))
+                {
+                    if (x < edge - 1e-6 || y < edge - 1e-6 || x + w > bedW - edge + 1e-6 || y + d > bedD - edge + 1e-6) continue;
+                    if (placed.Any(p => x < p.X1 + Gap - 1e-6 && x + w > p.X0 - Gap + 1e-6 && y < p.Y1 + Gap - 1e-6 && y + d > p.Y0 - Gap + 1e-6)) continue;
+                    placed.Add((x, y, x + w, y + d));
+                    spots[i] = new(x, y, turned);
+                    if (Place(k + 1)) return true;
+                    placed.RemoveAt(placed.Count - 1);
+                }
+            }
+            return false;
+        }
+        return Place(0) ? spots.ToList() : null;
+    }
+
+    static List<Spot>? Tight(double bedW, double bedD, IReadOnlyList<(double W, double D, bool MayTurn)> sizes)
     {
         foreach (var edge in new[] { 5.0, 1.0 })   // room for a brim if there is any
         {
