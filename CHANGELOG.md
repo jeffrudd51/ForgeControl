@@ -3,6 +3,21 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.70: Room to Read
+
+### Highlights
+
+- **Settings that fit.** In every Make something window, long options wrap onto a second line, and the settings get wider when you widen the window.
+- **Set the split yourself.** Drag the gap between the settings and the picture to give either side more room.
+
+### Changes and fixes
+
+- **Fixed:** All the text beside the check boxes shows, at any window size.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.69: Front and Center
 
 ### Highlights

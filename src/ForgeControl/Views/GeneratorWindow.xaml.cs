@@ -103,6 +103,8 @@ public partial class GeneratorWindow : Window, IMakerHost
         var t = new TextBlock { Text = label, Style = (Style)FindResource("FieldLabel") };
         Grid.SetRow(t, r);
         control.Margin = new Thickness(0, 0, 0, 8);
+        // A check box doesn't wrap plain text: a long one would run out of the form.
+        if (control is CheckBox { Content: string says } box) box.Content = new TextBlock { Text = says, TextWrapping = TextWrapping.Wrap };
         Grid.SetRow(control, r);
         Grid.SetColumn(control, 1);
         Fields.Children.Add(t);
