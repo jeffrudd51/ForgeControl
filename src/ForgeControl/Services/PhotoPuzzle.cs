@@ -24,7 +24,10 @@ public static class PhotoPuzzle
                               bool Tray = true, int Seed = 1);
 
     /// <summary>The picture as bands of filament over a grid of cells covering the puzzle (row 0 at the back, +Y).</summary>
-    internal sealed record Top(int Rows, int Cols, double Cell, double Unit, IReadOnlyList<(string Name, int Filament, int[,] Lo, int[,] Hi)> Bands);
+    internal sealed record Top(int Rows, int Cols, double Cell, double Unit, double First, IReadOnlyList<(string Name, int Filament, int[,] Lo, int[,] Hi)> Bands)
+    {
+        public double Z(int layer) => Stack.Z(layer, Unit, First);
+    }
 
     const double GrayUnit = 0.02, GrayCell = 0.4, MostTriangles = 650_000;
 
@@ -71,15 +74,17 @@ public static class PhotoPuzzle
         // The white is whole layers too, so white and the most of all three colors fit in the thickness asked.
         var lh = ink.LayerHeight;
         var most = Math.Max(1, (int)Math.Round(ink.Depth / lh));
-        var white = (Math.Floor(s.Thick / lh + 1e-6) - 3 * most) * lh;
-        if (white < 0.8 - 1e-6)
+        var under = 1 + (int)Math.Floor((s.Thick - Stack.FirstLayer) / lh + 1e-6) - 3 * most;
+        var white = under * lh;
+        if (Stack.Z(under, lh, Stack.FirstLayer) < 0.8 - 1e-6)
             throw new InvalidOperationException($"A puzzle {s.Thick:0.0} mm thick has no room for that much color: make it thicker, or use less of each color.");
         var spec = ink with { Size = s.Longest, Turn = s.Turn, Backlit = false, WhiteMin = white, WhiteMax = white, Stand = false };
         var plan = ColorPhoto.Work(s.Photo, spec, cols);
         var cell = plan.Width / plan.Cols;
         var bands = ColorPhoto.Bands(plan, spec);
         var layers = bands.Max(b => Max(b.Hi));
-        return (new Top(plan.Rows, plan.Cols, cell, spec.LayerHeight, bands), plan.Width, plan.Rows * cell, layers * spec.LayerHeight);
+        var top = new Top(plan.Rows, plan.Cols, cell, spec.LayerHeight, Stack.FirstLayer, bands);
+        return (top, plan.Width, plan.Rows * cell, top.Z(layers));
     }
 
     /// <summary>One filament, as thick as the photo is dark: a lithophane cut into pieces.</summary>
@@ -102,7 +107,7 @@ public static class PhotoPuzzle
             var lum = (0.299 * rgb[i] + 0.587 * rgb[i + 1] + 0.114 * rgb[i + 2]) / 255;
             hi[r, c] = (int)Math.Round((s.Thin + (s.Thick - s.Thin) * (1 - lum)) / GrayUnit);
         }
-        return (new Top(rows, cols, cell, GrayUnit, [("puzzle", 1, lo, hi)]), w, rows * cell, s.Thick);
+        return (new Top(rows, cols, cell, GrayUnit, GrayUnit, [("puzzle", 1, lo, hi)]), w, rows * cell, s.Thick);
     }
 
     static int Max(int[,] a)
@@ -171,13 +176,13 @@ public static class PhotoPuzzle
             for (var r = 0; r < rows; r++)
             for (var c = 0; c < cols; c++)
                 if (inside[r, c]) (l[r, c], h[r, c]) = (lo[r, c], hi[r, c]);
-            var m = Stack.Solid(l, h, rows, cols, cell, 0, 0, top.Unit);
+            var m = Stack.Solid(l, h, rows, cols, cell, 0, 0, top.Unit, top.First);
             foreach (var ((r, c), ids) in touched)
             {
                 if (hi[r, c] <= lo[r, c]) continue;
                 double x0 = c * cell, y0 = (rows - r - 1) * cell;
                 foreach (var id in ids)
-                    Prism(m, Clip(outlines[id], x0, y0, x0 + cell, y0 + cell), lo[r, c] * top.Unit, hi[r, c] * top.Unit);
+                    Prism(m, Clip(outlines[id], x0, y0, x0 + cell, y0 + cell), top.Z(lo[r, c]), top.Z(hi[r, c]));
             }
             if (m.Triangles > 0) parts.Add(new GeneratedPart(name, m, filament, "puzzle"));
         }

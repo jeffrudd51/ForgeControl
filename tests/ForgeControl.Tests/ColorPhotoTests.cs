@@ -183,6 +183,37 @@ public class ColorPhotoTests
     }
 
     [Fact]
+    public void Only_white_touches_the_plate_and_the_first_layer_is_thick_enough_to_stick()
+    {
+        var dir = TempDir();
+        try
+        {
+            foreach (var backlit in new[] { false, true })
+            {
+                var spec = Spec(backlit, 80);
+                var (parts, plan) = ColorPhoto.Build(Bands(dir, 80, 40), spec);
+                foreach (var p in parts)
+                {
+                    AssertClosed(p.Mesh, p.Name);
+                    foreach (var v in p.Mesh.Faces.Where(t => t[0].Z == t[1].Z && t[1].Z == t[2].Z).SelectMany(t => t))
+                    {
+                        // On the plate, or on a whole layer above a 0.2 mm first one; the colors never lower than that.
+                        var layers = (v.Z - 0.2) / spec.LayerHeight;
+                        Assert.True(Math.Abs(v.Z) < 1e-4 || v.Z > 0.2 - 1e-4 && Math.Abs(layers - Math.Round(layers)) < 1e-2, $"{p.Name} at {v.Z}");
+                        if (p.Filament != 1) Assert.True(v.Z > 0.2 - 1e-4, $"{p.Name} on the plate, backlit {backlit}");
+                    }
+                }
+                // The white on the plate covers the whole picture.
+                var floor = parts.Where(p => p.Filament == 1).SelectMany(p => p.Mesh.Faces).Where(t => t.All(v => Math.Abs(v.Z) < 1e-4))
+                    .Sum(t => Math.Abs((t[1].X - t[0].X) * (t[2].Y - t[0].Y) - (t[2].X - t[0].X) * (t[1].Y - t[0].Y)) / 2);
+                Assert.Equal(plan.Width * plan.Rows * plan.Width / plan.Cols, floor, 0);
+                Assert.Equal(ColorPhoto.Thickness(plan, spec), parts.SelectMany(p => p.Mesh.Faces).SelectMany(t => t).Max(v => v.Z), 3);
+            }
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void A_taller_panel_gets_a_deeper_slot()
     {
         Assert.Equal(6, Lithophane.SlotFor(80));

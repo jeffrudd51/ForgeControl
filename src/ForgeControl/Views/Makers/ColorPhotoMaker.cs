@@ -96,7 +96,7 @@ public sealed class ColorPhotoMaker : Maker
         return () =>
         {
             var plan = ColorPhoto.Work(photo, spec);
-            return new LightFrame.Spec(plan.Width, plan.Height, ColorPhoto.Thickest(plan) * spec.LayerHeight, l, s);
+            return new LightFrame.Spec(plan.Width, plan.Height, ColorPhoto.Thickness(plan, spec), l, s);
         };
     }
 
@@ -137,10 +137,10 @@ public sealed class ColorPhotoMaker : Maker
         // Each color is whole layers of the height chosen here: the process (and the object) must use it too.
         var v = N("layer").ToString("0.###", Inv);
         Set(p, "layer_height", v);
-        Set(p, "initial_layer_print_height", v);
+        Set(p, "initial_layer_print_height", Stack.FirstLayer.ToString("0.###", Inv));
     };
 
-    public override Action<string>? AfterJoin => Frame != null ? null : project => Slicer3mf.SetObjectLayerHeight(project, N("layer"));
+    public override Action<string>? AfterJoin => Frame != null ? null : project => Slicer3mf.SetObjectLayerHeight(project, N("layer"), Stack.FirstLayer);
 
     public override List<GeneratedPart> Parts()
     {
@@ -169,7 +169,7 @@ public sealed class ColorPhotoMaker : Maker
     }
 
     public override string MakeNote() =>
-        $"White, cyan, magenta and yellow, each from its own toolhead. {N("layer").ToString("0.00", Inv)} mm layers, the same all the way up.";
+        $"White, cyan, magenta and yellow, each from its own toolhead. {N("layer").ToString("0.00", Inv)} mm layers on a 0.2 mm first layer, which sticks better.";
 
     public override void Redraw()
     {

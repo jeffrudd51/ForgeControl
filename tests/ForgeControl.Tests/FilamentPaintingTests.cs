@@ -81,9 +81,9 @@ public class FilamentPaintingTests
             {
                 var part = painted.Parts.First(p => p.Filament == painted.Order[band] + 1);
                 var b = Box(part.Mesh);
-                Assert.Equal(painted.Starts[band] * painted.LayerHeight, b.Z0, 4);
-                Assert.Equal(painted.Ends[band] * painted.LayerHeight, b.Z1, 4);
-                Assert.All(part.Mesh.Faces.SelectMany(t => t), v => Assert.Equal(0, Math.Round(v.Z / painted.LayerHeight) * painted.LayerHeight - v.Z, 3));
+                Assert.Equal(Stack.Z(painted.Starts[band], painted.LayerHeight, 0.2), b.Z0, 4);
+                Assert.Equal(Stack.Z(painted.Ends[band], painted.LayerHeight, 0.2), b.Z1, 4);
+                Assert.All(part.Mesh.Faces.SelectMany(t => t), v => { var n = v.Z < 1e-4 ? 0 : 1 + (int)Math.Round((v.Z - 0.2) / painted.LayerHeight); Assert.Equal(Stack.Z(n, painted.LayerHeight, 0.2), v.Z, 3); });
                 if (band + 1 < 3) Assert.Equal(painted.Ends[band], painted.Starts[band + 1]);
             }
             Assert.Equal(0, painted.Starts[0]);
@@ -155,11 +155,11 @@ public class FilamentPaintingTests
 
             // The top surface of the artwork follows those heights: the darkest column is at the base, the lightest at the top.
             var top = painted.Parts.SelectMany(p => p.Mesh.Faces.SelectMany(t => t)).Max(v => v.Z);
-            Assert.Equal(3.0, top, 2);
+            Assert.Equal(3.1, top, 2);
             // White (filament 2) starts at the picture's middle layer and ends at the top.
             var white = Box(painted.Parts.First(p => p.Filament == 2).Mesh);
-            Assert.Equal(painted.Starts[1] * painted.LayerHeight, white.Z0, 4);
-            Assert.Equal(3.0, white.Z1, 2);
+            Assert.Equal(Stack.Z(painted.Starts[1], painted.LayerHeight, 0.2), white.Z0, 4);
+            Assert.Equal(3.1, white.Z1, 2);
             Assert.Equal(18, painted.Starts[1]);
         }
         finally { try { Directory.Delete(Path.GetDirectoryName(file)!, true); } catch { } }
@@ -264,13 +264,13 @@ public class FilamentPaintingTests
                 using var w = new StreamWriter(entry.Open());
                 w.Write("<config><object id=\"1\"><metadata key=\"name\" value=\"painting\"/></object></config>");
             }
-            Slicer3mf.SetObjectLayerHeight(file, 0.12);
+            Slicer3mf.SetObjectLayerHeight(file, 0.12, 0.2);
             using (var zip = ZipFile.OpenRead(file))
             {
                 using var r = new StreamReader(zip.GetEntry("Metadata/model_settings.config")!.Open());
                 var text = r.ReadToEnd();
                 Assert.Contains("key=\"layer_height\" value=\"0.12\"", text);
-                Assert.Contains("key=\"initial_layer_print_height\" value=\"0.12\"", text);
+                Assert.Contains("key=\"initial_layer_print_height\" value=\"0.2\"", text);
                 Assert.Contains("key=\"name\" value=\"painting\"", text);
             }
         }

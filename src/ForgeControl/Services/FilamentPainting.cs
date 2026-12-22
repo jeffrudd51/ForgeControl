@@ -229,7 +229,8 @@ public static class FilamentPainting
     {
         bool On(int r, int c) => heights[r, c] > start;
         int Top(int r, int c) => Math.Min(heights[r, c], end);
-        double zBot = start * lh;
+        double H(int n) => Stack.Z(n, lh, Stack.FirstLayer);
+        double zBot = H(start);
         double X(int c) => x0 + c * cell;
         double Yv(int r) => y0 + (rows - r) * cell;   // grid line r: row 0 is the top, row `rows` the bottom
 
@@ -278,7 +279,7 @@ public static class FilamentPainting
             pts.Add((q.R0, q.C1));
             foreach (var c in rowPts[q.R0].Reverse()) if (c >= q.C0 && c < q.C1) pts.Add((q.R0, c));
             foreach (var r in colPts[q.C0]) if (r > q.R0 && r < q.R1) pts.Add((r, q.C0));
-            var zTop = q.Z * lh;
+            var zTop = H(q.Z);
             void Face(double z, bool top)
             {
                 void Tri((double X, double Y) a, (double X, double Y) b, (double X, double Y) c)
@@ -309,7 +310,7 @@ public static class FilamentPainting
             void AddCell(int rr, int cc)
             {
                 if (rr < 0 || rr >= rows || cc < 0 || cc >= cols || !On(rr, cc)) return;
-                var z = Top(rr, cc) * lh;
+                var z = H(Top(rr, cc));
                 if (z > lo + 1e-9 && z < hi - 1e-9) levels.Add(z);
             }
             AddCell(r - 1, c - 1); AddCell(r - 1, c); AddCell(r, c - 1); AddCell(r, c);
@@ -364,10 +365,10 @@ public static class FilamentPainting
                     if (n && s)
                     {
                         int zn = Top(r - 1, c), zs = Top(r, c);
-                        if (zn != zs) { d = zn > zs ? -1 : 1; a = Math.Min(zn, zs) * lh; b = Math.Max(zn, zs) * lh; }
+                        if (zn != zs) { d = zn > zs ? -1 : 1; a = H(Math.Min(zn, zs)); b = H(Math.Max(zn, zs)); }
                     }
-                    else if (n) { d = -1; a = zBot; b = Top(r - 1, c) * lh; }
-                    else if (s) { d = 1; a = zBot; b = Top(r, c) * lh; }
+                    else if (n) { d = -1; a = zBot; b = H(Top(r - 1, c)); }
+                    else if (s) { d = 1; a = zBot; b = H(Top(r, c)); }
                 }
                 if (from >= 0 && (d != dir || a != lo || b != hi)) { Flush(c); from = -1; }
                 if (d != 0 && from < 0) { from = c; dir = d; lo = a; hi = b; }
@@ -401,10 +402,10 @@ public static class FilamentPainting
                     if (w && e)
                     {
                         int zw = Top(r, c - 1), ze = Top(r, c);
-                        if (zw != ze) { d = zw > ze ? 1 : -1; a = Math.Min(zw, ze) * lh; b = Math.Max(zw, ze) * lh; }
+                        if (zw != ze) { d = zw > ze ? 1 : -1; a = H(Math.Min(zw, ze)); b = H(Math.Max(zw, ze)); }
                     }
-                    else if (w) { d = 1; a = zBot; b = Top(r, c - 1) * lh; }
-                    else if (e) { d = -1; a = zBot; b = Top(r, c) * lh; }
+                    else if (w) { d = 1; a = zBot; b = H(Top(r, c - 1)); }
+                    else if (e) { d = -1; a = zBot; b = H(Top(r, c)); }
                 }
                 if (from >= 0 && (d != dir || a != lo || b != hi)) { Flush(r); from = -1; }
                 if (d != 0 && from < 0) { from = r; dir = d; lo = a; hi = b; }

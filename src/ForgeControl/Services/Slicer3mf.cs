@@ -94,17 +94,18 @@ public static class Slicer3mf
 
     /// <summary>
     /// Sets the object's own layer height and first layer height in Metadata/model_settings.config, so the object's
-    /// layers start on the bed at exactly this height (filament painting's colour bands must fall on whole layers).
+    /// layers fall at exactly these heights (filament painting's colour bands must fall on whole layers).
     /// </summary>
-    public static void SetObjectLayerHeight(string file, double height)
+    public static void SetObjectLayerHeight(string file, double height, double first)
     {
         var text = height.ToString("0.####", CultureInfo.InvariantCulture);
+        var firstText = first.ToString("0.####", CultureInfo.InvariantCulture);
         using var zip = ZipFile.Open(file, ZipArchiveMode.Update);
         var settings = Load(zip, "Metadata/model_settings.config");
         foreach (var obj in settings.Root!.Elements("object"))
         {
             SetMeta(obj, "layer_height", text);
-            SetMeta(obj, "initial_layer_print_height", text);
+            SetMeta(obj, "initial_layer_print_height", firstText);
         }
         Save(zip, "Metadata/model_settings.config", settings);
     }

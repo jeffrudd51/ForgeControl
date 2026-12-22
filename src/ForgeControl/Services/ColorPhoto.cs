@@ -14,7 +14,9 @@ namespace ForgeControl.Services;
 /// </list>
 /// The layers are worked out from each filament's real colour and how far light goes through it (its see-through, in
 /// mm: the thickness at which it shows its own colour fully), not from ideal inks.
-/// It prints lying flat, picture up, at one layer height for the whole print, so each colour is whole layers.
+/// It prints lying flat, picture up, at one layer height for the whole print, so each colour is whole layers. Only the
+/// first layer is thicker (<see cref="Stack.FirstLayer"/>), so it sticks, and it is white all over: back-lit, a white
+/// sheet under the colours, taken off the white on top.
 /// </summary>
 public static class ColorPhoto
 {
@@ -45,6 +47,16 @@ public static class ColorPhoto
         }
         return most;
     }
+
+    /// <summary>
+    /// Layers taken off the back-lit white on top, to make up for the white sheet on the bed (at least one stays).
+    /// </summary>
+    static int SheetLayers(Spec s) =>
+        Math.Clamp((int)Math.Round(Stack.FirstLayer / s.LayerHeight), 0, Math.Max(1, (int)Math.Round(s.WhiteMin / s.LayerHeight)) - 1);
+
+    /// <summary>The thickest the whole panel gets, in mm.</summary>
+    internal static double Thickness(Plan plan, Spec s) =>
+        Stack.Z(Thickest(plan) + (s.Backlit ? 1 - SheetLayers(s) : 0), s.LayerHeight, Stack.FirstLayer);
 
     public static void Validate(Spec s)
     {
@@ -255,13 +267,13 @@ public static class ColorPhoto
         var parts = new List<GeneratedPart>();
         foreach (var (name, fil, l, h) in bands)
         {
-            var m = Stack.Solid(l, h, rows, cols, cell, x0, y0, lh);
+            var m = Stack.Solid(l, h, rows, cols, cell, x0, y0, lh, Stack.FirstLayer);
             if (m.Triangles > 0) parts.Add(new GeneratedPart(name, m, fil, "picture"));
         }
         if (s.Stand)
         {
             // The stand's slot takes a plain white strip under the picture, as thick as the panel, so none of the picture hides in it.
-            var thick = Thickest(plan) * lh;
+            var thick = Thickness(plan, s);
             var slot = Lithophane.SlotFor(plan.Height);
             var tab = new Mesh().Box(x0, y0 - slot, 0, x0 + plan.Width, y0, thick);
             parts.Add(new GeneratedPart("tab", tab, 1, "picture"));
@@ -285,8 +297,9 @@ public static class ColorPhoto
     internal static List<(string Name, int Filament, int[,] Lo, int[,] Hi)> Bands(Plan plan, Spec s)
     {
         int rows = plan.Rows, cols = plan.Cols;
-        // The bands of each cell, bottom to top. Back-lit: the colours at the back (on the bed), the white lithophane on
-        // top. Front-lit: the white at the back, the colours on top, so the panel's face is flat.
+        // The bands of each cell, bottom to top. Back-lit: one white sheet on the bed (small patches of four filaments
+        // don't stick by themselves), the colours on it, the white lithophane on top. Front-lit: the white at the back,
+        // the colours on top, so the panel's face is flat.
         var top = s.Backlit ? 0 : Thickest(plan);
         var bands = new List<(string Name, int Filament, int[,] Lo, int[,] Hi)>();
         var lo = new int[rows, cols];
@@ -294,6 +307,9 @@ public static class ColorPhoto
         if (s.Backlit)
         {
             var at = new int[rows, cols];
+            for (var r = 0; r < rows; r++)
+            for (var c = 0; c < cols; c++) at[r, c] = 1;
+            var (sheet, off) = ((int[,])at.Clone(), SheetLayers(s));
             for (var k = 0; k < 3; k++)
             {
                 var (l, h) = (new int[rows, cols], new int[rows, cols]);
@@ -303,8 +319,9 @@ public static class ColorPhoto
             }
             var (wl, wh) = (new int[rows, cols], new int[rows, cols]);
             for (var r = 0; r < rows; r++)
-            for (var c = 0; c < cols; c++) { wl[r, c] = at[r, c]; wh[r, c] = at[r, c] + plan.WhiteLayers[r, c]; }
+            for (var c = 0; c < cols; c++) { wl[r, c] = at[r, c]; wh[r, c] = at[r, c] + plan.WhiteLayers[r, c] - off; }
             bands.Insert(0, ("white", 1, wl, wh));
+            bands.Insert(0, ("sheet", 1, new int[rows, cols], sheet));
         }
         else
         {

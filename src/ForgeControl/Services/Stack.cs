@@ -8,12 +8,22 @@ namespace ForgeControl.Services;
 public static class Stack
 {
     /// <summary>
+    /// The first layer of a picture made of thin layers, in mm. A 0.08 mm first layer barely sticks to the plate, so the
+    /// first layer is this thick whatever the rest are.
+    /// </summary>
+    public const double FirstLayer = 0.2;
+
+    /// <summary>The height of the top of layer <paramref name="n"/>: a first layer of its own, then layers of <paramref name="lh"/>.</summary>
+    public static double Z(int n, double lh, double first) => n <= 0 ? 0 : first + (n - 1) * lh;
+
+    /// <summary>
     /// The cells (row 0 at the top of the picture, +Y) filled from layer <paramref name="lo"/> to <paramref name="hi"/>;
     /// a cell with hi ≤ lo is empty. Cell (r, c) covers x0 + c·cell to x0 + (c+1)·cell, and from the top row down.
     /// </summary>
-    public static Mesh Solid(int[,] lo, int[,] hi, int rows, int cols, double cell, double x0, double y0, double lh)
+    public static Mesh Solid(int[,] lo, int[,] hi, int rows, int cols, double cell, double x0, double y0, double lh, double? first = null)
     {
         var m = new Mesh();
+        double H(int n) => Z(n, lh, first ?? lh);
         bool On(int r, int c) => r >= 0 && r < rows && c >= 0 && c < cols && hi[r, c] > lo[r, c];
         double X(int c) => x0 + c * cell;
         double Y(int r) => y0 + (rows - r) * cell;
@@ -41,7 +51,7 @@ public static class Stack
                 for (var cc = c1; cc > c; cc--) ring.Add((X(cc), Y(r)));
                 for (var rr = r; rr < r1; rr++) ring.Add((X(c), Y(rr)));
                 var mid = ((X(c) + X(c1)) / 2, (Y(r) + Y(r1)) / 2);
-                var zz = z * lh;
+                var zz = H(z);
                 for (var i = 0; i < ring.Count; i++)
                 {
                     var a = ring[i]; var b = ring[(i + 1) % ring.Count];
@@ -77,16 +87,16 @@ public static class Stack
         // counter-clockwise as seen from the side it faces, fanned from its middle.
         void Wall(Func<double, double, (double, double, double)> at, double u0, double u1, int a, int b, List<int> cutsAt0, List<int> cutsAt1)
         {
-            var poly = new List<(double U, double Z)> { (u0, a), (u1, a) };
-            foreach (var z in cutsAt1) poly.Add((u1, z));
-            poly.Add((u1, b));
-            poly.Add((u0, b));
-            for (var i = cutsAt0.Count - 1; i >= 0; i--) poly.Add((u0, cutsAt0[i]));
-            var mu = (u0 + u1) / 2; var mz = (a + b) / 2.0;
+            var poly = new List<(double U, double Z)> { (u0, H(a)), (u1, H(a)) };
+            foreach (var z in cutsAt1) poly.Add((u1, H(z)));
+            poly.Add((u1, H(b)));
+            poly.Add((u0, H(b)));
+            for (var i = cutsAt0.Count - 1; i >= 0; i--) poly.Add((u0, H(cutsAt0[i])));
+            var mu = (u0 + u1) / 2; var mz = (H(a) + H(b)) / 2;
             for (var i = 0; i < poly.Count; i++)
             {
                 var p = poly[i]; var q = poly[(i + 1) % poly.Count];
-                m.Triangle(at(mu, mz * lh), at(p.U, p.Z * lh), at(q.U, q.Z * lh));
+                m.Triangle(at(mu, mz), at(p.U, p.Z), at(q.U, q.Z));
             }
         }
 

@@ -145,10 +145,10 @@ public sealed class PuzzleMaker : Maker
     {
         var v = layer.ToString("0.###", Inv);
         Set(p, "layer_height", v);
-        Set(p, "initial_layer_print_height", v);
+        Set(p, "initial_layer_print_height", Stack.FirstLayer.ToString("0.###", Inv));
     };
 
-    public override Action<string>? AfterJoin => Kind == "color" ? project => Slicer3mf.SetObjectLayerHeight(project, N("layer")) : null;
+    public override Action<string>? AfterJoin => Kind == "color" ? project => Slicer3mf.SetObjectLayerHeight(project, N("layer"), Stack.FirstLayer) : null;
 
     /// <summary>What to make, read from the rows (on the window's thread).</summary>
     Func<List<GeneratedPart>> Plan()
@@ -201,7 +201,7 @@ public sealed class PuzzleMaker : Maker
         var size = $"{a * b} pieces, {a} across and {b} down, {w:0} × {d:0} mm.";
         return Kind switch
         {
-            "color" => size + $" White, cyan, magenta and yellow, each from its own toolhead; {N("layer").ToString("0.00", Inv)} mm layers all the way up.",
+            "color" => size + $" White, cyan, magenta and yellow, each from its own toolhead; {N("layer").ToString("0.00", Inv)} mm layers on a 0.2 mm first layer.",
             "gray" => size + " One color, white is best: hold the finished puzzle up to a light to see the photo.",
             _ => size + (Words ? " The words come from their own toolhead." : ""),
         };

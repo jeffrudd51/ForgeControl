@@ -197,10 +197,10 @@ public sealed class PaintingMaker : Maker
         // The colour bands are whole layers of the height chosen here: the process (and the object) must use it too.
         var v = N("layer").ToString("0.###", Inv);
         Set(p, "layer_height", v);
-        Set(p, "initial_layer_print_height", v);
+        Set(p, "initial_layer_print_height", Stack.FirstLayer.ToString("0.###", Inv));
     };
 
-    public override Action<string>? AfterJoin => project => Slicer3mf.SetObjectLayerHeight(project, N("layer"));
+    public override Action<string>? AfterJoin => project => Slicer3mf.SetObjectLayerHeight(project, N("layer"), Stack.FirstLayer);
 
     public override List<GeneratedPart> Parts()
     {
@@ -223,7 +223,7 @@ public sealed class PaintingMaker : Maker
     }
 
     public override string MakeNote() =>
-        $"No color changes: each filament prints from its own toolhead. {Count} colors, {N("layer").ToString("0.00", Inv)} mm layers.";
+        $"No color changes: each filament prints from its own toolhead. {Count} colors, {N("layer").ToString("0.00", Inv)} mm layers on a 0.2 mm first layer.";
 
     public override void Redraw()
     {

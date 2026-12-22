@@ -3,6 +3,21 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.68: Pictures That Stick
+
+### Highlights
+
+- **A first layer that grips the plate.** Color lithophanes, color photos, color photo puzzles and filament paintings now start with a 0.2 mm first layer. The layers above stay as thin as you choose.
+- **One white sheet under a color lithophane.** The colors print on top of it, so no small patches of color have to hold on to the plate.
+
+### Changes and fixes
+
+- **Fixed:** Thin-layer pictures stick to the plate better.
+
+### Clean-up
+
+- Small tweaks and tidying.
+
 ## 0.1.0-alpha.67: Light Up Your Lithophanes
 
 ### Highlights
