@@ -92,11 +92,11 @@ public class MakePictures
             var k = 0;
             foreach (var (style, _) in Mechanical.HandleStyles.Where(h => Mechanical.IsKnob(h.Tag)))
             {
-                var mesh = Mechanical.DrawerHandle(new(0, 26, style == "tknob" ? 50 : 36, 4, style))[0].Mesh;
-                parts.Add(new(Moved(mesh, 30 + k * 76, -60, 0), colours[(k + 3) % colours.Length]));
+                var mesh = Mechanical.DrawerHandle(new(0, 26, style == "tknob" ? 50 : 34, 4, style))[0].Mesh;
+                parts.Add(new(Moved(mesh, 20 + k % 6 * 66, -60 - k / 6 * 60, 0), colours[(k + 3) % colours.Length]));
                 k++;
             }
-            Save(Path.GetDirectoryName(sheet)!, Path.GetFileName(sheet), Scene(parts, yaw: -24, pitch: 42));
+            Save(Path.GetDirectoryName(sheet)!, Path.GetFileName(sheet), Scene(parts, yaw: -24, pitch: 46));
         }
 
         var jar = Mechanical.Jar(new(60, 70));

@@ -3,6 +3,24 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.61: Eleven More Drawer Handles
+
+### Highlights
+
+- **Eleven more drawer handles, 28 in all.** New pulls: wave, ribbed, bamboo and a hexagon bar with pointed ends.
+  New knobs: hexagon, square, star, flower, heart and teardrop. Find them in Make something → Organizing → Drawer handle.
+- **A bar on blocks that bolts through.** Machine screws go in from the front and nuts hold them inside the drawer.
+  Each foot rises above the bar and is scooped down to a flat seat, so a screwdriver reaches the screw. The maker
+  tells you how long the screws should be.
+
+### Changes and fixes
+
+- The drawer handle maker's notes say which screws each style needs.
+
+### Clean-up
+
+- More tests, including checks on every new handle's size, screw holes and overhangs.
+
 ## 0.1.0-alpha.60: Drawer Handles, and LED Lights on a Smart Plug
 
 ### Highlights

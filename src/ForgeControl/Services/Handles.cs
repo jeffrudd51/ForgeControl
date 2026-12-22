@@ -20,15 +20,19 @@ public static partial class Mechanical
     public static readonly (string Tag, string Name)[] HandleStyles =
     [
         ("staple", "Staple pull (rounded corners)"), ("slant", "Modern (slanted legs)"), ("arch", "Arched pull"),
-        ("blocks", "Bar on blocks (curved feet)"), ("finger", "Finger-grip pull"), ("taper", "Tapered pull (thick in the middle)"),
-        ("dots", "Dotted pull (raised dots)"), ("label", "Label pull (a slot for a card)"), ("cup", "Cup pull (1930s hood)"),
+        ("blocks", "Bar on blocks (curved feet)"), ("bolted", "Bar on blocks, bolted through (nut inside the drawer)"),
+        ("finger", "Finger-grip pull"), ("taper", "Tapered pull (thick in the middle)"),
+        ("dots", "Dotted pull (raised dots)"), ("label", "Label pull (a slot for a card)"), ("wave", "Wave pull"),
+        ("ribbed", "Ribbed pull"), ("bamboo", "Bamboo pull"), ("cup", "Cup pull (1930s hood)"),
         ("bar", "Round bar on posts"), ("square", "Square bar on posts"), ("bow", "Bow (wider in the middle)"),
+        ("hexbar", "Hexagon bar (pointed ends)"),
         ("knob", "Domed knob"), ("ridged", "Ridged knob"), ("tknob", "T-bar knob"), ("paw", "Paw-print knob"),
-        ("brick", "Brick knob (2×2 studs)"),
+        ("brick", "Brick knob (2×2 studs)"), ("hexknob", "Hexagon knob"), ("squareknob", "Square knob"), ("star", "Star knob"),
+        ("flower", "Flower knob"), ("heart", "Heart knob"), ("ball", "Teardrop knob"),
     ];
 
-    static readonly string[] KnobStyles = ["knob", "ridged", "tknob", "paw", "brick"];
-    static readonly string[] SideStyles = ["staple", "slant", "arch", "blocks", "finger", "taper", "dots", "label"];
+    static readonly string[] KnobStyles = ["knob", "ridged", "tknob", "paw", "brick", "hexknob", "squareknob", "star", "flower", "heart", "ball"];
+    static readonly string[] SideStyles = ["staple", "slant", "arch", "blocks", "bolted", "finger", "taper", "dots", "label", "wave", "ribbed", "bamboo"];
 
     /// <summary>A knob style: one screw, no spacing.</summary>
     public static bool IsKnob(string style) => KnobStyles.Contains(style);
@@ -66,6 +70,7 @@ public static partial class Mechanical
         if (PrintsOnSide(s.Style) && s.Out < SidePullMinOut)
             throw new InvalidOperationException($"This pull stands out at least {SidePullMinOut:0} mm, so its feet have room for the screws.");
         if (s.Style == "cup" && s.Spacing < 48) throw new InvalidOperationException("A cup pull's holes are at least 48 mm apart.");
+        if (s.Style == "bolted" && s.Spacing < 64) throw new InvalidOperationException("A bolted-through pull's holes are at least 64 mm apart.");
         var mesh = knob ? Knob(s) : s.Style == "cup" ? Cup(s) : PrintsOnSide(s.Style) ? SidePull(s) : GripDown(s);
         return [new("handle", OnPlate(mesh), 1, "handle")];
     }
@@ -82,13 +87,75 @@ public static partial class Mechanical
 
     // ---- pulls printed on their side ------------------------------------------------------------------
 
+    /// <summary>How thick a bolted-through pull's foot is under the screw's head: the screw is this plus the drawer front.</summary>
+    public static double BoltSeat(int screw) => screw == 3 ? 6 : 7;
+
+    /// <summary>How far a bolted-through pull's feet rise above the bar, along the drawer: room for the screw's head.</summary>
+    public static double BoltRise(int screw) => screw == 3 ? 11 : 13;
+
+    /// <summary>
+    /// Bar on blocks, bolted through: a machine screw goes in from the front, through the foot and the drawer, into a
+    /// nut inside. Each foot is a block the bar runs into, rising above the bar along the drawer face; the screw goes
+    /// through that raised part, where the block is scooped down from the front to a flat seat for the screw's head,
+    /// so a short screw does and a screwdriver reaches it. Printed on its side like the others: Y out from the drawer,
+    /// Z along the drawer face (the bar from 0 to its width, the raised part above it), the screws at X 0 and S.
+    /// </summary>
+    static Mesh BoltedPull(HandleSpec s)
+    {
+        double S = s.Spacing, T = PullThick, half = T / 2, W = Math.Clamp(s.Wide, 10, 30), top = s.Out;
+        double ys = BoltSeat(s.Screw), E = BoltRise(s.Screw), zc = W + E / 2;   // the screw's height
+        double xs = (s.Screw == 3 ? 3.6 : 4.6) + 0.4;   // half the flat seat: a pan head's radius and some room
+        double xo = -xs - 1.5;                            // the foot's outer end
+        double L = Math.Min(8, top - ys);                 // the scoop's length
+        double xi = xs + L + 6;                           // the foot's inner end: room for the rounded top
+        var hole = CupHole(s.Screw) / 2;
+
+        // The bar between the feet, its ends inside them.
+        var bar = new List<(double X, double Y)> { (xi - 1, top - half), (S - xi + 1, top - half) };
+        var m = Sweep(bar, [half, half], [half, half], W, out _, out _);
+
+        // The block under the raised part, as wide as the bar: drawer face to the front, chamfered on the bed.
+        var block = Loft([(xo, 0), (xi, 0), (xi, top), (xo, top)], [(0, BedChamfer), (BedChamfer, 0), (W, 0)]);
+
+        // The raised part: from the seat, a scoop curving up (a quarter ellipse, flat at the seat, upright at the top)
+        // to the front, flat to the inner end and down to the drawer. It starts clear of the screw hole; the seat round
+        // the hole is the round piece below. Its top edges are rounded like the rest.
+        var rows = new List<(double Z, double Inset)> { (W, 0), (W + E - EdgeRound, 0) };
+        for (var k = 1; k <= 6; k++) { var a = Math.PI / 2 * k / 6; rows.Add((W + E - EdgeRound + EdgeRound * Math.Sin(a), EdgeRound * (1 - Math.Cos(a)))); }
+        var outline = new List<(double X, double Y)> { (3, 0), (xi, 0), (xi, top), (xs + L, top) };
+        for (var k = 23; k >= 1; k--)
+        {
+            var a = Math.PI / 2 * k / 24;
+            var y = top - (top - ys) * Math.Cos(a);
+            if (y < top - EdgeRound - 0.5) outline.Add((xs + L * Math.Sin(a), y));   // none so near the top corner that its rounding folds
+        }
+        outline.AddRange([(xs, ys), (3, ys)]);
+        var scoop = Loft(outline, rows, (xi - 2.7, 3.2));   // inside the rounded top, and seeing all of the scoop
+
+        // The seat round the screw: the raised part's section, from the drawer face to the seat, with the clearance hole
+        // right through. Its outer top corner is rounded; the side under the scoop is inside the scoop.
+        var sec = new List<(double X, double Y)> { (xo, -E / 2), (xs, -E / 2), (xs, E / 2) };
+        for (var k = 0; k <= 6; k++) { var a = Math.PI / 2 + Math.PI / 2 * k / 6; sec.Add((xo + EdgeRound + EdgeRound * Math.Cos(a), E / 2 - EdgeRound + EdgeRound * Math.Sin(a))); }
+        var seat = new Mesh().Radial(144, [0, ys], (a, _) => PolarRadius(sec, a), [0, ys], (_, _) => hole);
+
+        foreach (var flip in new[] { false, true })
+        {
+            Func<double, double> X = flip ? x => S - x : x => x;
+            m.Merge(Fix(Warp(block, (x, y, z) => (X(x), y, z))));
+            m.Merge(Fix(Warp(scoop, (x, y, z) => (X(x), y, z))));
+            m.Merge(Fix(Warp(seat, (x, y, z) => (X(x), z, y + zc))));
+        }
+        return m;
+    }
+
     static Mesh SidePull(HandleSpec s)
     {
         var st = s.Style;
+        if (st == "bolted") return BoltedPull(s);
         double S = s.Spacing, T = PullThick, half = T / 2;
         double W = st == "label" ? Math.Clamp(s.Wide, 20, 30) : Math.Clamp(s.Wide, 10, 30);
-        // What stands proud of the grip's face: dots, the label's lips, or the taper's thick middle.
-        double extra = st == "dots" ? 0.9 : st == "label" ? 1.6 : st == "taper" ? half * TaperGrow : 0;
+        // What stands proud of the grip's face: dots, ribs, knuckles, the label's lips, or the taper's thick middle.
+        double extra = st is "dots" or "ribbed" or "bamboo" ? 0.9 : st == "label" ? 1.6 : st == "taper" ? half * TaperGrow : 0;
         double top = s.Out - half - extra;                             // the path's height along the grip
         double r = half + 2;                                           // the staple's corner, on the path
         double depth = Math.Min(HoleDepth(s.Screw), top - r - 1), foot = depth + 1;
@@ -96,7 +163,12 @@ public static partial class Mechanical
         // The path: up one leg, along the grip, down the other. g0..g1 is the straight grip, for the patterns.
         var path = new List<(double X, double Y)>();
         double g0 = r, g1 = S - r;
-        void Straight(double from, double to, int steps) { for (var i = 1; i < steps; i++) path.Add((from + (to - from) * i / steps, top)); }
+        int iG0 = -1, iG1 = -1;   // the grip's points in the path, for the patterns
+        // The wave: the grip dips towards the drawer and back, once every 40 mm or so, level at its ends.
+        var waves = Math.Max(1, (int)Math.Round((g1 - g0) / 40));
+        var dip = st == "wave" ? Math.Clamp(top - half - foot - 2, 0, 3.5) : 0;
+        double Dip(double x) => dip * (0.5 - 0.5 * Math.Cos(2 * Math.PI * waves * (x - g0) / (g1 - g0)));
+        void Straight(double from, double to, int steps) { for (var i = 1; i < steps; i++) { var x = from + (to - from) * i / steps; path.Add((x, top - Dip(x))); } }
         if (st == "arch")
         {
             static (double, double) Bez((double X, double Y) p0, (double X, double Y) p1, (double X, double Y) p2, (double X, double Y) p3, double t)
@@ -133,7 +205,9 @@ public static partial class Mechanical
             // Up, a rounded corner, along, a rounded corner, down.
             path.Add((0, foot));
             for (var i = 0; i <= 12; i++) { var a = Math.PI - Math.PI / 2 * i / 12; path.Add((r + r * Math.Cos(a), top - r + r * Math.Sin(a))); }
-            Straight(g0, g1, 80);
+            iG0 = path.Count - 1;
+            Straight(g0, g1, Math.Max(80, (int)((g1 - g0) * 1.6)));
+            iG1 = path.Count;
             for (var i = 0; i <= 12; i++) { var a = Math.PI / 2 - Math.PI / 2 * i / 12; path.Add((S - r + r * Math.Cos(a), top - r + r * Math.Sin(a))); }
             path.Add((S, foot));
         }
@@ -147,10 +221,16 @@ public static partial class Mechanical
         for (var i = 0; i < path.Count; i++)
         {
             outer[i] = inner[i] = half;
-            var onGrip = g1 > g0 && Math.Abs(path[i].Y - top) < 1e-9 && path[i].X >= g0 - 1e-9 && path[i].X <= g1 + 1e-9;
-            var t = onGrip ? (path[i].X - g0) / (g1 - g0) : -1;
+            var onGrip = iG0 >= 0 && i >= iG0 && i <= iG1;
+            var t = onGrip ? Math.Clamp((path[i].X - g0) / (g1 - g0), 0, 1) : -1;
             switch (st)
             {
+                case "bamboo" when t >= 0:
+                    // Knuckles along the grip, about every 26 mm.
+                    var joints = Math.Max(2, (int)Math.Round((g1 - g0) / 26));
+                    var bump = Enumerable.Range(1, joints - 1).Sum(k => Math.Exp(-Math.Pow((t - (double)k / joints) * (g1 - g0) / 1.3, 2)));
+                    outer[i] = inner[i] = half + 0.9 * Math.Min(1, bump);
+                    break;
                 case "taper" when t >= 0:
                     // Thick in the middle of the grip, back to the legs' thickness at its ends.
                     outer[i] = inner[i] = half * (1 + TaperGrow * Math.Sin(Math.PI * t));
@@ -195,6 +275,16 @@ public static partial class Mechanical
                     var dot = new Mesh().Radial(24, [0, 0.4, 0.9 + 0.4], (_, j) => j == 2 ? 0.75 : 1.4);
                     m.Merge(Fix(Warp(dot, (dx, dy, dz) => (dx + x, faceY - 0.4 + dz, dy + z))));
                 }
+        }
+        if (st == "ribbed")
+        {
+            // Round ribs across the grip's face, standing up from the bed side (their ends are flat).
+            var n = Math.Max(3, (int)((g1 - g0 - 8) / 5));
+            for (var k = 0; k <= n; k++)
+            {
+                var x = g0 + 4 + (g1 - g0 - 8) * k / n;
+                m.Merge(Fix(Moved(new Mesh().Radial(32, [BedChamfer, W - EdgeRound * 0.6], (_, _) => 1.2), x, faceY - 0.3)));
+            }
         }
         if (st == "label")
         {
@@ -265,6 +355,12 @@ public static partial class Mechanical
         const int arc = 24;
         var outline = new List<(double X, double Y)>();
         if (s.Style == "square") outline = [(-w, -w), (S + w, -w), (S + w, w), (-w, w)];
+        else if (s.Style == "hexbar")
+        {
+            // A long hexagon: flat along the grip, a point beyond each post.
+            var tip = w * 1.6;
+            outline = [(-tip, 0), (-tip + w, -w), (S + tip - w, -w), (S + tip, 0), (S + tip - w, w), (-tip + w, w)];
+        }
         else
         {
             var bow = s.Style == "bow";
@@ -326,8 +422,8 @@ public static partial class Mechanical
     static Mesh Knob(HandleSpec s)
     {
         var st = s.Style;
-        double p = HandlePost / 2, rim = 3;
-        double topH = st == "knob" ? 4 : st == "brick" ? 0.8 : 1.5;   // a dome, or the top edge's rounding
+        double p = HandlePost / 2, rim = st == "ball" ? 0.5 : 3;
+        double topH = st == "knob" ? 4 : st is "brick" or "hexknob" or "squareknob" ? 0.8 : 1.5;   // a dome, or the top edge's rounding
         double extra = st is "paw" or "brick" ? 1.7 : 0;              // pads or studs on top
         var H = s.Out - extra;
 
@@ -347,6 +443,30 @@ public static partial class Mechanical
             {
                 var poly = RoundRect(sz, sz, 2);
                 shape = a => PolarRadius(poly, a);
+            }
+            else if (st == "hexknob")
+            {
+                var poly = Enumerable.Range(0, 6).Select(k => (sz * Math.Cos(Math.PI / 3 * k + Math.PI / 6), sz * Math.Sin(Math.PI / 3 * k + Math.PI / 6))).ToList();
+                shape = a => PolarRadius(poly, a);
+            }
+            else if (st == "squareknob")
+            {
+                var poly = RoundRect(sz * 0.85, sz * 0.85, 3);
+                shape = a => PolarRadius(poly, a);
+            }
+            else if (st == "star")
+                shape = a => sz * (0.72 + 0.28 * Math.Cos(5 * (a - Math.PI / 2)));   // five round points, one up
+            else if (st == "flower")
+                shape = a => sz * (0.86 + 0.14 * Math.Cos(6 * a));
+            else if (st == "heart")
+            {
+                var poly = Heart(sz);
+                shape = a => PolarRadius(poly, a);
+            }
+            else if (st == "ball")
+            {
+                topH = sz * 0.9;   // nearly a ball on top of the 45° cone
+                shape = _ => sz;
             }
             else if (st == "ridged")
             {
@@ -368,13 +488,17 @@ public static partial class Mechanical
         for (var j = 1; j <= 8; j++) { var t = j / 8.0; var f = shape; rows.Add((postLen + flare * t, a => p + (f(a) - p) * t)); }   // straight out
         var zr = postLen + flare + rim;
         rows.Add((zr, shape));
-        if (st == "knob")
-            for (var j = 1; j <= 8; j++)
+        if (st is "knob" or "ball")
+        {
+            var frac = st == "ball" ? 0.96 : 0.85;   // how far round the dome goes before its flat top
+            var steps = st == "ball" ? 16 : 8;
+            for (var j = 1; j <= steps; j++)
             {
-                var phi = Math.PI / 2 * 0.85 * j / 8;
+                var phi = Math.PI / 2 * frac * j / steps;
                 var f = shape;
-                rows.Add((zr + topH * Math.Sin(phi) / Math.Sin(Math.PI / 2 * 0.85), a => f(a) * Math.Cos(phi)));
+                rows.Add((zr + topH * Math.Sin(phi) / Math.Sin(Math.PI / 2 * frac), a => f(a) * Math.Cos(phi)));
             }
+        }
         else
             for (var j = 1; j <= 4; j++)
             {
@@ -583,6 +707,18 @@ public static partial class Mechanical
             if (t > 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) best = Math.Min(best, t);
         }
         return best == double.MaxValue ? 0 : best;
+    }
+
+    /// <summary>A heart sz wide each side of the middle, point down, centred on its box (it's whole seen from there).</summary>
+    static List<(double X, double Y)> Heart(double sz)
+    {
+        var pts = Enumerable.Range(0, 96).Select(k =>
+        {
+            var t = 2 * Math.PI * k / 96;
+            return (X: 16 * Math.Pow(Math.Sin(t), 3), Y: 13 * Math.Cos(t) - 5 * Math.Cos(2 * t) - 2 * Math.Cos(3 * t) - Math.Cos(4 * t));
+        }).ToList();
+        double cy = (pts.Max(q => q.Y) + pts.Min(q => q.Y)) / 2, k = sz / 16;
+        return pts.Select(q => (q.X * k, (q.Y - cy) * k)).ToList();
     }
 
     /// <summary>A rounded rectangle round the origin: half-width hx, half-height hy, corners of radius rc.</summary>

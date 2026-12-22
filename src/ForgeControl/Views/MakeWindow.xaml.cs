@@ -31,7 +31,7 @@ public partial class MakeWindow : Window
             new(GeneratorKind.Box, "Box with lid", "A box and its lid, with a hinge if you want one.", "make-box.jpg"),
             new(GeneratorKind.Jar, "Screw-top jar", "A round jar with a lid that screws on.", "make-jar.jpg"),
             new(GeneratorKind.Spool, "Spool helps", "A clip for the filament's end, or an adapter for a spool's hole.", "make-spool.jpg"),
-            new(GeneratorKind.Handle, "Drawer handle", "17 pulls and knobs that screw on, at your holes' spacing.", "make-handle.jpg"),
+            new(GeneratorKind.Handle, "Drawer handle", "28 pulls and knobs that screw on, at your holes' spacing.", "make-handle.jpg"),
         ]),
         new("Parts", [
             new(GeneratorKind.Fasteners, "Bolts and nuts", "Metric bolts, nuts and washers, M3 to M20.", "make-bolts.jpg"),

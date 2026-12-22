@@ -459,7 +459,7 @@ The list is kept on the server; paired PCs show the same.
   - **Screw-top jar**: a round jar with a lid that screws on.
   - **Bolts, nuts and washers**: metric, M3 to M20, with play so printed parts turn.
   - **Spool helps**: a clip for the filament's end, and an adapter for a spool's hole (rod or 608 bearing).
-  - **Drawer handle**: 17 styles with rounded edges and pilot holes for M3 or M4 screws, none needing supports. Pulls at your drawer's hole spacing: staple, modern slanted legs, arched, bar on blocks, finger grip, tapered, dotted, a label pull that holds a card, a 1930s cup pull, and round, square or bow bars. Knobs: domed, ridged, T-bar, paw print and brick. Most pulls print on their side, so they're strong where you pull.
+  - **Drawer handle**: 28 styles with rounded edges, for M3 or M4 screws, none needing supports. Pulls at your drawer's hole spacing: staple, modern slanted legs, arched, bar on blocks (also bolted through from the front, with nuts inside the drawer), finger grip, tapered, dotted, wave, ribbed, bamboo, a label pull that holds a card, a 1930s cup pull, and round, square, bow or hexagon bars. Knobs: domed, ridged, T-bar, paw print, brick, hexagon, square, star, flower, heart and teardrop. Most pulls print on their side, so they're strong where you pull.
   - **City map**: buildings, streets and water round any address, from OpenStreetMap (© OpenStreetMap contributors). The
     place you type is sent to OpenStreetMap when you click **Get the map**.
   - **Terrain map**: real hills and valleys from Mapzen Terrain Tiles (USGS, SRTM and others). Type a place (or a

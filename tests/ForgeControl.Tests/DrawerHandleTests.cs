@@ -62,6 +62,7 @@ public class DrawerHandleTests
         Assert.Throws<InvalidOperationException>(() => Make("bar", 0));
         Assert.Throws<InvalidOperationException>(() => Make("staple", out_: 20));     // too short for its feet
         Assert.Throws<InvalidOperationException>(() => Make("cup", 40));
+        Assert.Throws<InvalidOperationException>(() => Make("bolted", 48));
         Assert.Throws<InvalidOperationException>(() => Make("nope"));
     }
 
@@ -76,7 +77,22 @@ public class DrawerHandleTests
             Assert.True(Math.Abs(v.Min(p => p.Z)) < 1e-3, tag);
             Assert.True(Math.Abs(v.Min(p => p.X)) < 1e-3 && Math.Abs(v.Min(p => p.Y)) < 1e-3, tag);   // in the plate's corner
             Assert.True(Volume(mesh) > 0, tag);                                                       // turned the right way out
-            if (Mechanical.PrintsOnSide(tag))
+            if (tag == "bolted")
+            {
+                // Feet past the screws (6.5 mm for M4), rising 13 mm above the bar; a clearance hole right through each seat, 7 mm thick, in the raised part.
+                Assert.True(Math.Abs(v.Max(p => p.Y) - 30) < 0.05, tag);
+                Assert.True(Math.Abs(v.Max(p => p.Z) - (16 + Mechanical.BoltRise(4))) < 1e-3, tag);
+                Assert.True(Math.Abs(v.Max(p => p.X) - (96 + 13)) < 0.05, $"{tag} {v.Max(p => p.X)}");
+                foreach (var cx in new[] { 6.5, 102.5 })
+                {
+                    var ring = v.Where(p => Math.Abs(Math.Sqrt((p.X - cx) * (p.X - cx) + (p.Z - 22.5) * (p.Z - 22.5)) - 2.25) < 0.01).ToList();
+                    Assert.True(ring.Count > 0, tag);
+                    Assert.True(Math.Abs(ring.Min(p => p.Y)) < 1e-3 && Math.Abs(ring.Max(p => p.Y) - Mechanical.BoltSeat(4)) < 1e-3, tag);
+                    // Nothing over the seat: a screwdriver comes straight in to the head (4 mm round the hole).
+                    Assert.True(v.Where(p => Math.Abs(p.X - cx) < 4 && Math.Abs(p.Z - 22.5) < 4).All(p => p.Y < Mechanical.BoltSeat(4) + 1e-3), tag);
+                }
+            }
+            else if (Mechanical.PrintsOnSide(tag))
             {
                 // On its side: out from the drawer is Y (0 at the drawer face), the grip's width is the height.
                 var w = tag == "label" ? 20 : 16;
@@ -134,6 +150,9 @@ public class DrawerHandleTests
             var mesh = Make(tag, knob ? 0 : 96, 30, knob ? 34 : tag == "label" ? 22 : 16);
             var v = Verts(mesh);
             double maxX = v.Max(p => p.X), maxY = v.Max(p => p.Y), maxZ = v.Max(p => p.Z);
+            // A knob's post and hole are round and stand on the bed: their middle is the hole's axis.
+            var bed = v.Where(p => p.Z < 0.01).ToList();
+            double midX = bed.Average(p => p.X), midY = bed.Average(p => p.Y);
             var tris = mesh.Faces.Select(t => t.Select(p => (X: (double)p.X, Y: (double)p.Y, Z: (double)p.Z)).ToArray()).ToList();
             var area = 0.0;
             var where = new List<string>();
@@ -144,7 +163,7 @@ public class DrawerHandleTests
                 double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
                 if (len < 1e-9 || nz / len > -0.75) continue;                    // not facing down steeper than ~45°
                 if (t.All(p => p.Z < 1.01)) continue;                            // on the bed or its 1 mm chamfer
-                if (t.All(p => NearHole(tag, p, maxX, maxY, maxZ))) continue;          // a screw hole's roof
+                if (t.All(p => NearHole(tag, p, maxX, maxZ, midX, midY))) continue;    // a screw hole's roof
                 if (tag == "dots" && t.All(p => p.Y > maxY - 1)) continue;       // the dots' undersides: 0.9 mm bumps
                 double cx = (a.X + b.X + c.X) / 3 + nx / len * 0.02, cy = (a.Y + b.Y + c.Y) / 3 + ny / len * 0.02, cz = (a.Z + b.Z + c.Z) / 3 + nz / len * 0.02;
                 if (Winding(tris, cx, cy, cz) > 0.5) continue;                   // inside another piece
@@ -156,9 +175,11 @@ public class DrawerHandleTests
         Assert.True(bad.Count == 0, string.Join("; ", bad));
     }
 
-    static bool NearHole(string tag, (double X, double Y, double Z) p, double maxX, double maxY, double maxZ)
+    static bool NearHole(string tag, (double X, double Y, double Z) p, double maxX, double maxZ, double midX, double midY)
     {
-        if (Mechanical.IsKnob(tag)) return Math.Sqrt(Math.Pow(p.X - maxX / 2, 2) + Math.Pow(p.Y - maxY / 2, 2)) < 2.0;   // in the middle
+        if (Mechanical.IsKnob(tag)) return Math.Sqrt(Math.Pow(p.X - midX, 2) + Math.Pow(p.Y - midY, 2)) < 2.0;
+        if (tag == "bolted")
+            return new[] { 6.5, maxX - 6.5 }.Any(cx => Math.Sqrt(Math.Pow(p.X - cx, 2) + Math.Pow(p.Z - (maxZ - Mechanical.BoltRise(4) / 2), 2)) < 2.3);
         if (Mechanical.PrintsOnSide(tag))
             return new[] { Mechanical.PullThick / 2, 96 + Mechanical.PullThick / 2 }.Any(cx => Math.Sqrt(Math.Pow(p.X - cx, 2) + Math.Pow(p.Z - maxZ / 2, 2)) < 1.75);
         if (tag == "cup")

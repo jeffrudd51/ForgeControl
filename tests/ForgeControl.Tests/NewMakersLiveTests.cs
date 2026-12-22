@@ -26,7 +26,14 @@ public class NewMakersLiveTests
     [InlineData("terrain")]
     [InlineData("holder")]
     [InlineData("handle-blocks")]
+    [InlineData("handle-bolted")]
     [InlineData("handle-slant")]
+    [InlineData("handle-wave")]
+    [InlineData("handle-bamboo")]
+    [InlineData("handle-hexbar")]
+    [InlineData("knob-heart")]
+    [InlineData("knob-star")]
+    [InlineData("knob-ball")]
     [InlineData("handle-cup")]
     [InlineData("handle-label")]
     [InlineData("handle-finger")]
@@ -54,7 +61,14 @@ public class NewMakersLiveTests
             "adapter" => Mechanical.SpoolAdapter(53, 12, 8, true),
             "painting" => LivePainting(work),
             "handle-blocks" => Mechanical.DrawerHandle(new(128, 32, 16, 4, "blocks")),
+            "handle-bolted" => Mechanical.DrawerHandle(new(128, 32, 16, 4, "bolted")),
             "handle-slant" => Mechanical.DrawerHandle(new(128, 30, 14, 4, "slant")),
+            "handle-wave" => Mechanical.DrawerHandle(new(128, 30, 14, 4, "wave")),
+            "handle-bamboo" => Mechanical.DrawerHandle(new(128, 30, 14, 4, "bamboo")),
+            "handle-hexbar" => Mechanical.DrawerHandle(new(96, 30, 16, 4, "hexbar")),
+            "knob-heart" => Mechanical.DrawerHandle(new(0, 28, 40, 4, "heart")),
+            "knob-star" => Mechanical.DrawerHandle(new(0, 28, 40, 4, "star")),
+            "knob-ball" => Mechanical.DrawerHandle(new(0, 32, 30, 4, "ball")),
             "handle-cup" => Mechanical.DrawerHandle(new(96, 30, 16, 4, "cup")),
             "handle-label" => Mechanical.DrawerHandle(new(96, 30, 22, 4, "label")),
             "handle-finger" => Mechanical.DrawerHandle(new(128, 30, 16, 4, "finger")),

@@ -26,7 +26,8 @@ public sealed class HandleMaker : Maker
     public override string HeaderNote =>
         "A pull or a knob, in many styles. For a pull, measure between the centres of your drawer's holes (handles are " +
         "sold at 64, 96 and 128 mm). None needs supports: most pulls print on their side, so they're strong where you " +
-        "pull. Each leg has a pilot hole: drive the screw through the drawer front into it, and it cuts its own thread.";
+        "pull. Each leg has a pilot hole: drive the screw through the drawer front into it, and it cuts its own thread. " +
+        "The bolted-through bar on blocks takes screws from the front instead, with nuts inside the drawer.";
 
     public override void AddRows()
     {
@@ -51,6 +52,9 @@ public sealed class HandleMaker : Maker
     {
         var s = Spec();
         if (Knob) return $"One M{s.Screw} screw, as long as the drawer front is thick plus about 10 mm.";
+        if (s.Style == "bolted")
+            return $"Two M{s.Screw} machine screws from the front, as long as the drawer front is thick plus {Mechanical.BoltSeat(s.Screw):0} mm, " +
+                   "with a washer and nut on each inside the drawer.";
         if (s.Style == "cup")
             return $"Two small wood screws (M{s.Screw} size, about 16 mm long) through the plate's holes into the drawer front.";
         var screws = $"Two M{s.Screw} screws, as long as the drawer front is thick plus about 10 mm.";
