@@ -57,6 +57,43 @@ public static class DesignControl
         return done;
     }
 
+    /// <summary>Whether a command can change the part (reading and measuring don't).</summary>
+    public static bool Changes(string method) =>
+        !new[] { "describe_", "query_", "measure", "mass_", "get_", "list_", "show_", "check_", "save_" }.Any(p => method.StartsWith(p, StringComparison.Ordinal));
+
+    static readonly (byte R, byte G, byte B)[] BodyColors =
+        [(235, 178, 70), (92, 160, 220), (120, 190, 110), (205, 90, 80), (170, 130, 210), (225, 225, 220)];
+
+    /// <summary>
+    /// A picture of the design from four sides (or a close-up), drawn here from the slicer's own shapes: the text for
+    /// Claude with the picture's path in it. Throws when there's nothing solid yet, or the slicer is too old to say.
+    /// </summary>
+    public static async Task<string> PictureAsync(string folder, Sculpt.CloseUp? close, TimeSpan wait, string? pipe = null)
+    {
+        var bodies = Path.Combine(folder, "bodies");
+        Directory.CreateDirectory(bodies);
+        foreach (var old in Directory.GetFiles(bodies, "body-*.stl")) File.Delete(old);
+        var done = await RunAsync([("save_meshes", new JsonObject { ["folder"] = bodies.Replace('\\', '/') })], wait, pipe: pipe);
+        if (done[0].Error is { } error) throw new InvalidOperationException("The slicer couldn't show the design: " + error);
+        var files = (done[0].Result?["files"] as JsonArray ?? []).Select(f => f!.ToString()).ToList();
+        if (files.Count == 0) throw new InvalidOperationException("There's nothing solid in the design yet.");
+        return await Task.Run(() =>
+        {
+            var parts = files.Select((f, i) => (Mesh: Sculpt.ReadStl(f), Color: BodyColors[i % BodyColors.Length])).ToList();
+            var png = Path.Combine(folder, $"design-{DateTime.Now:yyyyMMdd-HHmmssfff}.png");
+            const int panel = 480;
+            Sculpt.SavePng(Sculpt.Render(parts, panel, close?.Center, close?.Size ?? 0), panel * 2, panel * 2, png);
+            foreach (var old in Directory.GetFiles(folder, "design-*.png").OrderDescending().Skip(20)) File.Delete(old);
+            var (min, max) = (parts.Select(p => p.Mesh.Min).ToList(), parts.Select(p => p.Mesh.Max).ToList());
+            var size = FormattableString.Invariant($"{max.Max(m => m.X) - min.Min(m => m.X):0.0} × {max.Max(m => m.Y) - min.Min(m => m.Y):0.0} × {max.Max(m => m.Z) - min.Min(m => m.Z):0.0} mm");
+            var loose = parts.Sum(p => p.Mesh.Pieces().Count) - parts.Count;
+            return $"The part is {size}, {parts.Count} {(parts.Count == 1 ? "body" : "bodies")}." +
+                   (loose > 0 ? $" CHECK: a body is in separate pieces ({loose} more than there are bodies): something isn't joined." : "") +
+                   $"\nPreview: {png} (" + (close == null ? "top row: front, right side; bottom row: top, three-quarter view; grid lines 10 mm apart"
+                       : FormattableString.Invariant($"close-up, {close.Size:0.#} mm across: front, right side; top, three-quarter view")) + "). Look at it: is it the part you meant?\n";
+        });
+    }
+
     /// <summary>A reply line → its result, or its error message.</summary>
     public static (JsonNode? Result, string? Error) Parse(string line)
     {

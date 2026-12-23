@@ -10,7 +10,10 @@ namespace ForgeControl.Services;
 /// <item><b>Lit from the front</b> (<see cref="Spec.Backlit"/> false): a flat panel, white at the back. The light goes in
 /// through the colours, bounces off the white and comes back out, so it passes through them twice.</item>
 /// <item><b>Lit from behind</b> (a colour lithophane): the colours at the back, and a white lithophane on top of them,
-/// thick where the picture is dark, so the white gives the light and dark and the colours tint it.</item>
+/// thick where the picture is dark, so the white gives the light and dark and the colours tint it. The white is a smooth
+/// surface with the photo's fine detail, as a plain lithophane is, and the colours are smooth and soft-edged: the eye
+/// takes its detail from light and dark, and colour in single 0.6 mm dots is more than a 0.4 mm nozzle can print (Jeff's
+/// first one came out "very pixelated"). See <see cref="Relief"/>.</item>
 /// </list>
 /// The layers are worked out from each filament's real colour and how far light goes through it (its see-through, in
 /// mm: the thickness at which it shows its own colour fully), not from ideal inks.
@@ -32,7 +35,13 @@ public static class ColorPhoto
                               FilamentPainting.Filament White, bool Backlit, double WhiteMin, double WhiteMax, bool Stand);
 
     /// <summary>The worked-out picture: the grid, each colour's layers per cell, the white's layers per cell.</summary>
-    public sealed record Plan(int Cols, int Rows, double Width, double Height, int[][,] ColorLayers, int[,] WhiteLayers, int ColorMost);
+    public sealed record Plan(int Cols, int Rows, double Width, double Height, int[][,] ColorLayers, int[,] WhiteLayers, int ColorMost, Relief? Smooth = null);
+
+    /// <summary>
+    /// A back-lit picture's surfaces, in mm above the first layer, at evenly spread points (the first and last on the
+    /// panel's edges): where each colour ends, and the top of the white. Each colour's surface includes the ones under it.
+    /// </summary>
+    public sealed record Relief(double[][,] ColorTops, double[,] Top);
 
     /// <summary>The thickest the whole panel gets, in layers: what the stand's slot is made for.</summary>
     internal static int Thickest(Plan plan)
@@ -56,7 +65,7 @@ public static class ColorPhoto
 
     /// <summary>The thickest the whole panel gets, in mm.</summary>
     internal static double Thickness(Plan plan, Spec s) =>
-        Stack.Z(Thickest(plan) + (s.Backlit ? 1 - SheetLayers(s) : 0), s.LayerHeight, Stack.FirstLayer);
+        plan.Smooth is { } smooth ? Stack.FirstLayer + smooth.Top.Cast<double>().Max() : Stack.Z(Thickest(plan), s.LayerHeight, Stack.FirstLayer);
 
     public static void Validate(Spec s)
     {
@@ -148,8 +157,14 @@ public static class ColorPhoto
         return outp;
     }
 
-    /// <summary>The white's light, as a log, relative to its thinnest: back-lit white dims evenly as it gets thicker.</summary>
-    static double WhiteLog(Spec s, double mm) => -(mm - s.WhiteMin) / s.White.SeeThrough;
+    /// <summary>
+    /// The white's light, as a log, relative to its thinnest: back-lit white dims evenly as it gets thicker. The colours
+    /// here are a screen's numbers, which go up with about the 2.2nd root of the light, so the light's log is that much less.
+    /// </summary>
+    static double WhiteLog(Spec s, double mm) => -(mm - s.WhiteMin) / s.White.SeeThrough / Gamma;
+    const double Gamma = 2.2;
+
+    static double Luma(double[] v) => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
 
     static double ToArgbChannel(this Color c, int i) => i == 0 ? c.R : i == 1 ? c.G : c.B;
 
@@ -160,6 +175,7 @@ public static class ColorPhoto
         var pic = Lithophane.LoadTurned(photo, s.Turn);
         double w = pic.Width >= pic.Height ? s.Size : s.Size * pic.Width / pic.Height;
         double h = pic.Width >= pic.Height ? s.Size * pic.Height / pic.Width : s.Size;
+        if (s.Backlit) return WorkBacklit(pic, s, w, h, wantCols);
         // About 0.6 mm a cell, near the nozzle's line.
         var cols = wantCols ?? Math.Clamp((int)Math.Round(w / 0.6), 16, 300);
         var rows = Math.Clamp((int)Math.Round(cols * h / w), 8, 400);
@@ -171,10 +187,9 @@ public static class ColorPhoto
         var colorLayers = s.Colors.Select(_ => new int[rows, cols]).ToArray();
         var white = new int[rows, cols];
         var whiteMin = Math.Max(1, (int)Math.Round(s.WhiteMin / lh));
-        var whiteMax = s.Backlit ? Math.Max(whiteMin + 1, (int)Math.Round(s.WhiteMax / lh)) : whiteMin;
         // Whole layers are coarse steps (a colour has only a handful), so each cell's rounding is passed on to the cells
         // after it (Floyd–Steinberg): a smooth sky comes out smooth, not in rings.
-        var err = Enumerable.Range(0, 4).Select(_ => new double[rows + 1, cols + 2]).ToArray();
+        var err = Enumerable.Range(0, 3).Select(_ => new double[rows + 1, cols + 2]).ToArray();
         int Dither(double[,] e, int r, int c, double want, int low, int high)
         {
             var d = want + e[r, c + 1];
@@ -190,31 +205,132 @@ public static class ColorPhoto
         for (var c = 0; c < cols; c++)
         {
             var px = new double[] { rgb[(r * cols + c) * 3] / 255.0, rgb[(r * cols + c) * 3 + 1] / 255.0, rgb[(r * cols + c) * 3 + 2] / 255.0 };
-            double[] want;
-            if (s.Backlit)
-            {
-                // The colours tint; the white does the light and dark. So the colours aim for the colour at full brightness.
-                var top = Math.Max(px.Max(), 1e-3);
-                want = px.Select(v => v / top).ToArray();
-            }
-            else
-            {
-                // Off a white that is not quite white: aim for the photo relative to it.
-                want = new double[3];
-                for (var k = 0; k < 3; k++) want[k] = px[k] / Math.Max(s.White.Color.ToArgbChannel(k) / 255.0, 0.05);
-            }
-            var mm = Fit(absorb, want, most * lh, s.Backlit ? 1 : 2);
-            var layers = new int[3];
-            for (var k = 0; k < 3; k++) colorLayers[k][r, c] = layers[k] = Dither(err[k], r, c, mm[k] / lh, 0, most);
-            if (!s.Backlit) { white[r, c] = whiteMin; continue; }
-            // How much the colours dim it already (as brightness), and the white that makes up the rest.
-            double Luma(double[] v) => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
-            var tinted = Seen(s, absorb, Absorb(s.White), layers, whiteMin);
-            var need = Luma(px) / Math.Max(Luma(tinted), 1e-4);
-            var whiteMm = s.WhiteMin - s.White.SeeThrough * Math.Log(Math.Clamp(need, 1e-4, 1));
-            white[r, c] = Dither(err[3], r, c, whiteMm / lh, whiteMin, whiteMax);
+            // Off a white that is not quite white: aim for the photo relative to it.
+            var want = new double[3];
+            for (var k = 0; k < 3; k++) want[k] = px[k] / Math.Max(s.White.Color.ToArgbChannel(k) / 255.0, 0.05);
+            var mm = Fit(absorb, want, most * lh, 2);
+            for (var k = 0; k < 3; k++) colorLayers[k][r, c] = Dither(err[k], r, c, mm[k] / lh, 0, most);
+            white[r, c] = whiteMin;
         }
         return new Plan(cols, rows, w, h, colorLayers, white, most);
+    }
+
+    /// <summary>How far each colour is softened, in mm: about two of the nozzle's lines each way.</summary>
+    const double Soft = 0.8;
+
+    /// <summary>
+    /// The back-lit picture. The colours are taken from a softened photo, so each is a smooth shape the nozzle can follow;
+    /// the white on top is worked out from the sharp one. Its thickness goes evenly from the lightest to the darkest, as a
+    /// plain lithophane's does, less what the colours under it dim already.
+    /// </summary>
+    static Plan WorkBacklit(Lithophane.Picture pic, Spec s, double w, double h, int? wantCols)
+    {
+        // 0.4 mm a point, the nozzle's line; a very big panel a little coarser, so the file stays workable.
+        var cols = wantCols ?? Math.Max(16, (int)Math.Round(w / Math.Max(0.4, Math.Sqrt(w * h / 150_000))) + 1);
+        var rows = Math.Max(8, (int)Math.Round((cols - 1) * h / w) + 1);
+        var rgb = Average(pic, cols, rows);
+        var sharp = Enumerable.Range(0, 3).Select(k => new double[rows, cols]).ToArray();
+        for (var r = 0; r < rows; r++)
+        for (var c = 0; c < cols; c++)
+            for (var k = 0; k < 3; k++) sharp[k][r, c] = rgb[(r * cols + c) * 3 + k] / 255.0;
+        var soft = SoftenInside(sharp, Soft * (cols - 1) / w);
+
+        var lh = s.LayerHeight;
+        var most = Math.Max(1, (int)Math.Round(s.Depth / lh));
+        var absorb = s.Colors.Select(Absorb).ToArray();
+        var layers = s.Colors.Select(_ => new int[rows, cols]).ToArray();
+        var tops = s.Colors.Select(_ => new double[rows, cols]).ToArray();
+        var white = new int[rows, cols];
+        var top = new double[rows, cols];
+        var off = SheetLayers(s) * lh;
+        Parallel.For(0, rows, r =>
+        {
+            for (var c = 0; c < cols; c++)
+            {
+                // The colour at full brightness: the white does the light and dark. Near black there is no colour to see,
+                // only noise, so it fades out there.
+                const double dark = 0.05;
+                var px = new[] { soft[0][r, c], soft[1][r, c], soft[2][r, c] };
+                var bright = px.Max() + dark;
+                var mm = Fit(absorb, px.Select(v => (v + dark) / bright).ToArray(), most * lh, 1);
+                double sum = 0;
+                var log = new double[3];
+                var below = 0;
+                for (var k = 0; k < 3; k++)
+                {
+                    tops[k][r, c] = sum += mm[k];
+                    // As the slicer cuts it: a layer is a colour's when the colour reaches past the layer's middle.
+                    var n = (int)Math.Round(sum / lh, MidpointRounding.AwayFromZero);
+                    layers[k][r, c] = n - below;
+                    below = n;
+                    for (var ch = 0; ch < 3; ch++) log[ch] += absorb[k][ch] * mm[k];
+                }
+                var light = Luma([sharp[0][r, c], sharp[1][r, c], sharp[2][r, c]]);
+                var dimmed = -Math.Log(Math.Max(Luma(log.Select(Math.Exp).ToArray()), 1e-3)) * Gamma * s.White.SeeThrough;
+                var thick = s.WhiteMin + Math.Max(0, (1 - light) * (s.WhiteMax - s.WhiteMin) - dimmed);
+                top[r, c] = sum + thick - off;
+                white[r, c] = Math.Max(1, (int)Math.Round(thick / lh, MidpointRounding.AwayFromZero));
+            }
+        });
+        return new Plan(cols, rows, w, h, layers, white, most, new Relief(tops, top));
+    }
+
+    /// <summary>
+    /// The picture softened inside its shapes, not across them: a point is averaged with the ones round it that look like
+    /// it. A plain blur mixed the colours on both sides of an edge, and left a coloured rim round a figure.
+    /// </summary>
+    static double[][,] SoftenInside(double[][,] v, double sigma)
+    {
+        int rows = v[0].GetLength(0), cols = v[0].GetLength(1), reach = Math.Max(1, (int)Math.Ceiling(sigma * 2.5));
+        // What looks alike is judged on a slightly softened picture, so grain in the photo isn't taken for an edge.
+        var like = v.Select(ch => Soften(ch, sigma * 0.4)).ToArray();
+        var made = v.Select(_ => new double[rows, cols]).ToArray();
+        Parallel.For(0, rows, r =>
+        {
+            for (var c = 0; c < cols; c++)
+            {
+                double all = 0, a = 0, b = 0, d = 0;
+                for (var i = Math.Max(0, r - reach); i <= Math.Min(rows - 1, r + reach); i++)
+                for (var j = Math.Max(0, c - reach); j <= Math.Min(cols - 1, c + reach); j++)
+                {
+                    double x = like[0][i, j] - like[0][r, c], y = like[1][i, j] - like[1][r, c], z = like[2][i, j] - like[2][r, c];
+                    var weight = Math.Exp(-((i - r) * (i - r) + (j - c) * (j - c)) / (2 * sigma * sigma) - (x * x + y * y + z * z) / (2 * 0.15 * 0.15));
+                    all += weight; a += weight * like[0][i, j]; b += weight * like[1][i, j]; d += weight * like[2][i, j];
+                }
+                made[0][r, c] = a / all; made[1][r, c] = b / all; made[2][r, c] = d / all;
+            }
+        });
+        return made;
+    }
+
+    /// <summary>A soft blur (Gaussian, <paramref name="sigma"/> in points), the edges taken as going on as they are.</summary>
+    static double[,] Soften(double[,] v, double sigma)
+    {
+        if (sigma < 0.3) return v;
+        int rows = v.GetLength(0), cols = v.GetLength(1), reach = (int)Math.Ceiling(sigma * 3);
+        var weight = Enumerable.Range(-reach, 2 * reach + 1).Select(i => Math.Exp(-i * i / (2 * sigma * sigma))).ToArray();
+        var all = weight.Sum();
+        var across = new double[rows, cols];
+        var made = new double[rows, cols];
+        Parallel.For(0, rows, r =>
+        {
+            for (var c = 0; c < cols; c++)
+            {
+                double sum = 0;
+                for (var i = -reach; i <= reach; i++) sum += weight[i + reach] * v[r, Math.Clamp(c + i, 0, cols - 1)];
+                across[r, c] = sum / all;
+            }
+        });
+        Parallel.For(0, rows, r =>
+        {
+            for (var c = 0; c < cols; c++)
+            {
+                double sum = 0;
+                for (var i = -reach; i <= reach; i++) sum += weight[i + reach] * across[Math.Clamp(r + i, 0, rows - 1), c];
+                made[r, c] = sum / all;
+            }
+        });
+        return made;
     }
 
     /// <summary>How the picture will look: one pixel per cell (RGBA), row 0 the top.</summary>
@@ -236,6 +352,19 @@ public static class ColorPhoto
         return new FilamentPainting.Look(plan.Cols, plan.Rows, rgba);
     }
 
+    /// <summary>
+    /// Process changes for a back-lit picture: solid all through with no separate skins or ironing, as a plain lithophane
+    /// is. Anything inside shows when it's lit: the first one had 15% infill, and its waves ran across the dark parts.
+    /// </summary>
+    public static void BacklitProcess(System.Text.Json.Nodes.JsonObject p)
+    {
+        var (brim, width) = (p["brim_type"]?.DeepClone(), p["brim_width"]?.DeepClone());
+        Generators.LithophaneProcess(p);
+        // It lies flat on a white sheet, so it needs no brim, which would take the tower's room on the plate.
+        if (brim != null) p["brim_type"] = brim; else p.Remove("brim_type");
+        if (width != null) p["brim_width"] = width; else p.Remove("brim_width");
+    }
+
     // ---- the parts ---------------------------------------------------------------------------------------------
 
     /// <summary>The panel's parts for the slicer (white is filament 1, the colours 2 to 4), and the stand if asked.</summary>
@@ -245,6 +374,7 @@ public static class ColorPhoto
     public static (List<GeneratedPart> Parts, Plan Plan) Build(string photo, Spec s)
     {
         var plan = Work(photo, s);
+        if (s.Backlit) return (Parts(plan, s), plan);
         while (true)
         {
             var parts = Parts(plan, s);
@@ -260,16 +390,29 @@ public static class ColorPhoto
     {
         int rows = plan.Rows, cols = plan.Cols;
         var lh = s.LayerHeight;
-        var cell = plan.Width / cols;
-        var bands = Bands(plan, s);
         var x0 = -plan.Width / 2;
         var y0 = -plan.Height / 2;
         var parts = new List<GeneratedPart>();
-        foreach (var (name, fil, l, h) in bands)
+        if (plan.Smooth is { } smooth)
         {
-            var m = Stack.Solid(l, h, rows, cols, cell, x0, y0, lh, Stack.FirstLayer);
-            if (m.Triangles > 0) parts.Add(new GeneratedPart(name, m, fil, "picture"));
+            // One smooth solid inside another. Where parts of one object overlap, the slicer gives the plastic to the later
+            // one: the white is the whole panel, and each colour takes its share out of the ones before it.
+            const double first = Stack.FirstLayer;
+            parts.Add(new GeneratedPart("white", Surface(smooth.Top, 1, first, 0, plan, x0, y0), 1, "picture"));
+            var step = rows * cols <= 60_000 ? 1 : 2;
+            for (var k = 2; k >= 0; k--)
+            {
+                var t = smooth.ColorTops[k];
+                if (t.Cast<double>().Max() < lh / 2) continue;
+                parts.Add(new GeneratedPart($"color{k + 1}", Surface(t, step, first, first, plan, x0, y0, lh * 0.3), k + 2, "picture"));
+            }
         }
+        else
+            foreach (var (name, fil, l, h) in Bands(plan, s))
+            {
+                var m = Stack.Solid(l, h, rows, cols, plan.Width / cols, x0, y0, lh, Stack.FirstLayer);
+                if (m.Triangles > 0) parts.Add(new GeneratedPart(name, m, fil, "picture"));
+            }
         if (s.Stand)
         {
             // The stand's slot takes a plain white strip under the picture, as thick as the panel, so none of the picture hides in it.
@@ -291,39 +434,59 @@ public static class ColorPhoto
     }
 
     /// <summary>
-    /// Each filament's band in every cell, bottom to top, in layers: white is filament 1, the colours 2 to 4. The jigsaw
-    /// puzzle cuts the same bands into pieces.
+    /// A closed solid the size of the panel, flat underneath at <paramref name="bottom"/>, with a smooth top through every
+    /// <paramref name="step"/>th point of <paramref name="z"/> (mm above <paramref name="above"/>, at least <paramref name="least"/>).
+    /// </summary>
+    static Mesh Surface(double[,] z, int step, double above, double bottom, Plan plan, double x0, double y0, double least = 0)
+    {
+        static List<int> Every(int n, int step)
+        {
+            var at = new List<int>();
+            for (var i = 0; i < n - 1; i += step) at.Add(i);
+            if (at.Count > 1 && n - 1 - at[^1] < (step + 1) / 2) at.RemoveAt(at.Count - 1);
+            at.Add(n - 1);
+            return at;
+        }
+        var (rs, cs) = (Every(plan.Rows, step), Every(plan.Cols, step));
+        double X(int j) => x0 + plan.Width * cs[j] / (plan.Cols - 1);
+        double Y(int i) => y0 + plan.Height * (1 - rs[i] / (double)(plan.Rows - 1));
+        (double, double, double) T(int i, int j) => (X(j), Y(i), above + Math.Max(z[rs[i], cs[j]], least));
+        (double, double, double) B(int i, int j) => (X(j), Y(i), bottom);
+        var m = new Mesh();
+        int n = rs.Count - 1, w = cs.Count - 1;
+        for (var i = 0; i < n; i++)
+        for (var j = 0; j < w; j++)
+        {
+            m.Triangle(T(i, j), T(i + 1, j), T(i + 1, j + 1));
+            m.Triangle(T(i, j), T(i + 1, j + 1), T(i, j + 1));
+        }
+        // Round the edge counter-clockwise from above: the walls, and the underside as a fan from its middle.
+        var ring = new List<(int I, int J)>();
+        for (var j = 0; j < w; j++) ring.Add((n, j));
+        for (var i = n; i > 0; i--) ring.Add((i, w));
+        for (var j = w; j > 0; j--) ring.Add((0, j));
+        for (var i = 0; i < n; i++) ring.Add((i, 0));
+        var middle = (x0 + plan.Width / 2, y0 + plan.Height / 2, bottom);
+        for (var k = 0; k < ring.Count; k++)
+        {
+            var (a, b) = (ring[k], ring[(k + 1) % ring.Count]);
+            m.Triangle(B(a.I, a.J), B(b.I, b.J), T(b.I, b.J));
+            m.Triangle(B(a.I, a.J), T(b.I, b.J), T(a.I, a.J));
+            m.Triangle(middle, B(b.I, b.J), B(a.I, a.J));
+        }
+        return m;
+    }
+
+    /// <summary>
+    /// A front-lit picture: each filament's band in every cell, bottom to top, in layers: white is filament 1, the colours
+    /// 2 to 4. The jigsaw puzzle cuts the same bands into pieces.
     /// </summary>
     internal static List<(string Name, int Filament, int[,] Lo, int[,] Hi)> Bands(Plan plan, Spec s)
     {
         int rows = plan.Rows, cols = plan.Cols;
-        // The bands of each cell, bottom to top. Back-lit: one white sheet on the bed (small patches of four filaments
-        // don't stick by themselves), the colours on it, the white lithophane on top. Front-lit: the white at the back,
-        // the colours on top, so the panel's face is flat.
-        var top = s.Backlit ? 0 : Thickest(plan);
+        // The white at the back, the colours on top, so the panel's face is flat.
+        var top = Thickest(plan);
         var bands = new List<(string Name, int Filament, int[,] Lo, int[,] Hi)>();
-        var lo = new int[rows, cols];
-        var hi = new int[rows, cols];
-        if (s.Backlit)
-        {
-            var at = new int[rows, cols];
-            for (var r = 0; r < rows; r++)
-            for (var c = 0; c < cols; c++) at[r, c] = 1;
-            var (sheet, off) = ((int[,])at.Clone(), SheetLayers(s));
-            for (var k = 0; k < 3; k++)
-            {
-                var (l, h) = (new int[rows, cols], new int[rows, cols]);
-                for (var r = 0; r < rows; r++)
-                for (var c = 0; c < cols; c++) { l[r, c] = at[r, c]; h[r, c] = at[r, c] += plan.ColorLayers[k][r, c]; }
-                bands.Add(($"color{k + 1}", k + 2, l, h));
-            }
-            var (wl, wh) = (new int[rows, cols], new int[rows, cols]);
-            for (var r = 0; r < rows; r++)
-            for (var c = 0; c < cols; c++) { wl[r, c] = at[r, c]; wh[r, c] = at[r, c] + plan.WhiteLayers[r, c] - off; }
-            bands.Insert(0, ("white", 1, wl, wh));
-            bands.Insert(0, ("sheet", 1, new int[rows, cols], sheet));
-        }
-        else
         {
             var at = new int[rows, cols];
             for (var r = 0; r < rows; r++)

@@ -199,6 +199,19 @@ public static class ClaudeWorkspace
             - **Mechanical parts** (brackets, boxes, lids, clips, mounts, hinges, anything with exact flat faces and
               holes) → the Design tab (`design_commands`, `design`, `design_to_prepare`).
 
+            **A part that has to fit something real** (a cover, a clip, a replacement, a mount), with photos:
+            1. Look at every photo first (`photo_zoom` for close-ups) and work out what each surface and edge is before
+               any number. Say back what you think the part is.
+            2. Ask for one real measurement, the longest straight one that's easy to get, if none was given. Best of all is
+               a store or library card (85.6 × 53.98 mm, like a bank card; never ask for a photo of a bank card itself) or a
+               sheet of paper, lying flat on the surface in the photo.
+            3. `measure_photo` for the other sizes: read each place with `photo_zoom`, check the lines in the picture it
+               returns. Use a second photo as a check when there is one.
+            4. Compare every measurement the person gave with what the photo says. If one can't be right (a misread tape, two
+               sizes mixed up, an inside bigger than its outside), say which, what the photo gives, and ask before
+               building; never quietly pick one.
+            5. Before a big or multi-part print, offer a small test piece of just the part that fits.
+
             Every time: make it printable. A flat base on the bed, no overhang steeper than about 45° without support
             (or say it needs support), walls of at least 1.2 mm, details no thinner than 1 mm, and 0.3–0.4 mm clearance
             between parts that move or fit together. Say the size and what you made; nothing prints by itself.
@@ -237,7 +250,9 @@ public static class ClaudeWorkspace
             - Detail is chosen from the size and textures (0.12 mm for a mini); leave `detail_mm` alone unless asked.
 
             **The Design tab** (`design`): `design_commands` once for the commands; ask before `design_new` clears a
-            design that's open (`describe_scene` shows it); at most 10 steps a call; check with `describe_scene`,
+            design that's open (`describe_scene` shows it); at most 10 steps a call. Each call that changes the part returns
+            its picture from four sides: look at it every time (holes on the right face, nothing floating, nothing missing)
+            and fix what's wrong before going on; `design_picture` for a close-up. Check sizes with `describe_scene`,
             `measure` and `mass_properties`; `design_to_prepare` puts the part on the current plate.
             """);
 
@@ -257,7 +272,8 @@ public static class ClaudeWorkspace
             - `generate_picture`, `model_from_picture`, `resize_model`: realistic models from this PC's own 3D generator
               (when set up here), and another size of one already made.
             - `split_by_color`: a model cut into colour parts that peg together, each plate one filament (no painting).
-            - `design_commands`, `design`, `design_new`, `design_to_prepare`: mechanical parts in the Design tab, sent to Prepare.
+            - `design_commands`, `design`, `design_picture`, `design_new`, `design_to_prepare`: mechanical parts in the Design tab, sent to Prepare.
+            - `photo_zoom`, `measure_photo`: look closer at a photo, and work out real sizes from it.
             - `print_plate` (a Library plate), `print_file` (gcode from `slice_model`), `queue_plate`, `start_next` ("bed is clear").
             - `z_offset` (live nudge, 0.1 mm a step, 0.5 mm in all), `set_temperature`, `set_fan`, `set_speed`, `set_flow`, `pause`, `resume`, `skip_part` (skip one part of a running print).
 

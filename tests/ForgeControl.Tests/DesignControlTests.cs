@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json.Nodes;
 using ForgeControl.Services;
 using Xunit;
@@ -38,6 +39,23 @@ public class DesignControlTests
         Assert.All(done, d => Assert.Null(d.Error));
         var size = done[^1].Result!["added"]![0]!["size_mm"]!.AsArray().Select(v => (double)v!).ToArray();
         Assert.Equal([40.0, 20.0, 5.0], size.Select(v => Math.Round(v, 2)));
+    }
+
+    /// <summary>The same, drawn: the plate and its hole as pictures (left in FORGECONTROL_DESIGN_PICTURES to look at).</summary>
+    [Fact]
+    public async Task A_designed_part_is_drawn()
+    {
+        if (Environment.GetEnvironmentVariable("FORGECONTROL_DESIGN_PIPE") is not { Length: > 0 } pipe) return;
+        var folder = Environment.GetEnvironmentVariable("FORGECONTROL_DESIGN_PICTURES") ?? Directory.CreateTempSubdirectory("fc-design-").FullName;
+        var done = await DesignControl.RunAsync(
+        [
+            ("new_design", null),
+            ("extrude", new JsonObject { ["width"] = 40, ["height"] = 20, ["distance"] = 5 }),
+            ("hole", new JsonObject { ["diameter"] = 5, ["through"] = true, ["x"] = 10, ["y"] = 0 }),
+        ], TimeSpan.FromSeconds(60), pipe: pipe);
+        Assert.All(done, d => Assert.Null(d.Error));
+        Assert.Contains("40.0 × 20.0 × 5.0 mm, 1 body.\n", await DesignControl.PictureAsync(folder, null, TimeSpan.FromSeconds(10), pipe));
+        Assert.Contains("close-up, 12 mm across", await DesignControl.PictureAsync(folder, new Sculpt.CloseUp(new Sculpt.V(10, 0, 5), 12, ""), TimeSpan.FromSeconds(10), pipe));
     }
 
     [Fact]

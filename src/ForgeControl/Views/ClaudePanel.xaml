@@ -7,8 +7,20 @@
         <DataTemplate DataType="{x:Type v:UserItem}">
             <Border HorizontalAlignment="Right" MaxWidth="560" Margin="40,6,0,6" Padding="12,8" CornerRadius="10,10,2,10"
                     Background="{DynamicResource AccentFillColorDefaultBrush}">
-                <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Padding="0"
-                         Background="Transparent" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Photos}" Focusable="False">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Image Source="{Binding Picture}" MaxWidth="240" MaxHeight="200" Margin="0,2,6,6" Stretch="Uniform" Cursor="Hand"
+                                       MouseLeftButtonUp="Picture_Click" ToolTip="Click to open full size" AutomationProperties.Name="Your photo"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Padding="0"
+                             Background="Transparent" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
+                             Visibility="{Binding HasText, Converter={StaticResource BoolToVis}}"/>
+                </StackPanel>
             </Border>
         </DataTemplate>
         <!-- Claude's reply -->
@@ -138,12 +150,42 @@
             <!-- Message box -->
             <Grid x:Name="InputArea" Grid.Row="2" Margin="12,8,12,12">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="Input" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="40" MaxHeight="160"
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <!-- Photos that go with the next message -->
+                <ItemsControl x:Name="PhotoStrip" Grid.ColumnSpan="3" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,0,8,8">
+                                <Border CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                    <Image Source="{Binding Picture}" Height="72" MaxWidth="140" Stretch="Uniform" Margin="1"/>
+                                </Border>
+                                <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,3,0" Padding="0" Width="22" Height="22" MinWidth="0" MinHeight="0"
+                                        Click="RemovePhoto_Click" ToolTip="Leave this photo out" AutomationProperties.Name="Remove photo">
+                                    <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;"/>
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="PhotoNoteText" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Style="{StaticResource Caption}"/>
+                <Button Grid.Row="2" Margin="0,0,8,0" Padding="10,8" VerticalAlignment="Bottom" Click="AddPhoto_Click"
+                        ToolTip="Add photos (or paste one with Ctrl+V, or drop it here). For a part that has to fit, give one real measurement too."
+                        AutomationProperties.Name="Add photos">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE722;"/>
+                </Button>
+                <TextBox x:Name="Input" Grid.Row="2" Grid.Column="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="40" MaxHeight="160"
                          VerticalScrollBarVisibility="Auto" PreviewKeyDown="Input_KeyDown" AutomationProperties.Name="Message Claude"/>
-                <Button x:Name="SendButton" Grid.Column="1" Margin="8,0,0,0" Padding="14,8" VerticalAlignment="Bottom"
+                <Button x:Name="SendButton" Grid.Row="2" Grid.Column="2" Margin="8,0,0,0" Padding="14,8" VerticalAlignment="Bottom"
                         Style="{DynamicResource AccentButtonStyle}" Click="Send_Click" ToolTip="Send (Enter). Shift+Enter for a new line."
                         AutomationProperties.Name="Send">
                     <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE724;"/>

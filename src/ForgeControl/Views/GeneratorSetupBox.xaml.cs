@@ -55,6 +55,7 @@ public partial class GeneratorSetupBox : UserControl
         if (_filling) return;
         App.Settings.GeneratorOn = ServerChoice.IsChecked == true ? GeneratorServer.OnServer : GeneratorServer.ThisPc;
         App.Settings.Save();
+        Log.Info("3D generator: models are made on " + (ServerChoice.IsChecked == true ? "the server" : "this PC"));
     }
 
     void Address_LostFocus(object sender, RoutedEventArgs e) => SaveAddress();
@@ -79,13 +80,21 @@ public partial class GeneratorSetupBox : UserControl
 
     void SaveToken_Click(object sender, RoutedEventArgs e)
     {
+        if (!SaveTypedToken()) { ServerTestText.Text = "Type the token first."; return; }
+        ServerTestText.Text = "Token saved. Use Test to check the server.";
+    }
+
+    /// <summary>Saves the token in the box, if there is one.</summary>
+    bool SaveTypedToken()
+    {
         var token = TokenBox.Password.Trim();
-        if (token.Length == 0) { ServerTestText.Text = "Type the token first."; return; }
+        if (token.Length == 0) return false;
         GeneratorServer.SaveToken(App.Settings, token);
         App.Settings.Save();
         TokenBox.Clear();
         ShowTokenState();
-        ServerTestText.Text = "Token saved. Use Test to check the server.";
+        Log.Info("3D generator: the server's token was saved");
+        return true;
     }
 
     void Replace_Click(object sender, RoutedEventArgs e)
@@ -101,12 +110,17 @@ public partial class GeneratorSetupBox : UserControl
     async void Test_Click(object sender, RoutedEventArgs e)
     {
         SaveAddress();
+        SaveTypedToken();   // a token typed but not saved would be lost, and the test would look fine without it
         TestServerButton.IsEnabled = false;
         ServerTestText.Text = "Asking the server…";
         try
         {
             var health = await GeneratorServer.HealthAsync(App.Settings.GeneratorServer);
-            ServerTestText.Text = GeneratorServer.HealthText(health);
+            var server = GeneratorServer.For(App.Settings);
+            ServerTestText.Text = GeneratorServer.HealthText(health) +
+                (server.Token.Length == 0 ? "\nBut no token is saved, so it won't make models yet. Paste the token above."
+                 : !await GeneratorServer.TokenAcceptedAsync(server) ? "\nBut it doesn't accept the saved token. Use Replace to put in the right one."
+                 : "\nThe token is right: it's ready to make models.");
             Log.Info($"3D generator server test: {ServerTestText.Text}");
         }
         catch (Exception ex) { ServerTestText.Text = ex.Message; }

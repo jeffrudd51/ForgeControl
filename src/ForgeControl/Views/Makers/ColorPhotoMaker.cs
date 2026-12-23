@@ -63,7 +63,7 @@ public sealed class ColorPhotoMaker : Maker
         if (_backlit)
         {
             _pictureRows.AddRange(Num("Thin white", "wmin", 0.6, 0.4, 1.6, 0.1, "0.0"));
-            _pictureRows.AddRange(Num("Thick white", "wmax", 2.4, 1.2, 4, 0.1, "0.0"));
+            _pictureRows.AddRange(Num("Thick white", "wmax", 3, 1.2, 4, 0.1, "0.0"));
         }
         else Num("White behind", "wmin", 0.8, 0.4, 2, 0.1, "0.0");
         _pictureRows.AddRange([Row("", _stand), _stand]);
@@ -138,6 +138,7 @@ public sealed class ColorPhotoMaker : Maker
         var v = N("layer").ToString("0.###", Inv);
         Set(p, "layer_height", v);
         Set(p, "initial_layer_print_height", Stack.FirstLayer.ToString("0.###", Inv));
+        if (_backlit) ColorPhoto.BacklitProcess(p);
     };
 
     public override Action<string>? AfterJoin => Frame != null ? null : project => Slicer3mf.SetObjectLayerHeight(project, N("layer"), Stack.FirstLayer);

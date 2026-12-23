@@ -110,6 +110,7 @@ src/ForgeControl/
     HumidityLog, DryingGuide                      each ACE's humidity over time, and how to dry a material
     Generators, Generator3D, Sculpt,              swatch, name plate, box, a picture → mesh AI, soft-shape meshes,
       DesignControl                                 and the slicer's Design tab over a pipe
+      Photos                                        photos for Claude, and real sizes read from them
     HubServer, HubActions, HubClient              the server and its API, and the client side
     PhoneServer, PhonePage                        the phone page, served by the server
     ProfileSync, ServerMove                       preset sync (§13), moving the server (§14)

@@ -145,7 +145,7 @@ public sealed class AppSettings
     public bool ClaudeTrustAlways { get; set; }
 
     /// <summary>Where 3D models are made from pictures: "pc" (this PC's graphics card) or "server" (the NAS or a PC
-    /// on the network, which runs the full model too).</summary>
+    /// on the network).</summary>
     public string GeneratorOn { get; set; } = ForgeControl.Services.GeneratorServer.ThisPc;
 
     /// <summary>The generator server's address, for example http://my-nas:8090.</summary>

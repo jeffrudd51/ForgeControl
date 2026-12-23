@@ -158,7 +158,7 @@ public static class ClaudeTools
                 ["view"] = Str("\"front\" (default), \"back\", \"left\" or \"right\": the same thing seen from that side, to shape and paint a model from"),
             },
             "description", "name"),
-        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with 3D AI, scaled to the height asked, on a flat base. This PC's graphics card does it, or the server picked in Settings (which runs the full model too); the answer says which one made it. Takes 1–4 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (each face takes the colour of the picture that sees it most squarely; give a back_picture, or the left and right pictures, and those sides get their own colours instead of the nearest front one: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour). For a display figure, put it on a stand instead: sculpt with the mesh shape and its \"stand\" key (see sculpt), which keeps its picture's colours and gives it a plate it plugs onto.",
+        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with 3D AI, scaled to the height asked, on a flat base. This PC's graphics card does it, or the server picked in Settings; the answer says which one made it. Takes 1–4 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (each face takes the colour of the picture that sees it most squarely; give a back_picture, or the left and right pictures, and those sides get their own colours instead of the nearest front one: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour). For a display figure, put it on a stand instead: sculpt with the mesh shape and its \"stand\" key (see sculpt), which keeps its picture's colours and gives it a plate it plugs onto.",
             new JsonObject
             {
                 ["picture"] = Str("The picture's path (PNG or JPG). Best: one object, whole, plain background"),
@@ -195,6 +195,47 @@ public static class ClaudeTools
                 ["printer"] = Str("The printer whose spools the colours are matched to (default: the first with a printer preset)"),
             },
             "model", "height_mm"),
+        Tool("design_picture", "See the design open in the Design tab: front, right, top and three-quarter views on a 10 mm grid (each body in its own colour), or a close-up with center and size_mm. `design` already returns the whole-part picture after a change; use this for close-ups.",
+            new JsonObject
+            {
+                ["center"] = Arr("Close-up: the point to look at, [x, y, z] in mm", "number"),
+                ["size_mm"] = Num("Close-up: how many mm across, 2 to 500"),
+            }),
+        Tool("photo_zoom", "Look closer at a photo: that part of the original, enlarged, with a labelled grid in the photo's own pixels, so you can read off exact places for measure_photo. Leave x, y and size out for the whole photo with its grid.",
+            new JsonObject
+            {
+                ["photo"] = Str("The photo's path"),
+                ["x"] = Num("Middle of the close-up, in the photo's pixels from the left"),
+                ["y"] = Num("Middle of the close-up, in the photo's pixels from the top"),
+                ["size"] = Num("How many of the photo's pixels across to show, e.g. 200"),
+            },
+            "photo"),
+        Tool("measure_photo", "Real sizes from a photo taken at any angle. Give the four corners of something rectangular on a flat surface and one real length on that same surface; it works out the camera's angle and returns the rectangle's sides and every other distance you ask for on that surface, in mm with a range, and a picture of the lines to check. Places are in the photo's pixels: read them with photo_zoom first, never guess them. It also shows when a measurement someone gave can't be right.",
+            new JsonObject
+            {
+                ["photo"] = Str("The photo's path"),
+                ["rectangle"] = new JsonObject { ["type"] = "array", ["description"] = "Four corners [x, y] in order round the rectangle. The bigger it is in the photo, the better", ["items"] = Arr("[x, y]", "number") },
+                ["known_from"] = Arr("One end of the known length, [x, y] (may be a corner)", "number"),
+                ["known_to"] = Arr("Its other end, [x, y]", "number"),
+                ["known_mm"] = Num("The known length in mm (1 inch = 25.4)"),
+                ["rectangle_mm"] = Arr("Instead of a known length: both sides of the rectangle in mm, [corner 1 to 2, corner 2 to 3], when both are certain, e.g. a store card 85.6 × 53.98, A4 297 × 210, US Letter 279.4 × 215.9. Best accuracy", "number"),
+                ["measure"] = new JsonObject
+                {
+                    ["type"] = "array", ["description"] = "Distances to work out",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["from"] = Arr("[x, y]", "number"), ["to"] = Arr("[x, y]", "number"), ["label"] = Str("e.g. \"gap between clips\""),
+                            ["raised_mm"] = Num("How far these places stand out towards the camera from the rectangle's surface (default 0; negative = sunk in)"),
+                        },
+                        ["required"] = new JsonArray("from", "to"),
+                    },
+                },
+                ["lens_mm"] = Num("The lens as a 35 mm one, only if you know it (default: what the photo says, else a phone's 26)"),
+            },
+            "photo", "rectangle"),
         Tool("design_new","Start a new, empty design in the Design tab. It drops the design open there (not what's on the plates in Prepare)." + Ask, new JsonObject()),
         Tool("design_to_prepare", "Send the design to the Prepare tab, like the Design tab's Commit to Plate button: the part is added to the current plate, ready to slice there (or save the project and use slice_model). Nothing is printed.",
             new JsonObject { ["separate"] = new JsonObject { ["type"] = "boolean", ["description"] = "Several bodies: each as its own object (true) or together as one assembly (false, the default)" } }),
@@ -533,6 +574,40 @@ public static class ClaudeTools
                 Log.Info($"Claude opened {path} in the Slicer tab");
                 return $"Opened {Path.GetFileName(path)} in the Slicer tab.";
             }
+            case "design_picture":
+            {
+                Sculpt.CloseUp? close = null;
+                if (a["center"] is JsonArray { Count: 3 } c)
+                {
+                    var size = a["size_mm"] is null ? 30 : N(a, "size_mm");
+                    if (size is < 2 or > 500) throw new InvalidOperationException("size_mm is 2 to 500.");
+                    close = new Sculpt.CloseUp(new Sculpt.V(N(c, 0), N(c, 1), N(c, 2)), size, "");
+                }
+                if (!ForgeControl.MainWindow.TryShowSlicer()) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't set up on this PC.");
+                return await DesignControl.PictureAsync(DesignPictures, close, TimeSpan.FromSeconds(120));
+            }
+            case "photo_zoom":
+            {
+                var photo = PhotoPath(a);
+                var png = Path.Combine(Photos.Folder, "looks", $"{Path.GetFileNameWithoutExtension(photo)}-{DateTime.Now:HHmmssfff}.png");
+                var size = a["size"] is null ? 0 : N(a, "size");
+                if (size > 0 && (a["x"] is null || a["y"] is null)) throw new InvalidOperationException("A close-up needs x, y and size.");
+                Photos.Zoom(photo, size > 0 ? N(a, "x") : 0, size > 0 ? N(a, "y") : 0, size, png);
+                return $"Preview: {png} (the numbers on the grid are the photo's pixels: use them for photo_zoom and measure_photo).";
+            }
+            case "measure_photo":
+            {
+                var photo = PhotoPath(a);
+                var corners = (a["rectangle"] as JsonArray ?? []).Select(PhotoPoint).ToList();
+                (double, double)? card = a["rectangle_mm"] is JsonArray { Count: 2 } r ? (N(r, 0), N(r, 1)) : null;
+                if (card is { } cc && (cc.Item1 <= 0 || cc.Item2 <= 0)) throw new InvalidOperationException("rectangle_mm is two lengths in mm.");
+                var mm = a["known_mm"] is null ? 0 : N(a, "known_mm");
+                var known = mm > 0 && card == null ? new Photos.Span(PhotoPoint(a["known_from"]), PhotoPoint(a["known_to"]), "known") : null;
+                var spans = (a["measure"] as JsonArray ?? []).OfType<JsonObject>().Select((s, i) => new Photos.Span(PhotoPoint(s["from"]), PhotoPoint(s["to"]),
+                    s["label"]?.ToString() is { Length: > 0 } l ? l : $"line {i + 1}", s["raised_mm"] is null ? 0 : N(s, "raised_mm"))).ToList();
+                var png = Path.Combine(Photos.Folder, "looks", $"{Path.GetFileNameWithoutExtension(photo)}-sizes-{DateTime.Now:HHmmssfff}.png");
+                return Photos.MeasureText(photo, corners, known, mm, card, spans, a["lens_mm"] is null ? null : N(a, "lens_mm"), png);
+            }
             case "design_commands": return await DesignAsync([("describe_tools", null)], show: false);
             case "design":
             {
@@ -642,8 +717,11 @@ public static class ClaudeTools
                 {
                     made = await Generator3D.ModelAsync(picture, stl, height, seed, high, behind, left, right);
                     await FitHeightAsync(stl, safe, height);
-                    match = await Task.Run(() => PictureColors.FrontMatch(Sculpt.ReadStl(stl),
-                        PictureColors.Load(File.Exists(made.Cutout) ? made.Cutout : picture)));
+                    match = await Task.Run(() =>
+                    {
+                        var (m, c) = (Sculpt.ReadStl(stl), PictureColors.Load(File.Exists(made.Cutout) ? made.Cutout : picture));
+                        return PictureColors.Match(m, c, PictureColors.ViewTurn(m, c));
+                    });
                 }
                 else
                 {
@@ -658,7 +736,7 @@ public static class ClaudeTools
                             var one = await Generator3D.ModelAsync(picture, attempt, height, seed + i, high, behind, left, right);
                             await FitHeightAsync(attempt, $"{safe} try {i + 1}", height);
                             var cutOne = await Task.Run(() => PictureColors.Load(File.Exists(one.Cutout) ? one.Cutout : picture));
-                            var score = await Task.Run(() => PictureColors.FrontMatch(Sculpt.ReadStl(attempt), cutOne));
+                            var score = await Task.Run(() => { var m = Sculpt.ReadStl(attempt); return PictureColors.Match(m, cutOne, PictureColors.ViewTurn(m, cutOne)); });
                             attempts.Add((attempt, one, score));
                             Log.Info($"Claude's model try {i + 1} from a picture ({one.Seconds:0} s) matches its outline {score:P0}");
                         }
@@ -732,7 +810,7 @@ public static class ClaudeTools
                 return string.Join("\n",
                     $"Saved {stl}",
                     $"Made on {made.By}." + (made.Note.Length > 0 ? " " + made.Note : ""),
-                    string.Format(Inv, "Front outline match {0:P0} (1 = the picture's own outline).", match) + tryNote,
+                    string.Format(Inv, "Outline match {0:P0}, seen from the picture's own angle (100% = the picture's own outline).", match) + tryNote,
                     match < 0.6 ? "The shape is loose against the picture: read the preview, and try another seed or a clearer picture if it's off." : "",
                     string.Format(Inv, "Size {0:0.0} × {1:0.0} × {2:0.0} mm (X × Y × Z), {3:0.0} cm³ (about {4:0} g solid), {5:N0} triangles, {6}.",
                         size.X, size.Y, size.Z, mesh.Volume / 1000, mesh.Volume / 1000 * 1.25, mesh.Triangles.Count,
@@ -1028,7 +1106,9 @@ public static class ClaudeTools
             {
                 var palette = main.Select(m => m.Color).ToList();
                 var to = PictureColors.MatchSlots(palette, loaded.Select(l => l.Color).ToList());
-                var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette, back: behind, left: onLeft, right: onRight));
+                var turn = await Task.Run(() => PictureColors.ViewTurn(mesh, cut));
+                if (turn != 0) Log.Info($"Claude model: its picture was seen from {turn:0}° round it; the colours are put on from there");
+                var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette, back: behind, left: onLeft, right: onRight, turn: turn));
                 var own = new List<string>();
                 if (behind != null) own.Add("back");
                 if (onLeft != null) own.Add("left");
@@ -1040,7 +1120,7 @@ public static class ClaudeTools
                 // Split the triangles on a colour border into four, twice, and paint the finer mesh again, so a border
                 // follows the picture instead of the old triangles: that is what stops colours looking ragged and speckled.
                 var fine = await Task.Run(() => PictureColors.Refine(mesh, painted));
-                var slot = await Task.Run(() => PictureColors.Paint(fine, cut, palette, back: behind, left: onLeft, right: onRight).Select(p => to[p - 1]).ToArray());
+                var slot = await Task.Run(() => PictureColors.Paint(fine, cut, palette, back: behind, left: onLeft, right: onRight, turn: turn).Select(p => to[p - 1]).ToArray());
                 var slots = to.Max();
                 var colours = new string[slots];
                 var presets = new string[slots];
@@ -1104,8 +1184,23 @@ public static class ClaudeTools
         if (show && done.Count > 0 && done[0].Error == null) done.RemoveAt(0);
         var text = DesignControl.Describe(done, steps.Count);
         if (done.Count > 0 && done[^1].Error != null) throw new InvalidOperationException(text);   // marked as failed for Claude
+        if (show && steps.Any(s => DesignControl.Changes(s.Method)))
+            try { text += await DesignControl.PictureAsync(DesignPictures, null, TimeSpan.FromSeconds(10)); }
+            catch (Exception e) { Log.Info("No picture of the design: " + e.Message); }   // an older slicer, or nothing solid yet
         return text;
     }
+
+    static string DesignPictures => Path.Combine(ClaudeWorkspace.Folder, "designs", "design tab");
+
+    /// <summary>The tools whose answer carries its picture along, not just where it is.</summary>
+    public static bool ShowsPicture(string tool) => tool is "design" or "design_picture" or "photo_zoom" or "measure_photo";
+
+    static string PhotoPath(JsonObject a) =>
+        a["photo"]?.ToString().Trim().Trim('"') is { Length: > 0 } p && File.Exists(p) && Photos.IsPicture(p)
+            ? p : throw new InvalidOperationException($"There's no picture at {a["photo"]}.");
+
+    static Point PhotoPoint(JsonNode? n) =>
+        n is JsonArray { Count: 2 } p ? new Point(N(p, 0), N(p, 1)) : throw new InvalidOperationException("A place in the photo is [x, y] in its pixels.");
 
     static void Online(PrinterViewModel p)
     {

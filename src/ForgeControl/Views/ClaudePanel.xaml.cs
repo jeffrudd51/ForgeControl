@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using ForgeControl.Services;
 using ForgeControl.ViewModels;
 
@@ -13,7 +14,15 @@ namespace ForgeControl.Views;
 
 public abstract class ChatItem : ObservableObject { }
 
-public sealed class UserItem(string text) : ChatItem { public string Text { get; } = text; }
+public sealed class UserItem(string text, IReadOnlyList<PhotoItem>? photos = null) : ChatItem
+{
+    public string Text { get; } = text;
+    public IReadOnlyList<PhotoItem> Photos { get; } = photos ?? [];
+    public bool HasText => Text.Length > 0;
+}
+
+/// <summary>A photo in a message, or waiting to be sent with the next one.</summary>
+public sealed record PhotoItem(string Path, ImageSource? Picture);
 
 public sealed class AssistantItem : ChatItem
 {
@@ -80,6 +89,11 @@ public partial class ClaudePanel : UserControl
         InitializeComponent();
         if (App.Settings.ClaudeTrustAlways) TrustOn(always: true, quiet: true);
         Items.ItemsSource = _items;
+        PhotoStrip.ItemsSource = _photos;
+        PreviewDragOver += Photos_DragOver;
+        PreviewDrop += Photos_Drop;
+        CommandManager.AddPreviewExecutedHandler(Input, Input_Paste);
+        CommandManager.AddPreviewCanExecuteHandler(Input, Input_CanPaste);
         _items.CollectionChanged += (_, _) =>
         {
             Hint.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -334,7 +348,7 @@ public partial class ClaudePanel : UserControl
     /// <summary>Opens the picture full size (a click on it).</summary>
     void Picture_Click(object sender, MouseButtonEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is ToolItem { PicturePath: { } p } && File.Exists(p))
+        if ((sender as FrameworkElement)?.DataContext switch { ToolItem t => t.PicturePath, PhotoItem ph => ph.Path, _ => null } is { } p && File.Exists(p))
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(p) { UseShellExecute = true }); }
             catch (Exception ex) { Log.Warn("Claude panel: couldn't open the picture", ex); }
     }
@@ -362,7 +376,7 @@ public partial class ClaudePanel : UserControl
     // ---- kept across restarts (an update, a reboot) -------------------------------------------------
 
     /// <summary>What the panel showed, so the conversation that continues after a restart is still on screen.</summary>
-    sealed record SavedItem(string Kind, string Text, string? Output = null, bool Error = false, bool Done = false, string? Picture = null);
+    sealed record SavedItem(string Kind, string Text, string? Output = null, bool Error = false, bool Done = false, string? Picture = null, List<string>? Photos = null);
     sealed record SavedChat(string? SessionId, List<SavedItem> Items);
 
     static string ChatPath => Path.Combine(AppSettings.LocalFolder, "claude-chat.json");
@@ -387,7 +401,7 @@ public partial class ClaudePanel : UserControl
         {
             var items = _items.Select(i => i switch
             {
-                UserItem u => new SavedItem("you", u.Text),
+                UserItem u => new SavedItem("you", u.Text, Photos: u.Photos.Count == 0 ? null : u.Photos.Select(p => p.Path).ToList()),
                 AssistantItem a when a.Text.Length > 0 => new SavedItem("claude", a.Text),
                 ToolItem t => new SavedItem("tool", t.Title, t.Output, t.IconBrush == Colors2.Red, t.Icon.Length > 0, t.PicturePath),
                 PermissionItem p when p.Answered => new SavedItem("info", $"{p.Heading} {p.Outcome}"),
@@ -412,7 +426,7 @@ public partial class ClaudePanel : UserControl
             foreach (var s in saved.Items)
                 switch (s.Kind)
                 {
-                    case "you": _items.Add(new UserItem(s.Text)); break;
+                    case "you": _items.Add(new UserItem(s.Text, s.Photos?.Where(File.Exists).Select(PhotoAt).ToList())); break;
                     case "claude": _items.Add(new AssistantItem { Text = s.Text, Live = false }); break;
                     case "tool":
                         var t = new ToolItem { Title = s.Text, Output = s.Output ?? "", PicturePath = s.Picture };
@@ -454,6 +468,9 @@ public partial class ClaudePanel : UserControl
             "mcp__forgecontrol__design_commands" => "Looked at the Design tab's commands",
             "mcp__forgecontrol__design" => $"Designed in the Design tab ({(input["steps"] as JsonArray)?.Count ?? 0} steps)",
             "mcp__forgecontrol__design_new" => "Started a new design",
+            "mcp__forgecontrol__design_picture" => "Looked at the design",
+            "mcp__forgecontrol__photo_zoom" => $"Looked closer at {F(S("photo"))}",
+            "mcp__forgecontrol__measure_photo" => $"Measured {F(S("photo"))}",
             "mcp__forgecontrol__design_to_prepare" => "Sent the design to Prepare",
             _ when name.StartsWith("mcp__") => name.Split("__").Last().Replace('_', ' '),
             _ => name,
@@ -533,16 +550,120 @@ public partial class ClaudePanel : UserControl
     void Send()
     {
         var text = Input.Text.Trim();
-        if (text.Length == 0) return;
+        if (text.Length == 0 && _photos.Count == 0) return;
         if (_session is { Busy: true }) { Info("Claude is still working: wait, or press Stop first."); return; }
         if (!EnsureSession()) return;
         try
         {
-            _session!.Send(text);
-            _items.Add(new UserItem(text));
+            if (_photos.Count == 0) _session!.Send(text);
+            else _session!.Send(WithPhotos(text, _photos.Select(p => p.Path).ToList()));
+            _items.Add(new UserItem(text, _photos.ToList()));
             Input.Clear();
+            _photos.Clear();
         }
         catch (Exception e) { Info("Couldn't send: " + e.Message, true); }
+    }
+
+    // ---- photos with a message ---------------------------------------------------------------
+
+    public const int MaxPhotos = 6;
+    readonly ObservableCollection<PhotoItem> _photos = new();
+
+    static PhotoItem PhotoAt(string path)
+    {
+        try { return new PhotoItem(path, LoadPicture(path)); }
+        catch (Exception e) { Log.Warn("Claude panel: couldn't show a photo", e); return new PhotoItem(path, null); }
+    }
+
+    /// <summary>The message as Claude gets it: the words, where each photo is kept (the photo tools need that), and the photos.</summary>
+    internal static JsonArray WithPhotos(string text, IReadOnlyList<string> photos)
+    {
+        var words = (text.Length > 0 ? text : photos.Count == 1 ? "Here's a photo." : "Here are some photos.") + "\n\n" +
+                    string.Join("\n", photos.Select((p, n) => $"(Photo {n + 1}, saved at {p})"));
+        var content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = words });
+        foreach (var p in photos) content.Add(Photos.Block(p));
+        return content;
+    }
+
+    internal void AddPhotos(IEnumerable<string> files)
+    {
+        foreach (var f in files) AddPhoto(() => Photos.Keep(f));
+        FocusInput();
+    }
+
+    void AddPhoto(Func<string> keep)
+    {
+        if (_photos.Count >= MaxPhotos) { PhotoNote($"Up to {MaxPhotos} photos in one message."); return; }
+        try { _photos.Add(PhotoAt(keep())); PhotoNote(null); }
+        catch (Exception e) { Log.Info("Claude panel: photo not added: " + e.Message); PhotoNote(e.Message); }
+    }
+
+    /// <summary>Why a photo wasn't added, beside the message box (not in the chat: nothing was said yet).</summary>
+    void PhotoNote(string? text)
+    {
+        PhotoNoteText.Text = text ?? "";
+        PhotoNoteText.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void AddPhoto_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = Photos.Filter, Multiselect = true, Title = "Photos for Claude" };
+        if (dlg.ShowDialog(Window.GetWindow(this)) == true) AddPhotos(dlg.FileNames);
+    }
+
+    void RemovePhoto_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is PhotoItem p) _photos.Remove(p);
+        PhotoNote(null);
+    }
+
+    /// <summary>Ctrl+V with a picture, or picture files, on the clipboard; text pastes as always.</summary>
+    void Input_Paste(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (e.Command != ApplicationCommands.Paste) return;
+        try
+        {
+            if (Clipboard.ContainsText()) return;
+            if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList().OfType<string>().Where(Photos.IsPicture).ToList();
+                if (files.Count == 0) return;
+                e.Handled = true;
+                AddPhotos(files);
+            }
+            else if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } picture)
+            {
+                e.Handled = true;
+                // A copied screenshot often says it's see-through everywhere: its colours are what counts.
+                AddPhoto(() => Photos.Keep(new FormatConvertedBitmap(picture, PixelFormats.Bgr32, null, 0)));
+            }
+        }
+        catch (Exception ex) { Log.Warn("Claude panel: couldn't paste", ex); PhotoNote("That couldn't be pasted: " + ex.Message); }
+    }
+
+    void Input_CanPaste(object sender, CanExecuteRoutedEventArgs e)
+    {
+        if (e.Command != ApplicationCommands.Paste) return;
+        // The text box refuses a paste that isn't text, before it gets to us.
+        try { if (Clipboard.ContainsImage() || Clipboard.ContainsFileDropList()) (e.CanExecute, e.Handled) = (true, true); }
+        catch { /* the clipboard is busy */ }
+    }
+
+    static List<string> Dropped(DragEventArgs e) =>
+        (e.Data.GetData(DataFormats.FileDrop) as string[] ?? []).Where(Photos.IsPicture).ToList();
+
+    void Photos_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;   // text dragged into the box
+        e.Effects = InputArea.IsVisible && Dropped(e).Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    void Photos_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop) || !InputArea.IsVisible) return;
+        e.Handled = true;
+        AddPhotos(Dropped(e));
     }
 
     void Send_Click(object sender, RoutedEventArgs e) => Send();

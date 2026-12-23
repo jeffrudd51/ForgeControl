@@ -195,7 +195,8 @@ public class ColorPhotoTests
                 foreach (var p in parts)
                 {
                     AssertClosed(p.Mesh, p.Name);
-                    foreach (var v in p.Mesh.Faces.Where(t => t[0].Z == t[1].Z && t[1].Z == t[2].Z).SelectMany(t => t))
+                    if (backlit) { if (p.Filament != 1) Assert.True(p.Mesh.Faces.SelectMany(t => t).Min(v => v.Z) > 0.2 - 1e-4, $"{p.Name} on the plate"); }
+                    else foreach (var v in p.Mesh.Faces.Where(t => t[0].Z == t[1].Z && t[1].Z == t[2].Z).SelectMany(t => t))
                     {
                         // On the plate, or on a whole layer above a 0.2 mm first one; the colors never lower than that.
                         var layers = (v.Z - 0.2) / spec.LayerHeight;
@@ -206,11 +207,73 @@ public class ColorPhotoTests
                 // The white on the plate covers the whole picture.
                 var floor = parts.Where(p => p.Filament == 1).SelectMany(p => p.Mesh.Faces).Where(t => t.All(v => Math.Abs(v.Z) < 1e-4))
                     .Sum(t => Math.Abs((t[1].X - t[0].X) * (t[2].Y - t[0].Y) - (t[2].X - t[0].X) * (t[1].Y - t[0].Y)) / 2);
-                Assert.Equal(plan.Width * plan.Rows * plan.Width / plan.Cols, floor, 0);
+                Assert.Equal(backlit ? plan.Width * plan.Height : plan.Width * plan.Rows * plan.Width / plan.Cols, floor, 0);
                 Assert.Equal(ColorPhoto.Thickness(plan, spec), parts.SelectMany(p => p.Mesh.Faces).SelectMany(t => t).Max(v => v.Z), 3);
             }
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    /// <summary>Jeff: "the color looked very pixelated and the detail was rough compared to the first one".</summary>
+    [Fact]
+    public void A_back_lit_picture_is_smooth_with_the_detail_in_the_white()
+    {
+        var dir = TempDir();
+        try
+        {
+            // A soft slope from light to dark orange, and one thin dark line, 0.8 mm wide on the panel.
+            var file = Path.Combine(dir, "slope.png");
+            TextMesh.OnSta(() =>
+            {
+                const int w = 1000, h = 500;
+                var px = new byte[w * h * 4];
+                for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    var (i, v) = ((y * w + x) * 4, x is >= 500 and < 508 ? 0.1 : 1 - 0.6 * x / w);
+                    px[i] = (byte)(60 * v); px[i + 1] = (byte)(150 * v); px[i + 2] = (byte)(240 * v); px[i + 3] = 255;
+                }
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4)));
+                using var f = File.Create(file);
+                enc.Save(f);
+                return 0;
+            });
+            var spec = Spec(true, 100);
+            var (parts, plan) = ColorPhoto.Build(file, spec);
+            var top = plan.Smooth!.Top;
+            var r = plan.Rows / 2;
+            int At(double mm) => (int)Math.Round(mm / 100 * (plan.Cols - 1));
+            // As fine as the plain lithophane, and no steps or speckle: each point is within a hair of the next.
+            Assert.True(plan.Width / (plan.Cols - 1) <= 0.45, "0.4 mm points");
+            for (var c = At(2); c < At(46); c++) Assert.InRange(top[r, c + 1] - top[r, c], -0.02, 0.03);
+            // The thin line is there, in the white; the colors under it stay soft.
+            Assert.True(top[r, At(50.4)] - top[r, At(47)] > 0.4, "the line shows");
+            foreach (var color in plan.Smooth.ColorTops)
+                for (var c = 0; c < plan.Cols - 1; c++) Assert.InRange(color[r, c + 1] - color[r, c], -0.2, 0.2);
+            // Whole colors, no single dots: a colour's layers change only a few times across the slope.
+            foreach (var k in plan.ColorLayers)
+                Assert.InRange(Enumerable.Range(0, plan.Cols - 1).Count(c => k[r, c] != k[r, c + 1]), 0, 24);
+            // The white is listed first and is the whole panel, so each color takes its share out of it; none sticks out.
+            Assert.Equal(("white", 1), (parts[0].Name, parts[0].Filament));
+            Assert.True(parts.Count > 1);
+            for (var rr = 0; rr < plan.Rows; rr++)
+            for (var c = 0; c < plan.Cols; c++)
+                Assert.True(top[rr, c] > plan.Smooth.ColorTops[2][rr, c] + 0.2, "white over every color");
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void A_back_lit_picture_is_printed_solid()
+    {
+        var p = new System.Text.Json.Nodes.JsonObject { ["sparse_infill_density"] = "15%", ["ironing_type"] = "topmost", ["top_shell_layers"] = "9", ["brim_type"] = "auto_brim" };
+        ColorPhoto.BacklitProcess(p);
+        Assert.Equal("100%", p["sparse_infill_density"]!.ToString());
+        Assert.Equal("no ironing", p["ironing_type"]!.ToString());
+        Assert.Equal("0", p["top_shell_layers"]!.ToString());
+        Assert.Equal("auto_brim", p["brim_type"]!.ToString());
+        Assert.False(p.ContainsKey("brim_width"));
     }
 
     [Fact]

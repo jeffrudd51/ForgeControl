@@ -104,9 +104,14 @@ public static class ClaudeMcpServer
                 var name = msg["params"]?["name"]?.ToString() ?? "";
                 var args = msg["params"]?["arguments"] as JsonObject ?? new JsonObject();
                 var (text, error) = await ClaudeTools.CallAsync(name, args);
+                var content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text });
+                // The tools made for looking hand the picture itself over, so Claude always sees it.
+                if (!error && ClaudeTools.ShowsPicture(name) && Views.ClaudePanel.PreviewIn(text) is { } picture)
+                    try { content.Add(Photos.Block(picture, mcp: true)); }
+                    catch (Exception e) { Log.Warn($"Claude tool {name}: its picture couldn't be handed over", e); }
                 return Result(id, new JsonObject
                 {
-                    ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+                    ["content"] = content,
                     ["isError"] = error,
                 });
             }

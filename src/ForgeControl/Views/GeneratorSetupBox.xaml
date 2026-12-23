@@ -12,7 +12,7 @@
     <StackPanel>
         <TextBlock Text="3D generator" Style="{StaticResource Group}"/>
         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
-                   Text="Lets Claude make realistic models: it draws a picture of what you ask for, then turns the picture into a detailed 3D model to print. The picture is always drawn on this PC. The model is made here, or on a server with a bigger graphics card (the full Hunyuan3D-2 model)."/>
+                   Text="Lets Claude make realistic models: it draws a picture of what you ask for, then turns the picture into a detailed 3D model to print. The picture is always drawn on this PC. The model is made here, or on a server, which leaves this PC's graphics card free."/>
         <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -34,7 +34,7 @@
         <TextBlock Text="Make models on" Style="{StaticResource Group}" Margin="0,16,0,6"/>
         <RadioButton x:Name="PcChoice" GroupName="GeneratorWhere" Content="This PC (the mini model)" Margin="0,0,0,4"
                      Checked="Where_Checked" AutomationProperties.Name="Make 3D models on this PC"/>
-        <RadioButton x:Name="ServerChoice" GroupName="GeneratorWhere" Content="Server (a NAS or PC with a bigger card: the full model)"
+        <RadioButton x:Name="ServerChoice" GroupName="GeneratorWhere" Content="Server (a NAS or another PC: leaves this one free)"
                      Checked="Where_Checked" AutomationProperties.Name="Make 3D models on the server"/>
         <StackPanel x:Name="ServerFields" Margin="24,8,0,0">
             <TextBlock Text="Address" Style="{StaticResource Caption}" Margin="0,0,0,2"/>

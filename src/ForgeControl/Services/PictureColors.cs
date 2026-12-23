@@ -200,10 +200,78 @@ public static class PictureColors
                     break;
                 }
             }
-        return colours;
+        // One colour in light and in shade: the same hue, and it fades from one to the other instead of stopping at an
+        // edge, as a marking does. One filament, in the colour it has in the light, not a camouflage of two.
+        for (var again = true; again && colours.Count > 1;)
+        {
+            again = false;
+            for (var i = colours.Count - 1; i > 0 && !again; i--)
+                for (var j = 0; j < i && !again; j++)
+                {
+                    if (!SameHue(colours[i].C, colours[j].C) || EdgeSharpness(img, colours.Select(c => c.C).ToList(), i, j) > SharpEdge) continue;
+                    colours[j] = (Lab(colours[i].C).L > Lab(colours[j].C).L ? colours[i].C : colours[j].C, colours[j].S + colours[i].S);
+                    colours.RemoveAt(i);
+                    again = true;
+                }
+        }
+        return colours.OrderByDescending(c => c.S).ToList();
 
         (double, double, double) Center(List<int> g) =>
             g.Count == 0 ? (0, 0, 0) : (g.Average(s => samples[s].P.Item1), g.Average(s => samples[s].P.Item2), g.Average(s => samples[s].P.Item3));
+    }
+
+    /// <summary>Two real colours (not greys) of about one hue, one lighter than the other.</summary>
+    static bool SameHue(Rgb a, Rgb b)
+    {
+        var (p, q) = (Lab(a), Lab(b));
+        if (Math.Sqrt(p.A * p.A + p.B * p.B) < 25 || Math.Sqrt(q.A * q.A + q.B * q.B) < 25) return false;
+        var turn = Math.Abs(Math.Atan2(p.B, p.A) - Math.Atan2(q.B, q.A)) * 180 / Math.PI;
+        return Math.Min(turn, 360 - turn) < 25;
+    }
+
+    /// <summary>Over this, two colours meet at an edge; under it, one fades into the other.</summary>
+    const double SharpEdge = 0.65;
+
+    /// <summary>
+    /// How suddenly the picture changes where colours <paramref name="i"/> and <paramref name="j"/> meet: the difference
+    /// across a few pixels there, as a share of the difference between the two colours (1 = a clean edge; 1 when they hardly meet).
+    /// </summary>
+    internal static double EdgeSharpness(Image img, List<Rgb> colours, int i, int j)
+    {
+        img = Smaller(img, 512);
+        var pal = colours.Select(Lab).ToList();
+        int reach = Math.Max(1, Math.Max(img.Width, img.Height) / 340), w = img.Width, h = img.Height;
+        var across = new List<double>();
+        (double, double, double) Around(int x, int y)
+        {
+            double l = 0, a = 0, b = 0; var n = 0;
+            for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++)
+            {
+                if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h || !img.Inner(x + dx, y + dy)) continue;
+                var p = Lab(img.At(x + dx, y + dy)); l += p.L; a += p.A; b += p.B; n++;
+            }
+            return n == 0 ? (0, 0, 0) : (l / n, a / n, b / n);
+        }
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            if (!img.Inner(x, y)) continue;
+            var here = -1;
+            foreach (var (dx, dy) in new[] { (1, 0), (0, 1) })
+            {
+                int x1 = x + dx, y1 = y + dy;
+                if (x1 >= w || y1 >= h || !img.Inner(x1, y1)) continue;
+                if (here < 0) here = Nearest(pal, Around(x, y));
+                if (here != i && here != j) break;
+                if (Nearest(pal, Around(x1, y1)) != i + j - here) continue;
+                int ax = x - dx * reach, ay = y - dy * reach, bx = x1 + dx * reach, by = y1 + dy * reach;
+                if (ax < 0 || ay < 0 || bx >= w || by >= h || !img.Inner(ax, ay) || !img.Inner(bx, by)) continue;
+                across.Add(Dist(Around(ax, ay), Around(bx, by)));
+            }
+        }
+        if (across.Count < 12) return 1;
+        across.Sort();
+        return across[across.Count / 2] / Math.Max(Dist(pal[i], pal[j]), 1e-9);
     }
 
     static int Nearest(List<(double L, double A, double B)> centers, (double L, double A, double B) p)
@@ -288,15 +356,26 @@ public static class PictureColors
     /// <paramref name="left"/> and <paramref name="right"/>, when given, is a straight side view of the same thing:
     /// every face takes the colour of the view that looks at it most squarely, so a side the front never saw gets its own
     /// colours instead of patches of the front's. A left picture is one taken from the model's left (its +X side); a
-    /// right picture from its right (-X).
+    /// right picture from its right (-X). <paramref name="turn"/>: the angle the main picture was seen from, when
+    /// <see cref="ViewTurn"/> has already worked it out.
     /// </summary>
     public static int[] Paint(SMesh mesh, Image cutout, IReadOnlyList<Rgb> palette, double flatBase = 0.02,
-                              Image? back = null, Image? left = null, Image? right = null)
+                              Image? back = null, Image? left = null, Image? right = null, double? turn = null)
     {
         var n = mesh.Triangles.Count;
         var slot = new int[n];
         if (palette.Count < 2) { Array.Fill(slot, 1); return slot; }
         var pal = palette.Select(Lab).ToList();
+        // A strong colour in shade is still that colour: its darker shades stand for it too (a fox's tail in shadow is
+        // orange, not the black of its paws), unless the palette has a colour of its own nearer to them.
+        var stands = Enumerable.Range(1, palette.Count).ToList();
+        foreach (var (c, s) in palette.Select((c, i) => (c, i + 1)))
+            if (pal[s - 1] is var p && Math.Sqrt(p.A * p.A + p.B * p.B) >= 25)
+                foreach (var k in new[] { 0.74, 0.55, 0.4 })   // of its screen value: about a half, a quarter and an eighth of its light
+                {
+                    pal.Add(Lab(new Rgb((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k))));
+                    stands.Add(s);
+                }
 
         V min = mesh.Min, max = mesh.Max;
         var bottom = min.Z - (max.Z - min.Z) * flatBase / (1 - flatBase);   // where the uncut feet were
@@ -318,9 +397,10 @@ public static class PictureColors
         // The pictures, each with the way it looks at the model (towards its camera) and across it (the picture's own
         // left to right). A picture from behind or from the side is the other way round, because someone standing
         // there sees the model's other faces.
+        var angle = (turn ?? ViewTurn(mesh, cutout)) * Math.PI / 180;
         var views = new List<(Image Img, V Cam, V Across, bool Required)>
         {
-            (cutout, new V(0, -1, 0), new V(1, 0, 0), true),
+            (cutout, new V(-Math.Sin(angle), -Math.Cos(angle), 0), new V(Math.Cos(angle), -Math.Sin(angle), 0), true),
         };
         if (back != null) views.Add((back, new V(0, 1, 0), new V(-1, 0, 0), false));
         if (left != null) views.Add((left, new V(1, 0, 0), new V(0, 1, 0), false));
@@ -352,9 +432,11 @@ public static class PictureColors
             // One scale from the height, centred on the picture, as FrontMatch does: a model wider or narrower than
             // its picture keeps its colours in the right place instead of being stretched sideways to fit.
             var scale = (ay1 - ay0) / Math.Max(max.Z - bottom, 1e-9);
-            var mid = (min + max) * 0.5;
+            double from = double.MaxValue, to = double.MinValue;
+            foreach (var p in mesh.Vertices) { var d = p.Dot(across); from = Math.Min(from, d); to = Math.Max(to, d); }
+            var mid = (from + to) / 2;
             var centre = (ax0 + ax1) / 2.0;
-            double ImgX(V p) => centre + (p - mid).Dot(across) * scale;
+            double ImgX(V p) => centre + (p.Dot(across) - mid) * scale;
             double ImgY(V p) => ay1 - (p.Z - bottom) * scale;
             double Depth(V p) => -p.Dot(cam);   // smaller is nearer this picture
 
@@ -391,7 +473,7 @@ public static class PictureColors
                         var p = Lab(img.At(sx, sy)); L += p.L; A += p.A; B += p.B; k++;
                     }
                     if (k == 0) continue;
-                    slot[t] = Nearest(pal, (L / k, A / k, B / k)) + 1;
+                    slot[t] = stands[Nearest(pal, (L / k, A / k, B / k))];
                     seen[t] = true;
                     return;
                 }
@@ -421,8 +503,12 @@ public static class PictureColors
                 dist[o] = nd; slot[o] = slot[t]; queue.Enqueue(o, nd);
             }
         }
-        // A piece the picture never saw, or a face too far from what it did see: the main colour.
-        for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = 1;
+        // A piece the picture never saw, or a face too far from what it did see: the colour the picture has where the
+        // model turns away from it, which is what carries on round the back (a fox's orange, not its white chest).
+        var rim = new double[palette.Count + 1];
+        for (var t = 0; t < n; t++) if (seen[t] && slot[t] > 0 && facing[t] < 0.6) rim[slot[t]] += area[t];
+        var rest = rim.Max() > 0 ? Array.IndexOf(rim, rim.Max()) : 1;
+        for (var t = 0; t < n; t++) if (slot[t] == 0) slot[t] = rest;
 
         // The pictures' own texture leaves millimetre-sized specks, and a print shows each as a colour change. The
         // limit grows with the figure: 1% of what the pictures painted, at least 4 mm² and at most 12 mm², so a big
@@ -432,6 +518,51 @@ public static class PictureColors
         Tidy(mesh, slot, Math.Clamp(painted * 0.01, 4, 12));
         return slot;
     }
+
+    /// <summary>The mesh turned about its upright axis, so that a picture seen from <paramref name="degrees"/> round it is a front view.</summary>
+    static SMesh Turned(SMesh mesh, double degrees)
+    {
+        if (degrees == 0) return mesh;
+        double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        var made = new SMesh();
+        made.Vertices.AddRange(mesh.Vertices.Select(v => new V(v.X * c - v.Y * s, v.X * s + v.Y * c, v.Z)));
+        made.Triangles.AddRange(mesh.Triangles);
+        return made;
+    }
+
+    /// <summary>
+    /// The angle round the model, in degrees, that its picture was seen from. A picture is often a three-quarter view,
+    /// while the model comes out facing the front: painted straight on, every colour would land beside its place. It's
+    /// the turn whose outline fits the picture's best; 0 unless another fits clearly better.
+    /// </summary>
+    public static double ViewTurn(SMesh mesh, Image cutout)
+    {
+        var small = Smaller(cutout, 220);
+        var tried = new System.Collections.Concurrent.ConcurrentDictionary<int, double>();
+        void Try(IEnumerable<int> angles) => Parallel.ForEach(angles.Where(a => !tried.ContainsKey(a)).ToList(), new ParallelOptions { MaxDegreeOfParallelism = 6 },
+                                                              a => tried[a] = FrontMatch(Turned(mesh, a), small));
+        Try(Enumerable.Range(-12, 25).Select(i => i * 6));
+        var best = tried.MaxBy(t => t.Value).Key;
+        Try(Enumerable.Range(best - 5, 11));
+        best = tried.OrderByDescending(t => t.Value).ThenBy(t => Math.Abs(t.Key)).First().Key;
+        return tried[best] > tried[0] + 0.03 ? best : 0;
+    }
+
+    /// <summary>The picture with its long side at most this many pixels (every so many pixels kept: only its outline matters here).</summary>
+    static Image Smaller(Image img, int longest)
+    {
+        var step = Math.Max(1, (int)Math.Ceiling(Math.Max(img.Width, img.Height) / (double)longest));
+        if (step == 1) return img;
+        int w = img.Width / step, h = img.Height / step;
+        var px = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+            Buffer.BlockCopy(img.Bgra, ((y * step + step / 2) * img.Width + x * step + step / 2) * 4, px, (y * w + x) * 4, 4);
+        return new Image(px, w, h);
+    }
+
+    /// <summary>How well the model's outline matches its picture's, seen from <paramref name="turn"/> round it.</summary>
+    public static double Match(SMesh mesh, Image cutout, double turn) => FrontMatch(Turned(mesh, turn), cutout);
 
     /// <summary>
     /// How well the model's front view matches the cut-out's outline: the share of the two shapes that overlaps, from

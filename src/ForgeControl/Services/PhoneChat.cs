@@ -137,6 +137,14 @@ public static class PhoneChat
         Directory.CreateDirectory(PhotoFolder);
         var path = Path.Combine(PhotoFolder, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}{ext}");
         File.WriteAllBytes(path, bytes);
+        try
+        {
+            // The same size as the photo tools measure in (see Photos), with the one sent kept beside it for close-ups.
+            var seen = Photos.Keep(path, PhotoFolder);
+            File.Delete(path);
+            return (seen, "image/jpeg", Convert.ToBase64String(File.ReadAllBytes(seen)));
+        }
+        catch (Exception e) { Log.Warn("Phone chat: the photo is kept as sent", e); }
         return (path, media, m.Groups[2].Value);
     }
 

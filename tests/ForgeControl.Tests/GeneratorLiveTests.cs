@@ -63,7 +63,7 @@ public class GeneratorLiveTests
             var all = string.Join("\n\n", lines);
             Console.WriteLine(all);
             Assert.DoesNotContain("is not done", lines[0]);
-            Assert.Contains("Front outline match", lines[1]);
+            Assert.Contains("Outline match", lines[1]);
             Assert.Contains("to 90.0 mm tall", lines[2]);
             Assert.Contains("Saved", lines[2]);
 
@@ -76,7 +76,7 @@ public class GeneratorLiveTests
 
             // The best of the tries is kept, and the other tries' files are gone.
             Assert.Empty(Directory.GetFiles(designs, "fox_live try *.stl"));
-            var keptMatch = Regex.Match(lines[1], @"Front outline match (\d+)\s*%");
+            var keptMatch = Regex.Match(lines[1], @"Outline match (\d+)\s*%");
             Assert.True(keptMatch.Success, lines[1]);
             var kept = int.Parse(keptMatch.Groups[1].Value);
             var tries = Regex.Match(lines[1], @"Tries: (\d+)%, (\d+)%");

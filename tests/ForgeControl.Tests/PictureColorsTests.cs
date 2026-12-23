@@ -89,6 +89,23 @@ public class PictureColorsTests
         Assert.InRange(white.Share, 0.05, 0.12);   // the small colour keeps its own filament, not merged into the orange
     }
 
+    /// <summary>Orange that fades into its own shadow is one filament; a brown patch with a clean edge on the same orange is two.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public void A_colour_and_its_shade_are_one_but_a_marking_is_not(bool fades, int colours)
+    {
+        var img = Picture(400, 400, (x, y) =>
+        {
+            if (x < 20 || x >= 380 || y < 20 || y >= 380) return (0, 0, 0, 0);
+            var k = fades ? Math.Clamp((x - 140) / 120.0, 0, 1) : x < 200 ? 0 : 1;
+            return ((byte)(232 + (143 - 232) * k), (byte)(115 + (60 - 115) * k), (byte)(39 + (33 - 39) * k), 255);
+        });
+        var main = PictureColors.MainColors(img, 4);
+        Assert.Equal(colours, main.Count);
+        if (fades) Assert.True(main[0].Color.R > 200, main[0].Color.Hex);   // the colour in the light
+    }
+
     [Fact]
     public void Two_shades_of_white_are_one_colour()
     {
@@ -116,6 +133,117 @@ public class PictureColorsTests
         var bar = PictureColors.FrontMatch(made, wide);
         Assert.True(circle > 0.9, $"a round model on a round picture: {circle:P0}");
         Assert.True(bar < circle, $"a round model on a wide picture: {bar:P0}");
+    }
+
+    /// <summary>A blue body with a red arm to one side and a snout: seen from any angle round it, as a picture would be.</summary>
+    static (Sculpt.Mesh Mesh, PictureColors.Image Picture) Seen(double degrees)
+    {
+        var mesh = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""
+            [{"type":"box","center":[0,0,15],"size":[14,10,30]},{"type":"box","center":[14,0,22],"size":[18,6,6],"blend":0},{"type":"box","center":[0,-12,8],"size":[6,16,6],"blend":0}]
+            """)!, 0, false, 0.5));
+        double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        var px = new byte[300 * 300 * 4];
+        var near = Enumerable.Repeat(double.MaxValue, 300 * 300).ToArray();
+        foreach (var (a, b, d) in mesh.Triangles)
+        {
+            var p = (mesh.Vertices[a] + mesh.Vertices[b] + mesh.Vertices[d]) * (1 / 3.0);
+            double x = p.X * c - p.Y * s, y = p.X * s + p.Y * c;
+            for (var i = -4; i <= 4; i++) for (var j = -4; j <= 4; j++)
+            {
+                int u = (int)(150 + x * 6) + i, v = (int)(280 - p.Z * 8) + j;
+                if (y > near[v * 300 + u] + 0.01) continue;
+                near[v * 300 + u] = y;
+                var at = (v * 300 + u) * 4;
+                (px[at], px[at + 1], px[at + 2], px[at + 3]) = p.X > 7.3 ? ((byte)30, (byte)30, (byte)210, (byte)255) : ((byte)200, (byte)90, (byte)30, (byte)255);
+            }
+        }
+        // Drawn 6 wide to 8 tall above, to keep it in the frame; the model gets the same proportions.
+        var wide = new Sculpt.Mesh();
+        wide.Vertices.AddRange(mesh.Vertices.Select(v => new Sculpt.V(v.X, v.Y, v.Z * 8 / 6)));
+        wide.Triangles.AddRange(mesh.Triangles);
+        return (wide, new PictureColors.Image(px, 300, 300));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    [InlineData(-40)]
+    public void A_picture_from_an_angle_puts_its_colours_in_the_right_place(int degrees)
+    {
+        var (mesh, picture) = Seen(degrees);
+        var turn = PictureColors.ViewTurn(mesh, picture);
+        Assert.InRange(turn, degrees - 4, degrees + 4);
+        List<PictureColors.Rgb> palette = [new(30, 90, 200), new(210, 30, 30)];
+        // How much of the arm the picture shows came out red.
+        double Red(double from)
+        {
+            var slot = PictureColors.Paint(mesh, picture, palette, 0, turn: from);
+            double r = degrees * Math.PI / 180, red = 0, all = 0;
+            for (var t = 0; t < slot.Length; t++)
+            {
+                var (a, b, c) = mesh.Triangles[t];
+                V3(a, b, c, out var mid, out var n);
+                if (mid.X < 9 || n.X * -Math.Sin(r) + n.Y * -Math.Cos(r) < 0.5) continue;
+                all++;
+                if (slot[t] == 2) red++;
+            }
+            return red / all;
+        }
+        void V3(int a, int b, int c, out Sculpt.V mid, out Sculpt.V n)
+        {
+            Sculpt.V pa = mesh.Vertices[a], pb = mesh.Vertices[b], pc = mesh.Vertices[c];
+            mid = (pa + pb + pc) * (1 / 3.0);
+            n = (pb - pa).Cross(pc - pa).Normal;
+        }
+        Assert.True(Red(turn) > 0.9, $"red: {Red(turn):P0}");
+    }
+
+    /// <summary>What the picture never saw carries on in the colour it has round its edge, not in the biggest colour of its front.</summary>
+    [Fact]
+    public void The_unseen_back_takes_the_colour_of_the_sides()
+    {
+        var ball = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.5));
+        var img = Picture(200, 200, (x, y) =>
+        {
+            var r = Math.Sqrt((x - 100) * (x - 100) + (y - 100) * (y - 100));
+            return r > 80 ? ((byte)0, (byte)0, (byte)0, (byte)0) : r < 62 ? ((byte)235, (byte)235, (byte)235, (byte)255) : ((byte)230, (byte)110, (byte)30, (byte)255);
+        });
+        var palette = PictureColors.MainColors(img, 4).Select(c => c.Color).ToList();
+        Assert.True(palette[0].B > 150, "the white is the bigger colour");
+        var slot = PictureColors.Paint(ball, img, palette, 0);
+        var back = Enumerable.Range(0, slot.Length).Where(t => ball.Vertices[ball.Triangles[t].A].Y > 7).ToList();
+        Assert.All(back, t => Assert.Equal(2, slot[t]));
+    }
+
+    [Fact]
+    public void A_round_model_or_a_poor_likeness_is_taken_as_seen_from_the_front()
+    {
+        var ball = Sculpt.Build(Sculpt.Parse((JsonArray)JsonNode.Parse("""[{"type":"sphere","center":[0,0,10],"radius":10}]""")!, 0, false, 0.5));
+        Assert.Equal(0, PictureColors.ViewTurn(ball, Picture(200, 200, (x, y) =>
+            (x - 100) * (x - 100) + (y - 100) * (y - 100) > 80 * 80 ? ((byte)0, (byte)0, (byte)0, (byte)0) : ((byte)200, (byte)200, (byte)200, (byte)255))));
+    }
+
+    /// <summary>A real model and its picture, painted as before and as now (FORGECONTROL_TURN_LIVE = the model's path without .stl; skipped without it).</summary>
+    [Fact]
+    public void A_real_model_painted_both_ways()
+    {
+        if (Environment.GetEnvironmentVariable("FORGECONTROL_TURN_LIVE") is not { Length: > 0 } stem) return;
+        var mesh = Sculpt.ReadStl(stem + ".stl");
+        var cut = PictureColors.Load(stem + "-cutout.png");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var turn = PictureColors.ViewTurn(mesh, cut);
+        var text = $"turn {turn} in {watch.ElapsedMilliseconds} ms: match {PictureColors.FrontMatch(mesh, cut):P0} -> {PictureColors.Match(mesh, cut, turn):P0}\n";
+        var palette = PictureColors.MainColors(cut, 4).Select(c => c.Color).ToList();
+        var o = Environment.GetEnvironmentVariable("FORGECONTROL_TURN_OUT")!;
+        List<PictureColors.Rgb> shades = [new(0xE8, 0x78, 0x20), new(0x90, 0x38, 0x20), new(0xE8, 0xE4, 0xE4), new(0x28, 0x26, 0x2A)];
+        text += $"palette {string.Join(" ", palette.Select(p => p.Hex))}; orange to its shade {PictureColors.EdgeSharpness(cut, shades, 0, 1):0.00}, " +
+                $"orange to white {PictureColors.EdgeSharpness(cut, shades, 0, 2):0.00}, orange to black {PictureColors.EdgeSharpness(cut, shades, 0, 3):0.00}\n";
+        foreach (var t in new[] { 0, turn })
+        {
+            var slot = PictureColors.Paint(mesh, cut, palette, turn: t);
+            Sculpt.SavePng(Sculpt.Render(PictureColors.Parts(mesh, slot, palette)), 960, 960, $"{o}-{(t == 0 ? "before" : "after")}.png");
+        }
+        System.IO.File.WriteAllText(o + ".txt", text);
     }
 
     [Fact]

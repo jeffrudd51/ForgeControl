@@ -42,13 +42,13 @@ public class GeneratorServerTests
             Assert.Equal(1, made.Triangles);
             Assert.True(made.Watertight);
 
-            // The front picture alone uses the full model for high, the mini one for normal.
+            // The front picture alone uses the mini model, finer for high.
             await GeneratorServer.ShapeAsync(new GeneratorServer.Config(server.Address, "tok-123"),
                 front, Path.Combine(dir, "one.stl"), 60, 7, false, null, null, null);
             Assert.Equal("mini", server.Body!["model"]!.ToString());
             await GeneratorServer.ShapeAsync(new GeneratorServer.Config(server.Address, "tok-123"),
                 front, Path.Combine(dir, "two.stl"), 60, 7, true, null, null, null);
-            Assert.Equal("full", server.Body!["model"]!.ToString());
+            Assert.Equal("mini", server.Body!["model"]!.ToString());
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -89,6 +89,24 @@ public class GeneratorServerTests
             Assert.Contains("didn't answer", made.Note);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task A_server_without_its_token_is_said_not_passed_over()
+    {
+        var made = await GeneratorServer.MakeAsync(new GeneratorServer.Config("http://127.0.0.1:8090", ""), pcReady: true,
+            () => Task.FromResult(new Generator3D.Made("here.stl", "", 12, true, 1)), "front.png", "fox.stl", 60, 7, true, null, null, null);
+        Assert.Equal("here.stl", made.Stl);
+        Assert.Contains("token isn't saved", made.Note);
+    }
+
+    [Fact]
+    public async Task The_test_tells_a_right_token_from_a_wrong_one()
+    {
+        using var server = new FakeServer("tok");
+        Assert.True(await GeneratorServer.TokenAcceptedAsync(new GeneratorServer.Config(server.Address, "tok")));
+        Assert.False(await GeneratorServer.TokenAcceptedAsync(new GeneratorServer.Config(server.Address, "other")));
+        Assert.False(await GeneratorServer.TokenAcceptedAsync(new GeneratorServer.Config(server.Address, "")));
     }
 
     [Fact]
@@ -243,8 +261,14 @@ public class GeneratorServerTests
                 return;
             }
             GotAuthorization = context.Request.Headers["Authorization"];
-            using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
-                Body = JsonNode.Parse(reader.ReadToEnd()) as JsonObject;
+            string sent;
+            using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) sent = reader.ReadToEnd();
+            if (sent.Length == 0)   // as the real one: the token first, then "no body"
+            {
+                Write(context, GotAuthorization == "Bearer " + _token ? 413 : 401, new JsonObject { ["ok"] = false, ["error"] = "no" });
+                return;
+            }
+            Body = JsonNode.Parse(sent) as JsonObject;
             if (Status != 200)
             {
                 Write(context, Status, new JsonObject { ["ok"] = false, ["error"] = Error });

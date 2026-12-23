@@ -320,7 +320,7 @@ public static class Lithophane
         return new Picture(dst, cols, rows);
     }
 
-    static Picture Load(string photo)
+    internal static Picture Load(string photo)
     {
         var decoder = BitmapDecoder.Create(new Uri(photo), BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         if (decoder.Frames.Count == 0) throw new InvalidOperationException("The picture has no frames.");

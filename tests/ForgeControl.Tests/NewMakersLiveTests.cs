@@ -116,7 +116,7 @@ public class NewMakersLiveTests
             Enumerable.Repeat(Env("FORGECONTROL_CONVERT_FILAMENT")!, colors).ToList(), (Env("FORGECONTROL_CONVERT_HEADS")?.Split(',').Select(int.Parse).Take(colors) ?? Enumerable.Range(0, colors)).ToList(), 4,
             // The painting's bands are whole 0.12 mm layers: the window sets the process and the object to that, as here.
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.2"; }
-            : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; }
+            : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho")) ColorPhoto.BacklitProcess(p); }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
             : what == "holder" ? Generators.LithophaneProcess : null,
             null, CancellationToken.None, workRoot: work, nozzles: Env("FORGECONTROL_CONVERT_HF") != null ? Enumerable.Repeat<Nozzle?>(new Nozzle(0.4, true), 4).ToList() : null,

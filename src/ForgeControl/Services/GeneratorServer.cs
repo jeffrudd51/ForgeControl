@@ -8,8 +8,8 @@ using System.Text.Json.Nodes;
 namespace ForgeControl.Services;
 
 /// <summary>
-/// The 3D generator on another PC or the NAS (the forge-generator app): a bigger graphics card, so it runs the full
-/// Hunyuan3D-2 model, and several views of the same thing. The address and the token are kept in Settings; the token is
+/// The 3D generator on another PC or the NAS (the forge-generator app): it leaves this PC's graphics card free, and it
+/// can take several views of the same thing. The address and the token are kept in Settings; the token is
 /// encrypted with Windows DPAPI for this user and is never written in plain text, logged or shown again.
 /// </summary>
 public static class GeneratorServer
@@ -101,6 +101,26 @@ public static class GeneratorServer
             answer["loaded"]?.ToString(), answer["error"]?.ToString());
     }
 
+    /// <summary>
+    /// Whether the server takes this token. /health asks for none, so a missing or wrong one would only show when a model
+    /// is made: this sends an empty job, which the server refuses either way, with 401 only when the token is wrong.
+    /// </summary>
+    public static async Task<bool> TokenAcceptedAsync(Config config, CancellationToken ct = default)
+    {
+        if (config.Problem != null) return false;
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("ForgeControl");
+        using var request = new HttpRequestMessage(HttpMethod.Post, config.Address + "/shape") { Content = new ByteArrayContent([]) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.Token);
+        try
+        {
+            using var response = await http.SendAsync(request, ct);
+            return response.StatusCode != System.Net.HttpStatusCode.Unauthorized;
+        }
+        catch (HttpRequestException e) { throw new InvalidOperationException($"No answer from {config.Address}: {e.Message}"); }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new InvalidOperationException($"No answer from {config.Address} in 20 seconds."); }
+    }
+
     /// <summary>What the Test button says: "NVIDIA RTX 2000 Ada, 16 GB, 15.5 free".</summary>
     public static string HealthText(Health h) =>
         !h.Ok ? (h.Error is { Length: > 0 } e ? e : "The server answered, but it can't use its graphics card.")
@@ -111,14 +131,15 @@ public static class GeneratorServer
 
     /// <summary>
     /// POST /shape: the pictures, made into the model at <paramref name="outStl"/> with the cut-out picture beside it.
-    /// Several pictures use the model that takes views (mv); otherwise high means the full model and normal the mini one.
+    /// Several pictures use the model that takes views (mv); one uses the mini model, finer for high. Not the full model:
+    /// side by side (2026-12-22, a dragon and a fox, three tries each) the mini one kept closer to the picture every time.
     /// </summary>
     public static async Task<Generator3D.Made> ShapeAsync(Config config, string picture, string outStl, double heightMm, int seed, bool high,
                                                           string? back, string? left, string? right, CancellationToken ct = default)
     {
         if (config.Problem is { } problem) throw new InvalidOperationException(problem);
         var several = new[] { back, left, right }.Any(p => p is { Length: > 0 });
-        var model = several ? "mv" : high ? "full" : "mini";
+        var model = several ? "mv" : "mini";
         var images = new JsonObject { ["front"] = Picture(picture) };
         foreach (var (name, path) in new[] { ("back", back), ("left", left), ("right", right) })
             if (path is { Length: > 0 }) images[name] = Picture(path);
@@ -189,7 +210,9 @@ public static class GeneratorServer
         if (server.Problem is { } problem)
         {
             if (!pcReady) throw new InvalidOperationException(problem + " Or set up the generator on this PC.");
-            return await onThisPc();
+            Log.Warn("3D generator: the server is chosen but not ready, so this PC makes the model: " + problem);
+            var here = await onThisPc();
+            return here with { Note = "The server is chosen but couldn't be used, so this PC made it with its smaller model. " + problem };
         }
         try { return await ShapeAsync(server, picture, outStl, heightMm, seed, high, back, left, right, ct); }
         catch (OperationCanceledException) { throw; }

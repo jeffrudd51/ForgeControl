@@ -520,6 +520,10 @@ The **Claude** button opens a side panel (drag to resize). Claude Code runs loca
 photo folders and the safety rules (it asks before doing anything to a printer).
 
 - Replies stream in. Each command Claude runs is one line you can expand.
+- **Photos**: add them with the camera button, paste them (Ctrl+V) or drop them on the panel. With one real length in the
+  picture (or a store card lying flat: they are all the size of a bank card), Claude works out the other sizes of a part, whatever the angle, and checks the
+  measurements you give against the photo.
+- When Claude designs a part in the Design tab, it gets a picture from four sides after every change, shown in the chat.
 - When Claude needs permission, a card shows the exact command: **Allow**, **Always allow** (saves Claude Code's
   suggested rule) or **Deny**. **Stop** interrupts; **New chat** starts fresh; otherwise the conversation continues
   after a restart.
