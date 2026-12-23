@@ -3,20 +3,20 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
-## 0.1.0-alpha.73: Better color lithophanes, and photos for Claude
+## 0.1.0-alpha.73: Better Color Lithophanes, and Photos for Claude
 
-- **Color lithophanes are smooth.** The first ones were built from small squares with speckled color, and the infill
-  showed through when lit. The white is now one smooth surface that carries the photo's fine detail, like a plain
-  lithophane, over soft-edged colors, and it prints solid. Color photos lit from the front and photo puzzles are unchanged.
-- **Photos in the Claude panel.** Add up to six with the camera button, by pasting or by dropping them in.
-- **Sizes from a photo.** With one known length in the picture, Claude can measure other distances on the same flat
-  surface, and says how sure it is.
+### Highlights
+
+- **Color lithophanes are smooth.** The first ones were built from small squares with speckled color, and the infill showed through when lit. The white is now one smooth surface with the photo's fine detail, like a plain lithophane, over soft-edged colors, and it prints solid.
+- **Photos in the Claude panel.** Add up to six with the camera button, by pasting or by dropping them in. With one known length in the picture, Claude can measure other distances on the same flat surface, and says how sure it is.
 - **Claude sees what it designs.** After each change it gets a picture of the model from four sides, and it can look closer.
-- **Colors land in the right place on models made from a picture.** They are painted from the angle the picture was
-  taken at. One color in light and shade counts as one filament, and the back takes the color at the nearest edge.
-- **3D generator on a server.** Test now checks the token and says if it's missing or wrong. If the token is missing when
-  you make a model, ForgeControl says so. A single picture now always uses the small model, which kept closer to the
-  picture in side-by-side tests.
+
+### Changes and fixes
+
+- A single picture sent to a 3D generator server always uses the small model, which kept closer to the picture in side-by-side tests.
+- **Fixed:** Colors land in the right place on models made from a picture. They are painted from the angle the picture was taken at.
+- **Fixed:** One color in light and shade counts as one filament on those models, and the back takes the color at the nearest edge.
+- **Fixed:** Test for a 3D generator server checks the token too, and a missing token is no longer silent.
 
 ## 0.1.0-alpha.72: ForgeControl Slicer
 
