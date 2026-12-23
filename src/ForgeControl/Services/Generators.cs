@@ -256,7 +256,7 @@ public static class Generators
         catch { }
     }
 
-    static void Set(JsonObject o, string key, string value) =>
+    internal static void Set(JsonObject o, string key, string value) =>
         o[key] = o[key] is JsonArray a && a.Count > 0 ? new JsonArray(a.Select(_ => (JsonNode?)JsonValue.Create(value)).ToArray()) : JsonValue.Create(value);
 
     // ---- the models -----------------------------------------------------------------------------

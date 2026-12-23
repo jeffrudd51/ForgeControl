@@ -138,10 +138,10 @@ public sealed class ColorPhotoMaker : Maker
         var v = N("layer").ToString("0.###", Inv);
         Set(p, "layer_height", v);
         Set(p, "initial_layer_print_height", Stack.FirstLayer.ToString("0.###", Inv));
-        if (_backlit) ColorPhoto.BacklitProcess(p);
+        if (_backlit) ColorPhoto.BacklitProcess(p); else ColorPhoto.FrontlitProcess(p);
     };
 
-    public override Action<string>? AfterJoin => Frame != null ? null : project => Slicer3mf.SetObjectLayerHeight(project, N("layer"), Stack.FirstLayer);
+    public override Action<string>? AfterJoin => Frame != null ? null : project => ColorPhoto.Finish(project, N("layer"));
 
     public override byte[]? ScreenPicture()
     {

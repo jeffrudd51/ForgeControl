@@ -146,6 +146,58 @@ public class GeneratorTests
     }
 
     [Fact]
+    public void A_front_lit_picture_starts_and_stops_fast_and_is_not_ironed_whatever_the_profile()
+    {
+        System.Text.Json.Nodes.JsonObject P(string wall, string acc) => new()
+        {
+            ["ironing_type"] = "top", ["outer_wall_speed"] = new System.Text.Json.Nodes.JsonArray(wall, wall), ["outer_wall_acceleration"] = acc, ["default_acceleration"] = "4000",
+        };
+        var slow = P("40", "1500");
+        ColorPhoto.FrontlitProcess(slow);
+        Assert.Equal("no ironing", slow["ironing_type"]!.ToString());
+        Assert.Equal(new[] { "150", "150" }, slow["outer_wall_speed"]!.AsArray().Select(v => v!.ToString()));
+        Assert.Equal("8000", slow["outer_wall_acceleration"]!.ToString());
+        Assert.Equal("10000", slow["default_acceleration"]!.ToString());
+        // A profile that is faster already keeps its own.
+        var fast = P("200", "9000");
+        ColorPhoto.FrontlitProcess(fast);
+        Assert.Equal(new[] { "200", "200" }, fast["outer_wall_speed"]!.AsArray().Select(v => v!.ToString()));
+        Assert.Equal("9000", fast["outer_wall_acceleration"]!.ToString());
+    }
+
+    [Fact]
+    public void A_color_pictures_stand_is_not_printed_solid()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-3mf-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            {
+                var file = Project(dir);
+                using (var zip = ZipFile.Open(file, ZipArchiveMode.Update))
+                {
+                    XDocument d;
+                    using (var s = zip.GetEntry("Metadata/model_settings.config")!.Open()) d = XDocument.Load(s);
+                    foreach (var v in d.Descendants().Attributes("value").Where(a => a.Value == "lid.stl")) v.Value = "stand.stl";
+                    zip.GetEntry("Metadata/model_settings.config")!.Delete();
+                    using var o = zip.CreateEntry("Metadata/model_settings.config").Open();
+                    d.Save(o);
+                }
+                ColorPhoto.Finish(file, 0.08);
+                using var done = ZipFile.OpenRead(file);
+                var cfg = XDocument.Load(done.GetEntry("Metadata/model_settings.config")!.Open());
+                string? Of(string id, string key) => cfg.Root!.Elements("object").Single(x => x.Attribute("id")!.Value == id).Elements("metadata")
+                    .SingleOrDefault(m => m.Attribute("key")!.Value == key)?.Attribute("value")!.Value;
+                Assert.Equal("15%", Of("6", "sparse_infill_density"));
+                Assert.Equal("5", Of("6", "top_shell_layers"));
+                Assert.Null(Of("2", "sparse_infill_density"));   // the picture stays solid
+                Assert.All(new[] { "2", "4", "6" }, id => Assert.Equal("0.08", Of(id, "layer_height")));
+            }
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void Separate_colour_parts_each_keep_their_own_filament()
     {
         // Colour parts are separate objects (one group each): the command line put all of them on filament 1, which made a

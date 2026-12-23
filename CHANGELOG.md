@@ -3,6 +3,18 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.75: Faster Color Pictures
+
+### Highlights
+
+- **Stands no longer print solid.** A color lithophane's stand came out solid in very thin layers, which added about 4 hours to a big one. It now gets ordinary walls and infill.
+- **Color photos and color puzzles print much faster.** With a fine profile, a 120 × 213 mm color photo with its stand goes from about 13 hours to about 7½.
+
+### Changes and fixes
+
+- Color photos and color puzzles start and stop faster around their tiny dots and are no longer ironed, whatever your profile says. Ironing dragged each color into the ones beside it.
+- Big color photos use slightly bigger dots, up to 0.8 mm. Small ones keep 0.6 mm.
+
 ## 0.1.0-alpha.74: Truer Colors in Lithophanes and Photos
 
 ### Highlights

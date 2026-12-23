@@ -141,6 +141,19 @@ public static class Slicer3mf
         Save(zip, "Metadata/model_settings.config", settings);
     }
 
+    /// <summary>
+    /// Gives the objects with this name (their STL's, or a part's) their own process settings, over the print's.
+    /// </summary>
+    public static void SetObjectSettings(string file, string stl, IReadOnlyDictionary<string, string> settings)
+    {
+        using var zip = ZipFile.Open(file, ZipArchiveMode.Update);
+        var doc = Load(zip, "Metadata/model_settings.config");
+        static string? NameOf(XElement e) => e.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == "name")?.Attribute("value")?.Value;
+        foreach (var obj in doc.Root!.Elements("object").Where(o => o.Elements("part").Prepend(o).Any(e => string.Equals(NameOf(e), stl, StringComparison.OrdinalIgnoreCase))))
+            foreach (var (key, value) in settings) SetMeta(obj, key, value);
+        Save(zip, "Metadata/model_settings.config", doc);
+    }
+
     static void SetMeta(XElement e, string key, string value)
     {
         var md = e.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == key);

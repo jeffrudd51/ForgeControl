@@ -185,8 +185,9 @@ public static class ColorPhoto
         double w = pic.Width >= pic.Height ? s.Size : s.Size * pic.Width / pic.Height;
         double h = pic.Width >= pic.Height ? s.Size * pic.Height / pic.Width : s.Size;
         if (s.Backlit) return WorkBacklit(pic, s, w, h, wantCols);
-        // About 0.6 mm a cell, near the nozzle's line. Finer looked no better drawn from the print file, and took longer.
-        var cols = wantCols ?? Math.Clamp((int)Math.Round(w / 0.6), 16, 500);
+        // About 0.6 mm a cell, near the nozzle's line, and up to 0.8 on a big picture, which is seen from further away and
+        // takes hours: at 213 mm it saved over an hour and looked nearly the same drawn from the print file.
+        var cols = wantCols ?? Math.Clamp((int)Math.Round(w / Math.Clamp(Math.Max(w, h) / 270, 0.6, 0.8)), 16, 500);
         var rows = Math.Clamp((int)Math.Round(cols * h / w), 8, 500);
         var rgb = Average(pic, cols, rows);
         const double even = 2;   // how much an uneven light counts beside a colour that's off; 0, 1 and 6 were worse
@@ -434,6 +435,37 @@ public static class ColorPhoto
         // It lies flat on a white sheet, so it needs no brim, which would take the tower's room on the plate.
         if (brim != null) p["brim_type"] = brim; else p.Remove("brim_type");
         if (width != null) p["brim_width"] = width; else p.Remove("brim_width");
+    }
+
+    /// <summary>
+    /// The last edits to the project: the layers the colours were worked out in, and for a back-lit picture's stand
+    /// ordinary walls and infill. No light goes through it, and solid in 0.08 mm layers it took four hours.
+    /// </summary>
+    public static void Finish(string project, double layer)
+    {
+        Slicer3mf.SetObjectLayerHeight(project, layer, Stack.FirstLayer);
+        var skin = Math.Max(3, (int)Math.Ceiling(0.4 / layer - 1e-6)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Slicer3mf.SetObjectSettings(project, "stand.stl", new Dictionary<string, string>
+        {
+            ["sparse_infill_density"] = "15%", ["top_shell_layers"] = skin, ["bottom_shell_layers"] = skin,
+            ["top_shell_thickness"] = "0", ["bottom_shell_thickness"] = "0", ["outer_wall_speed"] = "100",
+        });
+    }
+
+    /// <summary>
+    /// Process changes for a picture seen in ordinary light, on its own or on a puzzle. It is half a million short moves
+    /// round tiny dots, so how fast the head starts and stops sets the time, and a slow profile's gentle outer walls are
+    /// lost on dots inside the picture. No ironing: it took an hour and a half on a 120 × 213 mm picture and drags each
+    /// colour into the ones beside it.
+    /// </summary>
+    public static void FrontlitProcess(System.Text.Json.Nodes.JsonObject p)
+    {
+        Generators.Set(p, "ironing_type", "no ironing");
+        foreach (var (key, least) in new[] { ("outer_wall_speed", 150), ("outer_wall_acceleration", 8000), ("inner_wall_acceleration", 10000), ("default_acceleration", 10000) })
+        {
+            var now = p[key] is System.Text.Json.Nodes.JsonArray { Count: > 0 } a ? a[0]?.ToString() : p[key]?.ToString();
+            if (!double.TryParse(now, System.Globalization.CultureInfo.InvariantCulture, out var v) || v < least) Generators.Set(p, key, least.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
     }
 
     // ---- the parts ---------------------------------------------------------------------------------------------

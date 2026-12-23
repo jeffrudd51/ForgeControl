@@ -356,7 +356,9 @@ public class ColorPhotoTests
             enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(n, n, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, n * 4)));
             using (var f = File.Create(photo)) enc.Save(f);
             var (_, plan) = ColorPhoto.Build(photo, Spec(false, 210));
-            Assert.InRange(plan.Width / plan.Cols, 0.55, 0.65);   // it was 1.7 mm on a photo this size
+            Assert.InRange(plan.Width / plan.Cols, 0.74, 0.82);   // it was 1.7 mm on a photo this size
+            var small = ColorPhoto.Work(photo, Spec(false, 100));
+            Assert.InRange(small.Width / small.Cols, 0.57, 0.63);
             // Cyan and magenta dots avoid each other: together less often than chance would have it.
             var (c, m) = (plan.ColorLayers[0], plan.ColorLayers[1]);
             double cells = plan.Rows * plan.Cols, low = c.Cast<int>().Min(), lowM = m.Cast<int>().Min();

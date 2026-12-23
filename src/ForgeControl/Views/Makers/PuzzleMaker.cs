@@ -134,7 +134,7 @@ public sealed class PuzzleMaker : Maker
     public override Action<JsonObject>? ProcessTweak => Kind switch
     {
         // Each color is whole layers of the height chosen here: the process (and the object) must use it too.
-        "color" => LayerTweak(N("layer")),
+        "color" => LayerTweak(N("layer")) + ColorPhoto.FrontlitProcess,
         // A lithophane wants solid pieces all the way through, no shells, as the lithophane tile prints.
         // No brim: it would join the pieces.
         "gray" => p => { Generators.LithophaneProcess(p); Set(p, "brim_type", "no_brim"); },
