@@ -177,6 +177,8 @@ public sealed class PuzzleMaker : Maker
             color ? N("thick") : N("dark"), inks, N("light"), ShapeOf(_shape) == "round", N("gap"), _tray.IsChecked == true, (int)N("seed"));
     }
 
+    public override byte[]? ScreenPicture() => Kind == "color" ? PaintingMaker.Alone(LookFor(Spec()).Look) : null;
+
     public override List<GeneratedPart> Parts() => Plan()();
 
     public override Task<List<GeneratedPart>> PartsToSliceAsync()
@@ -235,6 +237,13 @@ public sealed class PuzzleMaker : Maker
     /// <summary>The photo beside the puzzle's look (colors as they mix, or the lithophane against a light) with its cuts.</summary>
     internal static byte[] PreviewFor(PhotoPuzzle.Spec s)
     {
+        var picture = TextMesh.OnSta(() => { var p = Lithophane.Bitmap(Lithophane.LoadTurned(s.Photo, s.Turn)); p.Freeze(); return p; });
+        return PaintingMaker.SideBySide(picture, LookFor(s).Look);
+    }
+
+    /// <summary>The puzzle's look with its cuts.</summary>
+    static (FilamentPainting.Look Look, Puzzle.Spec Cut) LookFor(PhotoPuzzle.Spec s)
+    {
         FilamentPainting.Look look;
         double w, d;
         if (s.Picture == PhotoPuzzle.Kind.Color)
@@ -253,8 +262,7 @@ public sealed class PuzzleMaker : Maker
         }
         var (a, b) = PhotoPuzzle.Grid(w, d, s.Pieces);
         var cut = new Puzzle.Spec(w, d, a, b, s.Round, s.Thick, s.Gap, Seed: s.Seed);
-        var picture = TextMesh.OnSta(() => { var p = Lithophane.Bitmap(Lithophane.LoadTurned(s.Photo, s.Turn)); p.Freeze(); return p; });
-        return PaintingMaker.SideBySide(picture, WithCuts(look, cut));
+        return (WithCuts(look, cut), cut);
     }
 
     /// <summary>The photo in shades of grey, as the lithophane shows it against a light.</summary>

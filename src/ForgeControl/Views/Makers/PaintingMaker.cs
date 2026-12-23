@@ -259,22 +259,32 @@ public sealed class PaintingMaker : Maker
     {
         const int W = 760, H = 420, pad = 14;
         var left = new Rect(pad, pad, (W - 3 * pad) / 2.0, H - 2 * pad);
-        var right = new Rect(left.Right + pad, pad, left.Width, H - 2 * pad);
+        return Draw(W, H, (picture, left), (Bitmap(looks), new Rect(left.Right + pad, pad, left.Width, H - 2 * pad)));
+    }
+
+    /// <summary>Only how the printed layers will look: the picture for the printer's screen.</summary>
+    internal static byte[] Alone(FilamentPainting.Look looks) => Draw(480, 480, (Bitmap(looks), new Rect(16, 16, 448, 448)));
+
+    static BitmapSource Bitmap(FilamentPainting.Look looks)
+    {
+        var bgra = new byte[looks.Rgba.Length];
+        for (var i = 0; i < bgra.Length; i += 4)
+        {
+            bgra[i] = looks.Rgba[i + 2];
+            bgra[i + 1] = looks.Rgba[i + 1];
+            bgra[i + 2] = looks.Rgba[i];
+            bgra[i + 3] = looks.Rgba[i + 3];
+        }
+        return BitmapSource.Create(looks.Width, looks.Height, 96, 96, PixelFormats.Bgra32, null, bgra, looks.Width * 4);
+    }
+
+    static byte[] Draw(int W, int H, params (ImageSource Image, Rect Area)[] images)
+    {
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, W, H));
-            DrawFitted(dc, picture, left);
-            var bgra = new byte[looks.Rgba.Length];
-            for (var i = 0; i < bgra.Length; i += 4)
-            {
-                bgra[i] = looks.Rgba[i + 2];
-                bgra[i + 1] = looks.Rgba[i + 1];
-                bgra[i + 2] = looks.Rgba[i];
-                bgra[i + 3] = looks.Rgba[i + 3];
-            }
-            var preview = BitmapSource.Create(looks.Width, looks.Height, 96, 96, PixelFormats.Bgra32, null, bgra, looks.Width * 4);
-            DrawFitted(dc, preview, right);
+            foreach (var (image, area) in images) DrawFitted(dc, image, area);
         }
         var rt = new RenderTargetBitmap(W, H, 96, 96, PixelFormats.Pbgra32);
         rt.Render(visual);

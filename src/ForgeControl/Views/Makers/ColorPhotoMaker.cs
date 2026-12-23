@@ -70,7 +70,7 @@ public sealed class ColorPhotoMaker : Maker
         for (var i = 0; i < 4; i++)
         {
             _pictureRows.AddRange(_fils.Add(Names[i], Ideal[i], Row).Rows);
-            _pictureRows.AddRange(Num($"{Names[i]} see-through", $"see{i}", i == 0 ? (_backlit ? 0.8 : 1.0) : 1.2, 0.2, 6, 0.1, "0.0"));
+            _pictureRows.AddRange(Num($"{Names[i]} see-through", $"see{i}", _backlit ? ColorPhoto.LitSeeThrough[i] : i == 0 ? 1.0 : 1.2, _backlit ? 0.1 : 0.2, 6, _backlit ? 0.05 : 0.1, _backlit ? "0.00" : "0.0"));
             _see.Add(SliderOf($"see{i}"));
         }
         if (!_backlit) return;
@@ -142,6 +142,13 @@ public sealed class ColorPhotoMaker : Maker
     };
 
     public override Action<string>? AfterJoin => Frame != null ? null : project => Slicer3mf.SetObjectLayerHeight(project, N("layer"), Stack.FirstLayer);
+
+    public override byte[]? ScreenPicture()
+    {
+        if (Frame != null || _photo is not { Length: > 0 } photo || !File.Exists(photo)) return null;
+        var spec = Spec();
+        return PaintingMaker.Alone(ColorPhoto.Looks(ColorPhoto.Work(photo, spec, 160), spec));
+    }
 
     public override List<GeneratedPart> Parts()
     {

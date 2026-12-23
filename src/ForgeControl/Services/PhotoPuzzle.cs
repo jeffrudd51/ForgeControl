@@ -6,7 +6,7 @@ namespace ForgeControl.Services;
 
 /// <summary>
 /// A jigsaw puzzle with a photo on it. In color, the top is the color photo's layers (white, cyan, magenta and yellow,
-/// <see cref="ColorPhoto"/>), cut through with the pieces. In black and white, each piece is a lithophane: thick where
+/// <see cref="ColorPhoto"/>) over the pieces. In black and white, each piece is a lithophane: thick where
 /// the photo is dark, thin where it is light, so the photo shows when the puzzle is held up to a light. The puzzle takes
 /// the photo's shape, landscape or portrait, and works out how many pieces go across and down.
 /// </summary>
@@ -53,13 +53,13 @@ public static class PhotoPuzzle
     {
         if (!File.Exists(s.Photo)) throw new InvalidOperationException("Choose a photo first.");
         if (s.Longest is < 40 or > 250) throw new InvalidOperationException("The longest side is 40 to 250 mm.");
+        if (s.Picture == Kind.Color) return ColorPieces(s);
         int? cols = null;
         while (true)
         {
-            var (top, w, d, thick) = s.Picture == Kind.Color ? ColorTop(s, cols) : GrayTop(s, cols);
-            var (across, back) = Grid(w, d, s.Pieces);
-            var cut = new Puzzle.Spec(w, d, across, back, s.Round, thick, s.Gap, "", "Segoe UI", s.Tray, s.Seed);
-            var parts = Puzzle.Make(cut, top);
+            var (top, w, d, thick) = GrayTop(s, cols);
+            var cut = CutFor(s, w, d, thick);
+            var parts = Puzzle.Make(cut, pieces => Cut(pieces, top));
             var tris = parts.Sum(p => p.Mesh.Triangles);
             // A busy photo on a big puzzle makes a file too big to work with: worked again a little coarser.
             if (tris <= MostTriangles || top.Cols <= 60) return (parts, cut);
@@ -67,8 +67,17 @@ public static class PhotoPuzzle
         }
     }
 
-    /// <summary>The color photo's layers, as thick as the puzzle: white behind, the colors on top, a flat face.</summary>
-    static (Top Top, double W, double D, double Thick) ColorTop(Spec s, int? cols)
+    static Puzzle.Spec CutFor(Spec s, double w, double d, double thick)
+    {
+        var (across, back) = Grid(w, d, s.Pieces);
+        return new Puzzle.Spec(w, d, across, back, s.Round, thick, s.Gap, "", "Segoe UI", s.Tray, s.Seed);
+    }
+
+    /// <summary>
+    /// White pieces the full thickness, and the color photo's colors over the whole puzzle as parts that only color what
+    /// is inside them: the pieces' edges stay clean and the gaps open, however fine the photo is.
+    /// </summary>
+    static (List<GeneratedPart> Parts, Puzzle.Spec Cut) ColorPieces(Spec s)
     {
         var ink = s.Inks ?? throw new InvalidOperationException("Pick the four filaments first.");
         // The white is whole layers too, so white and the most of all three colors fit in the thickness asked.
@@ -79,12 +88,15 @@ public static class PhotoPuzzle
         if (Stack.Z(under, lh, Stack.FirstLayer) < 0.8 - 1e-6)
             throw new InvalidOperationException($"A puzzle {s.Thick:0.0} mm thick has no room for that much color: make it thicker, or use less of each color.");
         var spec = ink with { Size = s.Longest, Turn = s.Turn, Backlit = false, WhiteMin = white, WhiteMax = white, Stand = false };
-        var plan = ColorPhoto.Work(s.Photo, spec, cols);
-        var cell = plan.Width / plan.Cols;
-        var bands = ColorPhoto.Bands(plan, spec);
-        var layers = bands.Max(b => Max(b.Hi));
-        var top = new Top(plan.Rows, plan.Cols, cell, spec.LayerHeight, Stack.FirstLayer, bands);
-        return (top, plan.Width, plan.Rows * cell, top.Z(layers));
+        var plan = ColorPhoto.Work(s.Photo, spec);
+        var thick = ColorPhoto.Thickness(plan, spec);
+        var cut = CutFor(s, plan.Width, plan.Height, thick);
+        return (Puzzle.Make(cut, pieces =>
+        {
+            var white = new Mesh();
+            CityMap.Stand(white, pieces, 0, thick);
+            return [new("white", white, 1, "puzzle"), .. ColorPhoto.Inks(plan, spec, 0, 0).Select(c => new GeneratedPart(c.Name, c.Mesh, c.Filament, "puzzle") { Paints = true })];
+        }), cut);
     }
 
     /// <summary>One filament, as thick as the photo is dark: a lithophane cut into pieces.</summary>
@@ -108,13 +120,6 @@ public static class PhotoPuzzle
             hi[r, c] = (int)Math.Round((s.Thin + (s.Thick - s.Thin) * (1 - lum)) / GrayUnit);
         }
         return (new Top(rows, cols, cell, GrayUnit, GrayUnit, [("puzzle", 1, lo, hi)]), w, rows * cell, s.Thick);
-    }
-
-    static int Max(int[,] a)
-    {
-        var m = 0;
-        foreach (var v in a) m = Math.Max(m, v);
-        return m;
     }
 
     // ---- cutting the bands into pieces ----------------------------------------------------------------------------

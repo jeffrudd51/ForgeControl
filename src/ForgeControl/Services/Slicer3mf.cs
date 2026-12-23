@@ -17,8 +17,11 @@ public static class Slicer3mf
     /// Joins the objects of each group (<paramref name="groupFor"/>(the STL's name)) into the group's first one, as
     /// parts in the same places they were made in (each STL keeps its own coordinates), and gives each part a filament:
     /// <paramref name="extruderFor"/>(the STL's name) → 1-based. Objects of other groups stay separate.
+    /// The parts go in the order of <paramref name="orderFor"/>: where two overlap, the slicer gives the plastic to the
+    /// later one. A part that <paramref name="paints"/> only colours what's inside it (a modifier).
     /// </summary>
-    public static void JoinAsParts(string file, Func<string, string> groupFor, Func<string, int> extruderFor)
+    public static void JoinAsParts(string file, Func<string, string> groupFor, Func<string, int> extruderFor,
+                                   Func<string, int>? orderFor = null, Func<string, bool>? paints = null)
     {
         using var zip = ZipFile.Open(file, ZipArchiveMode.Update);
         var model = Load(zip, "3D/3dmodel.model");
@@ -35,7 +38,7 @@ public static class Slicer3mf
             .SelectMany(mi => mi.Elements("metadata")).Where(m => m.Attribute("key")?.Value == "object_id")
             .Select(m => m.Attribute("value")?.Value).ToHashSet() ?? new HashSet<string?>();
         foreach (var group in objects.GroupBy(x => groupFor(NameOf(x.Cfg!))))
-            Join(model, settings, group.OrderBy(x => onFirst.Contains(x.Obj.Attribute("id")?.Value) ? 0 : 1).Select(x => x.Obj).ToList(), cfgObjects, extruderFor, file);
+            Join(model, settings, group.OrderBy(x => onFirst.Contains(x.Obj.Attribute("id")?.Value) ? 0 : 1).Select(x => x.Obj).ToList(), cfgObjects, extruderFor, file, orderFor, paints);
         // Parts laid out apart can land on a plate of their own (two 150 mm parts don't fit side by side): once they are
         // joined, that plate is empty, and the slicer refuses to slice an empty plate.
         foreach (var plate in settings.Root!.Elements("plate").Skip(1).Where(p => !p.Elements("model_instance").Any()).ToList()) plate.Remove();
@@ -44,12 +47,25 @@ public static class Slicer3mf
         Save(zip, "Metadata/model_settings.config", settings);
     }
 
-    static void Join(XDocument model, XDocument settings, List<XElement> objects, List<XElement> cfgObjects, Func<string, int> extruderFor, string file)
+    static void Join(XDocument model, XDocument settings, List<XElement> objects, List<XElement> cfgObjects, Func<string, int> extruderFor, string file,
+                     Func<string, int>? orderFor, Func<string, bool>? paints)
     {
         var keep = objects[0];
         var keepId = keep.Attribute("id")!.Value;
         var build = model.Root!.Element(Core + "build")!;
         var keepCfg = cfgObjects.First(o => o.Attribute("id")!.Value == keepId);
+
+        // The slicer set each one down on the plate by itself, so one that starts higher up (the colours on a puzzle) was
+        // lowered: joined, they all take the place of the lowest, or the rest would go through the plate.
+        XElement? ItemOf(XElement o) => build.Elements(Core + "item").FirstOrDefault(i => i.Attribute("objectid")?.Value == o.Attribute("id")!.Value);
+        static double? Height(XElement? item) => item?.Attribute("transform")?.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: 12 } t
+            && double.TryParse(t[11], NumberStyles.Float, CultureInfo.InvariantCulture, out var z) ? z : null;
+        if (objects.Max(o => Height(ItemOf(o))) is { } up && ItemOf(keep) is { } own && Height(own) is { } was && up > was)
+        {
+            var t = own.Attribute("transform")!.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            t[11] = up.ToString("R", CultureInfo.InvariantCulture);
+            own.SetAttributeValue("transform", string.Join(' ', t));
+        }
 
         foreach (var other in objects.Skip(1))
         {
@@ -72,13 +88,28 @@ public static class Slicer3mf
                 .Remove();
         }
 
+        static string NameOf(XElement part) => part.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == "name")?.Attribute("value")?.Value ?? "";
+        // The one that was on the first plate gave the object its place; the parts themselves go in the order asked.
+        if (orderFor != null && objects.Count > 1)
+        {
+            var parts = keepCfg.Elements("part").OrderBy(p => orderFor(NameOf(p))).ToList();
+            parts.Remove();
+            keepCfg.Add(parts);
+            var rank = parts.Select((p, i) => (Id: p.Attribute("id")?.Value ?? "", i)).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First().i);
+            var all = keep.Element(Core + "components")!;
+            var components = all.Elements(Core + "component").OrderBy(c => rank.GetValueOrDefault(c.Attribute("objectid")?.Value ?? "", int.MaxValue)).ToList();
+            components.Remove();
+            all.Add(components);
+        }
+
         // Each part's filament; the object takes the first part's (a one-part object is listed with the object's).
         string? first = null;
         foreach (var part in keepCfg.Elements("part"))
         {
-            var name = part.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == "name")?.Attribute("value")?.Value ?? "";
+            var name = NameOf(part);
             var ext = Math.Max(1, extruderFor(name)).ToString();
-            first ??= ext;
+            if (paints?.Invoke(name) == true) part.SetAttributeValue("subtype", "modifier_part");
+            else first ??= ext;
             SetExtruder(part, ext);
         }
         if (first != null) SetExtruder(keepCfg, first);

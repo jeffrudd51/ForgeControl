@@ -3,6 +3,22 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.74: Truer Colors in Lithophanes and Photos
+
+### Highlights
+
+- **Color lithophanes no longer come out dark and red.** The tool laid down far too much magenta and yellow. It now uses strengths based on published measurements of a cyan, magenta and yellow set with a light behind it.
+- **Smoother skin tones.** Between two layers, a lithophane's color is blended in fine lines instead of changing in patches.
+- **Sharper color photos and color puzzles.** Big pictures keep their fine dots. Before, the dots grew with the picture. A big color photo takes longer to print: about 7 hours instead of 5 at 120 × 213 mm.
+
+### Changes and fixes
+
+- Color lithophane: the see-through settings go in finer steps. If you set your own, check them against the new ones.
+- Color photos: cyan and magenta dots sit beside each other more often than on top of each other, so there are fewer dark specks.
+- Color puzzles: the color is laid over whole white pieces, so it can't fill the gaps between them.
+- The printer's screen shows the actual picture for color photos, color lithophanes and color puzzles.
+- **Fixed:** Parts joined into one object keep their order and stand on the plate, whichever one the slicer placed first.
+
 ## 0.1.0-alpha.73: Better Color Lithophanes, and Photos for Claude
 
 ### Highlights

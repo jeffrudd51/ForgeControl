@@ -96,11 +96,20 @@ public class PhotoPuzzleTests
             Assert.InRange(b.Y1 - b.Y0, 61.5, 63.5);
             Assert.InRange(b.Z1, 2.5, 3.001);
             Assert.Equal(0, b.Z0, 3);
-            // Every piece is one solid of its own, colors and all: none of the colors bridges a gap.
-            Assert.Equal(Puzzle.Pieces(cut), Solids(puzzle));
-            // Red on the left takes magenta and yellow, blue on the right cyan and magenta: cyan sits right of yellow.
-            double MidX(string name) => parts.Single(p => p.Name == name).Mesh.Faces.SelectMany(t => t).Average(v => v.X);
-            Assert.True(MidX("color1") > MidX("color3") + 10);
+            // Every piece is one solid of its own, and the only plastic: the colors only color it, so none can bridge a gap.
+            Assert.Equal(Puzzle.Pieces(cut), Solids([parts[0].Mesh]));
+            Assert.Equal(new[] { "color1", "color2", "color3" }, parts.Where(p => p.Paints).Select(p => p.Name));
+            // They color from the flat face down, never as deep as the plate.
+            foreach (var c in parts.Where(p => p.Paints))
+            {
+                var z = Box([c.Mesh]);
+                Assert.Equal(b.Z1, z.Z1, 3);
+                Assert.True(z.Z0 > 0.8, $"{c.Name} reaches {z.Z0}");
+            }
+            // Red on the left takes yellow, blue on the right takes none (black at the bottom takes it all the way across).
+            var yellow = parts.Single(p => p.Name == "color3").Mesh.Faces.SelectMany(t => t).Where(v => v.Z < b.Z1 - 0.06 && v.Y > cut.Deep * 0.6).ToList();
+            var (left, right) = (yellow.Count(v => v.X < cut.Wide / 3), yellow.Count(v => v.X > cut.Wide * 2 / 3));
+            Assert.True(left > 100 && left > 4 * right, $"yellow: {left} on the left, {right} on the right");
         }
         finally { Directory.Delete(dir, true); }
     }

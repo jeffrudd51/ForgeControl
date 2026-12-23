@@ -128,6 +128,8 @@ public abstract class Maker
     public virtual IReadOnlyList<Color>? FilamentColors => null;
     /// <summary>After the parts are joined into one object: a last edit to the project file (filament painting's layer height).</summary>
     public virtual Action<string>? AfterJoin => null;
+    /// <summary>A PNG for the printer's screen, or null to draw the parts (a photo's colours lie on each other: drawn, they'd be one flat colour).</summary>
+    public virtual byte[]? ScreenPicture() => null;
 
     // ---- what a maker does -------------------------------------------------------------------
 

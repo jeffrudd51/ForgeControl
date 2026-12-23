@@ -379,7 +379,7 @@ public partial class GeneratorWindow : Window, IMakerHost
             else
             {
                 _made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
-                                                    p.Tools.Count, tweak, status, CancellationToken.None, PartColors(), colourHex, NozzleSetup.Of(p), afterJoin: _maker.AfterJoin);
+                                                    p.Tools.Count, tweak, status, CancellationToken.None, PartColors(), colourHex, NozzleSetup.Of(p), afterJoin: _maker.AfterJoin, screen: _maker.ScreenPicture());
             }
             var supports = _maker.SupportsNote(parts);
             var generatorNote = _maker.GeneratorNote.Length > 0 ? " " + _maker.GeneratorNote : "";

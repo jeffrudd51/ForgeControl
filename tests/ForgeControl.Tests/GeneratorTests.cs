@@ -110,6 +110,42 @@ public class GeneratorTests
     }
 
     [Fact]
+    public void Joined_parts_go_in_the_order_asked_stand_on_the_plate_and_colouring_ones_add_no_plastic()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-3mf-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Project(dir);
+            XNamespace c = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
+            // As the slicer lays them out: the colour (box.stl here, first in the file) starts 2.52 mm up, so it was lowered.
+            using (var zip = ZipFile.Open(file, ZipArchiveMode.Update))
+            {
+                XDocument m;
+                using (var s = zip.GetEntry("3D/3dmodel.model")!.Open()) m = XDocument.Load(s);
+                foreach (var (item, t) in m.Descendants(c + "item").Zip(["1 0 0 0 1 0 0 0 1 10 20 -2.52", "1 0 0 0 1 0 0 0 1 90 20 0", "1 0 0 0 1 0 0 0 1 50 90 0"]))
+                    item.SetAttributeValue("transform", t);
+                zip.GetEntry("3D/3dmodel.model")!.Delete();
+                using var o = zip.CreateEntry("3D/3dmodel.model").Open();
+                m.Save(o);
+            }
+            Slicer3mf.JoinAsParts(file, n => n == "lid.stl" ? "lid" : "puzzle", n => n == "box.stl" ? 2 : 1, n => n == "label.stl" ? 0 : 1, n => n == "box.stl");
+
+            using var done = ZipFile.OpenRead(file);
+            var model = XDocument.Load(done.GetEntry("3D/3dmodel.model")!.Open());
+            var joined = model.Descendants(c + "object").Single(o => o.Descendants(c + "component").Count() == 2);
+            Assert.Equal(new[] { "3", "1" }, joined.Descendants(c + "component").Select(x => x.Attribute("objectid")!.Value));
+            Assert.Equal(new[] { "1 0 0 0 1 0 0 0 1 10 20 0", "1 0 0 0 1 0 0 0 1 50 90 0" }, model.Descendants(c + "item").Select(i => i.Attribute("transform")!.Value));
+            var cfg = XDocument.Load(done.GetEntry("Metadata/model_settings.config")!.Open());
+            var obj = cfg.Root!.Elements("object").Single(o => o.Elements("part").Count() == 2);
+            string Ext(XElement e) => e.Elements("metadata").Single(m => m.Attribute("key")!.Value == "extruder").Attribute("value")!.Value;
+            Assert.Equal(new[] { ("3", "1", null), ("1", "2", "modifier_part") }, obj.Elements("part").Select(p => (p.Attribute("id")!.Value, Ext(p), p.Attribute("subtype")?.Value)));
+            Assert.Equal("1", Ext(obj));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void Separate_colour_parts_each_keep_their_own_filament()
     {
         // Colour parts are separate objects (one group each): the command line put all of them on filament 1, which made a

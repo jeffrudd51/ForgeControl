@@ -24,6 +24,7 @@ public class NewMakersLiveTests
     [InlineData("adapter")]
     [InlineData("painting")]
     [InlineData("colorphoto")]
+    [InlineData("colorphoto-213-phone")]
     [InlineData("colorlitho")]
     [InlineData("colorlitho-100")]
     [InlineData("colorlitho-100-tall")]
@@ -36,6 +37,7 @@ public class NewMakersLiveTests
     [InlineData("colorlitho-100-phone")]   // 56 x 100 mm, a phone's portrait photo
     [InlineData("colorlitho-140-phone")]
     [InlineData("colorlitho-180-phone")]
+    [InlineData("colorlitho-213-phone")]   // as big as the plain lithophane Jeff liked, 120 x 213 mm
     [InlineData("lightframe")]
     [InlineData("lightframe-small")]
     [InlineData("lightframe-full")]
@@ -83,6 +85,7 @@ public class NewMakersLiveTests
             "adapter" => Mechanical.SpoolAdapter(53, 12, 8, true),
             "painting" => LivePainting(work),
             "colorphoto" => LiveColor(work, false),
+            "colorphoto-213-phone" => LiveColor(work, false, 213, 0, true),
             "colorlitho" => LiveColor(work, true),
             _ when what.StartsWith("colorlitho-") => LiveColor(work, true, int.Parse(what.Split('-')[1]), what.EndsWith("tall") ? 1 : 0, what.EndsWith("phone")),
             "lightframe" => LightFrame.Make(new(144, 108, 3.2)),
@@ -116,12 +119,12 @@ public class NewMakersLiveTests
             Enumerable.Repeat(Env("FORGECONTROL_CONVERT_FILAMENT")!, colors).ToList(), (Env("FORGECONTROL_CONVERT_HEADS")?.Split(',').Select(int.Parse).Take(colors) ?? Enumerable.Range(0, colors)).ToList(), 4,
             // The painting's bands are whole 0.12 mm layers: the window sets the process and the object to that, as here.
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.2"; }
-            : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho")) ColorPhoto.BacklitProcess(p); }
+            : what is "puzzle-color" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho")) ColorPhoto.BacklitProcess(p); }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
             : what == "holder" ? Generators.LithophaneProcess : null,
             null, CancellationToken.None, workRoot: work, nozzles: Env("FORGECONTROL_CONVERT_HF") != null ? Enumerable.Repeat<Nozzle?>(new Nozzle(0.4, true), 4).ToList() : null,
             afterJoin: what == "painting" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.12, 0.2)
-                : what is "colorphoto" or "puzzle-color" || what.StartsWith("colorlitho") ? f => Slicer3mf.SetObjectLayerHeight(f, 0.08, 0.2) : null);
+                : what is "puzzle-color" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? f => Slicer3mf.SetObjectLayerHeight(f, 0.08, 0.2) : null);
         var gcode = File.ReadAllText(print.Gcode);
         if (what.StartsWith("colorlitho"))
         {
@@ -185,15 +188,17 @@ public class NewMakersLiveTests
         });
         // A real photo is far busier than the sweep of colors above.
         if (Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_PHOTO") is { Length: > 0 } real) File.Copy(real, photo, true);
+        double See(int i) => backlit ? ColorPhoto.LitSeeThrough[i] : i == 0 ? 1 : 1.2;
+        // Sunlu's cyan, magenta and yellow.
         var cmy = new[]
         {
-            new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(0, 168, 224), 1.2),
-            new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(224, 30, 140), 1.2),
-            new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(248, 224, 16), 1.2),
+            new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(0, 163, 224), See(1)),
+            new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(197, 46, 121), See(2)),
+            new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(255, 241, 63), See(3)),
         };
-        var white = new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(245, 245, 240), backlit ? 0.8 : 1);
+        var white = new FilamentPainting.Filament(System.Windows.Media.Color.FromRgb(245, 245, 240), See(0));
         return ColorPhoto.Make(photo, new ColorPhoto.Spec(size, turn, 0.08, backlit ? 0.8 : 0.48, cmy, white, backlit,
-            backlit ? 0.6 : 0.8, backlit ? 2.4 : 0.8, true));
+            backlit ? 0.6 : 0.8, backlit ? 3 : 0.8, true));
     }
 
     /// <summary>A small black-to-white picture in the work folder, painted with three filaments.</summary>

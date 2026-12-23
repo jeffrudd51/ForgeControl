@@ -195,19 +195,26 @@ public class ColorPhotoTests
                 foreach (var p in parts)
                 {
                     AssertClosed(p.Mesh, p.Name);
-                    if (backlit) { if (p.Filament != 1) Assert.True(p.Mesh.Faces.SelectMany(t => t).Min(v => v.Z) > 0.2 - 1e-4, $"{p.Name} on the plate"); }
-                    else foreach (var v in p.Mesh.Faces.Where(t => t[0].Z == t[1].Z && t[1].Z == t[2].Z).SelectMany(t => t))
+                    if (p.Filament != 1) Assert.True(p.Mesh.Faces.SelectMany(t => t).Min(v => v.Z) > 0.2 - 1e-4, $"{p.Name} on the plate, backlit {backlit}");
+                }
+                if (!backlit)
+                {
+                    // In ordinary light the face is flat, a whole number of layers above a 0.2 mm first one, and every color
+                    // reaches up to it; where a color has a cell's worth, its underside is a whole number of layers down.
+                    var face = ColorPhoto.Thickness(plan, spec);
+                    var layers = (face - 0.2) / spec.LayerHeight;
+                    Assert.Equal(Math.Round(layers), layers, 2);
+                    foreach (var p in parts.Where(p => p.Filament != 1))
                     {
-                        // On the plate, or on a whole layer above a 0.2 mm first one; the colors never lower than that.
-                        var layers = (v.Z - 0.2) / spec.LayerHeight;
-                        Assert.True(Math.Abs(v.Z) < 1e-4 || v.Z > 0.2 - 1e-4 && Math.Abs(layers - Math.Round(layers)) < 1e-2, $"{p.Name} at {v.Z}");
-                        if (p.Filament != 1) Assert.True(v.Z > 0.2 - 1e-4, $"{p.Name} on the plate, backlit {backlit}");
+                        Assert.Equal(face, p.Mesh.Faces.SelectMany(t => t).Max(v => v.Z), 3);
+                        var deep = (face - p.Mesh.Faces.SelectMany(t => t).Min(v => v.Z)) / spec.LayerHeight;
+                        Assert.Equal(Math.Round(deep), deep, 2);
                     }
                 }
                 // The white on the plate covers the whole picture.
                 var floor = parts.Where(p => p.Filament == 1).SelectMany(p => p.Mesh.Faces).Where(t => t.All(v => Math.Abs(v.Z) < 1e-4))
                     .Sum(t => Math.Abs((t[1].X - t[0].X) * (t[2].Y - t[0].Y) - (t[2].X - t[0].X) * (t[1].Y - t[0].Y)) / 2);
-                Assert.Equal(backlit ? plan.Width * plan.Height : plan.Width * plan.Rows * plan.Width / plan.Cols, floor, 0);
+                Assert.Equal(plan.Width * plan.Height, floor, 0);
                 Assert.Equal(ColorPhoto.Thickness(plan, spec), parts.SelectMany(p => p.Mesh.Faces).SelectMany(t => t).Max(v => v.Z), 3);
             }
         }
@@ -246,14 +253,11 @@ public class ColorPhotoTests
             int At(double mm) => (int)Math.Round(mm / 100 * (plan.Cols - 1));
             // As fine as the plain lithophane, and no steps or speckle: each point is within a hair of the next.
             Assert.True(plan.Width / (plan.Cols - 1) <= 0.45, "0.4 mm points");
-            for (var c = At(2); c < At(46); c++) Assert.InRange(top[r, c + 1] - top[r, c], -0.02, 0.03);
+            for (var c = At(2); c < At(46); c++) Assert.InRange(top[r, c + 1] - top[r, c], -0.05, 0.05);
             // The thin line is there, in the white; the colors under it stay soft.
             Assert.True(top[r, At(50.4)] - top[r, At(47)] > 0.4, "the line shows");
             foreach (var color in plan.Smooth.ColorTops)
                 for (var c = 0; c < plan.Cols - 1; c++) Assert.InRange(color[r, c + 1] - color[r, c], -0.2, 0.2);
-            // Whole colors, no single dots: a colour's layers change only a few times across the slope.
-            foreach (var k in plan.ColorLayers)
-                Assert.InRange(Enumerable.Range(0, plan.Cols - 1).Count(c => k[r, c] != k[r, c + 1]), 0, 24);
             // The white is listed first and is the whole panel, so each color takes its share out of it; none sticks out.
             Assert.Equal(("white", 1), (parts[0].Name, parts[0].Filament));
             Assert.True(parts.Count > 1);
@@ -262,6 +266,68 @@ public class ColorPhotoTests
                 Assert.True(top[rr, c] > plan.Smooth.ColorTops[2][rr, c] + 0.2, "white over every color");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    /// <summary>Tonight's print would have shown pinkish and yellowish patches on the faces: colour one whole layer at a time.</summary>
+    [Fact]
+    public void Between_two_layers_a_back_lit_color_is_blended_in_fine_lines()
+    {
+        var dir = TempDir();
+        try
+        {
+            // One even skin tone, 100 x 50 mm: its colours fall between whole layers.
+            var file = Path.Combine(dir, "skin.png");
+            TextMesh.OnSta(() =>
+            {
+                const int w = 400, h = 200;
+                var px = new byte[w * h * 4];
+                for (var i = 0; i < px.Length; i += 4) { px[i] = 128; px[i + 1] = 158; px[i + 2] = 205; px[i + 3] = 255; }
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4)));
+                using var f = File.Create(file);
+                enc.Save(f);
+                return 0;
+            });
+            var spec = Spec(true, 100);
+            var plan = ColorPhoto.Work(file, spec);
+            var absorb = spec.Colors.Select(f => new double[] { f.Color.R, f.Color.G, f.Color.B }.Select(v => Math.Log(Math.Max(v, 8) / 255) / f.SeeThrough).ToArray()).ToArray();
+            var dark = 0.05 * 255;
+            var want = ColorPhoto.Fit(absorb, new[] { 1, (158 + dark) / (205 + dark), (128 + dark) / (205 + dark) }, spec.Depth, 1);
+            var lines = 0;
+            for (var k = 0; k < 3; k++)
+            {
+                var cells = plan.ColorLayers[k].Cast<int>().ToList();
+                // At most two thicknesses, one layer apart, and on average the colour that was asked for.
+                Assert.InRange(cells.Max() - cells.Min(), 0, 1);
+                Assert.InRange(cells.Average() * spec.LayerHeight - want[k], -0.25 * spec.LayerHeight, 0.25 * spec.LayerHeight);
+                // The lines run along the longer side, all the way: nothing changes along them.
+                for (var c = 1; c < plan.Cols; c++) Assert.Equal(plan.ColorLayers[k][20, 0], plan.ColorLayers[k][20, c]);
+                if (cells.Max() > cells.Min()) lines++;
+            }
+            Assert.True(lines > 0, "the tone falls between layers");
+            // The white evens out the light the lines take: its own thickness changes with them, by no more than about a layer.
+            var white = Enumerable.Range(10, plan.Rows - 20).Select(r => plan.Smooth!.Top[r, 50]).ToList();
+            Assert.InRange(white.Max() - white.Min(), 0, 2 * spec.LayerHeight);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Back_lit_skin_gets_as_little_magenta_and_yellow_as_real_filament_needs()
+    {
+        // With every color at 1.2 mm a cheek got 0.16 mm of magenta and of yellow, and printed red and dark.
+        var see = ColorPhoto.LitSeeThrough;
+        var fils = new[] { Color.FromRgb(0, 163, 224), Color.FromRgb(197, 46, 121), Color.FromRgb(255, 241, 63) };
+        var absorb = fils.Select((c, i) => new double[] { c.R, c.G, c.B }.Select(v => Math.Log(Math.Max(v, 8) / 255) / see[i + 1]).ToArray()).ToArray();
+        // One 0.1 mm layer, lit: magenta lets about 0.63 to 0.69 of the green through, yellow 0.52 to 0.63 of the blue,
+        // cyan 0.53 to 0.57 of the red (the published colors of one and of two layers).
+        Assert.InRange(Math.Exp(absorb[1][1] * 0.1), 0.60, 0.70);
+        Assert.InRange(Math.Exp(absorb[2][2] * 0.1), 0.50, 0.64);
+        Assert.InRange(Math.Exp(absorb[0][0] * 0.1), 0.50, 0.60);
+        var cheek = ColorPhoto.Fit(absorb, [1, 0.80, 0.66], 0.8, 1);
+        Assert.InRange(cheek[1], 0.02, 0.08);
+        Assert.InRange(cheek[2], 0.02, 0.09);
+        Assert.True(cheek[0] < 0.01);
     }
 
     [Fact]
@@ -274,6 +340,37 @@ public class ColorPhotoTests
         Assert.Equal("0", p["top_shell_layers"]!.ToString());
         Assert.Equal("auto_brim", p["brim_type"]!.ToString());
         Assert.False(p.ContainsKey("brim_width"));
+    }
+
+    [Fact]
+    public void In_ordinary_light_a_big_photo_keeps_fine_cells_and_colors_share_the_dark_instead_of_stacking()
+    {
+        var dir = TempDir();
+        try
+        {
+            // One even grey-pink all over: between two whole layers of more than one color.
+            var photo = Path.Combine(dir, "even.png");
+            const int n = 200;
+            var px = Enumerable.Range(0, n * n).SelectMany(_ => new byte[] { 196, 186, 214, 255 }).ToArray();
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(n, n, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, n * 4)));
+            using (var f = File.Create(photo)) enc.Save(f);
+            var (_, plan) = ColorPhoto.Build(photo, Spec(false, 210));
+            Assert.InRange(plan.Width / plan.Cols, 0.55, 0.65);   // it was 1.7 mm on a photo this size
+            // Cyan and magenta dots avoid each other: together less often than chance would have it.
+            var (c, m) = (plan.ColorLayers[0], plan.ColorLayers[1]);
+            double cells = plan.Rows * plan.Cols, low = c.Cast<int>().Min(), lowM = m.Cast<int>().Min();
+            double cs = 0, ms = 0, both = 0;
+            for (var r = 0; r < plan.Rows; r++)
+            for (var k = 0; k < plan.Cols; k++)
+            {
+                bool a = c[r, k] > low, b = m[r, k] > lowM;
+                if (a) cs++; if (b) ms++; if (a && b) both++;
+            }
+            Assert.True(cs > cells * 0.05 && ms > cells * 0.05, $"nothing to blend: {cs}, {ms} of {cells}");
+            Assert.True(both < 0.8 * cs * ms / cells, $"{both} together, {cs * ms / cells:0} by chance");
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
     }
 
     [Fact]

@@ -68,8 +68,8 @@ public static class Puzzle
 
     public static List<GeneratedPart> Make(Spec s) => Make(s, null);
 
-    /// <summary>The puzzle, with a photo on it when <paramref name="top"/> is given (<see cref="PhotoPuzzle"/>).</summary>
-    internal static List<GeneratedPart> Make(Spec s, PhotoPuzzle.Top? top)
+    /// <summary>The puzzle; <paramref name="photo"/> makes the pieces' parts from their outlines instead (<see cref="PhotoPuzzle"/>).</summary>
+    internal static List<GeneratedPart> Make(Spec s, Func<Geometry, List<GeneratedPart>>? photo)
     {
         if (s.Across is < 2 or > 12 || s.Back is < 2 or > 12) throw new InvalidOperationException("A puzzle is 2 to 12 pieces each way.");
         if (s.Wide is < 40 or > 250 || s.Deep is < 40 or > 250) throw new InvalidOperationException("A puzzle is 40 to 250 mm each way.");
@@ -83,14 +83,14 @@ public static class Puzzle
             var board = Board(s, 0, 0, 0);
             var pieces = CityMap.Mix(board, Cuts(s), GeometryCombineMode.Exclude);
             var parts = new List<GeneratedPart>();
-            if (top != null) parts.AddRange(PhotoPuzzle.Cut(pieces, top));
+            if (photo != null) parts.AddRange(photo(pieces));
             else
             {
                 var m = new Mesh();
                 CityMap.Stand(m, pieces, 0, s.Thick);
                 parts.Add(new("puzzle", m, 1, "puzzle"));
             }
-            if (top == null && s.Words.Trim().Length > 0)
+            if (photo == null && s.Words.Trim().Length > 0)
             {
                 var words = Words(s);
                 var on = CityMap.Mix(words, pieces, GeometryCombineMode.Intersect);

@@ -10,7 +10,15 @@ namespace ForgeControl.Services;
 /// One piece of a generated model and the filament (1-based, in the order given) it prints with. Pieces of the same
 /// <c>Group</c> are one object (letters on their plate); different groups print as separate objects (a box and its lid).
 /// </summary>
-public sealed record GeneratedPart(string Name, Mesh Mesh, int Filament = 1, string Group = "main");
+public sealed record GeneratedPart(string Name, Mesh Mesh, int Filament = 1, string Group = "main")
+{
+    /// <summary>
+    /// It adds no plastic: whatever of its group's other parts lies inside it prints with its filament (the slicer's
+    /// modifier). Its group needs an ordinary part before it. A photo on puzzle pieces is made this way, so the colour
+    /// needn't be cut along every piece and can't fill the gaps between them.
+    /// </summary>
+    public bool Paints { get; init; }
+}
 
 /// <summary>A generated model, sliced and ready: the gcode for the printer, the slicer project to tweak it, the estimates.
 /// <paramref name="PauseMinutes"/> is when a stitched flip print pauses to let the user turn the model over.</summary>
@@ -54,7 +62,7 @@ public static class Generators
                                                        IReadOnlyList<System.Windows.Media.Color>? colors = null,
                                                        IReadOnlyList<string>? filamentColours = null,
                                                        IReadOnlyList<Nozzle?>? nozzles = null, Action<string>? afterJoin = null,
-                                                       string? workRoot = null)
+                                                       string? workRoot = null, byte[]? screen = null)
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't installed on this PC.");
         if (filaments.Count == 0 || filaments.Count != heads.Count) throw new ArgumentException("One toolhead per filament.");
@@ -107,7 +115,9 @@ public static class Generators
         if (parts.GroupBy(p => p.Group).Any(g => g.Count() > 1) || parts.Any(p => p.Filament != 1))
         {
             var byName = parts.ToDictionary(p => p.Name + ".stl", p => p, StringComparer.OrdinalIgnoreCase);
-            Slicer3mf.JoinAsParts(project, n => byName.TryGetValue(n, out var p) ? p.Group : n, n => byName.TryGetValue(n, out var p) ? p.Filament : 1);
+            var order = parts.Select((p, i) => (Name: p.Name + ".stl", i)).ToDictionary(x => x.Name, x => x.i, StringComparer.OrdinalIgnoreCase);
+            Slicer3mf.JoinAsParts(project, n => byName.TryGetValue(n, out var p) ? p.Group : n, n => byName.TryGetValue(n, out var p) ? p.Filament : 1,
+                n => order.GetValueOrDefault(n, int.MaxValue), n => byName.TryGetValue(n, out var p) && p.Paints);
         }
         afterJoin?.Invoke(project);
         // Only the first plate is printed, so everything goes on it if it can.
@@ -144,7 +154,7 @@ public static class Generators
                      ?? throw new InvalidOperationException($"{SlicerProfiles.SlicerName} sliced nothing. Its log is in {work}.");
 
         // 3. The picture for the printer's screen (drawn here: the slicer's was made before the parts were joined), and the toolheads chosen.
-        var picture = Preview(parts, colors);
+        var picture = screen ?? Preview(parts, colors);
         if (picture.Length > 0) ProjectConverter.AddThumbnails(sliced, picture, ProjectConverter.ThumbnailSizes(machine));
         else
             using (var zip = ZipFile.OpenRead(project))
