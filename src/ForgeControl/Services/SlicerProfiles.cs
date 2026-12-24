@@ -92,15 +92,30 @@ public static class SlicerProfiles
         return BuiltInByStem[type] = stems;
     }
 
-    /// <summary>A preset by name: yours first (they win), then the slicer's built-in ones.</summary>
-    static (JsonObject Json, string File)? Find(string type, string name)
+    /// <summary>The filaments every maker's presets can build on.</summary>
+    const string Library = "OrcaFilamentLibrary";
+
+    /// <summary>The maker a built-in file belongs to: its first folder under resources\profiles. Null for a preset of yours.</summary>
+    static string? VendorOf(string? file)
+    {
+        if (file == null || ResourcesDir is not { } res || !file.StartsWith(res + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+        return file[(res.Length + 1)..].Split(Path.DirectorySeparatorChar)[0];
+    }
+
+    /// <summary>
+    /// A preset by name: yours first (they win), then the slicer's built-in ones. Many makers have a base of the same
+    /// name (fdm_filament_pla, fdm_process_common), so the parent of a built-in preset (<paramref name="child"/>, its
+    /// file) is looked for with its own maker first, then in the shared library, as the slicer does.
+    /// </summary>
+    static (JsonObject Json, string File)? Find(string type, string name, string? child = null)
     {
         lock (Gate)
         {
             if (User(type).TryGetValue(name, out var u)) return u;
+            var vendor = VendorOf(child);
             // Built-in files are almost always named after their preset.
             if (Stems(type).TryGetValue(name, out var files))
-                foreach (var f in files)
+                foreach (var f in vendor == null ? files : files.OrderBy(f => VendorOf(f) is var v && v == vendor ? 0 : v == Library ? 1 : 2).ToList())
                     if (Parse(f) is { } j && NameOf(j) == name) return (j, f);
             // Otherwise read them all, once (kept until the slicer changes).
             if (!BuiltInByName.TryGetValue(type, out var all))
@@ -124,11 +139,13 @@ public static class SlicerProfiles
     public static JsonObject Flatten(string type, string name)
     {
         var chain = new List<JsonObject>();
+        string? child = null;
         for (var n = name; !string.IsNullOrEmpty(n);)
         {
-            if (Find(type, n) is not { } p) throw new InvalidOperationException($"{SlicerName} {type} profile \"{n}\" wasn't found.");
+            if (Find(type, n, child) is not { } p) throw new InvalidOperationException($"{SlicerName} {type} profile \"{n}\" wasn't found.");
             chain.Insert(0, p.Json);
             if (chain.Count > 20) break;
+            child = p.File;
             n = p.Json["inherits"]?.GetValue<string>();
         }
         var full = new JsonObject();

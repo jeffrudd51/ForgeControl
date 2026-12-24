@@ -3,6 +3,12 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.78: The Right Base Settings
+
+### Changes and fixes
+
+- **Fixed:** Prints sliced by ForgeControl could fill gaps in a filament profile from another maker's base settings, for example a flow of 1.00 instead of 0.98. A profile now builds on its own maker's settings, as it does in the slicer's window.
+
 ## 0.1.0-alpha.77: Card Size Stays Put
 
 ### Changes and fixes
