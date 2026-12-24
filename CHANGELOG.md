@@ -3,6 +3,12 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.77: Card Size Stays Put
+
+### Changes and fixes
+
+- **Fixed:** Closing Settings reset the printer cards to their default size if you had dragged them to your own. Settings now shows "Your own size (dragged)" and changes the size only when you pick another.
+
 ## 0.1.0-alpha.76: Fewer Freezes
 
 ### Highlights

@@ -40,9 +40,11 @@ public partial class SettingsWindow : Window
         CloseToTrayBox.IsChecked = settings.CloseToTray;
         TrashPhotosBox.IsChecked = settings.TrashPhotosAfterSuccess;
         WebRtcBox.IsChecked = settings.CameraWebRtc;
-        CardSizeBox.SelectedItem = CardSizeBox.Items.OfType<ComboBoxItem>()
-            .FirstOrDefault(i => (string?)i.Tag == settings.PrinterCardWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture))
-            ?? CardSizeBox.Items[0];
+        var sizes = CardSizeBox.Items.OfType<ComboBoxItem>().ToList();
+        var shown = CardSizeShown(settings.PrinterCardWidth, sizes.Select(i => (string)i.Tag));
+        if (shown == OwnCardSize) CardSizeBox.Items.Add(new ComboBoxItem { Content = "Your own size (dragged)", Tag = OwnCardSize });
+        CardSizeBox.SelectedItem = CardSizeBox.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == shown);
+        _cardSizeOpened = shown;
         ClaudeModelBox.ItemsSource = new Dictionary<string, string>
         {
             ["opus"] = "Opus: most capable",
@@ -87,6 +89,23 @@ public partial class SettingsWindow : Window
         Activated += (_, _) => ShowRole();   // e.g. a PC was paired in the Hub window
         Closed += (_, _) => { App.RoleChanged -= ShowRole; App.RoleChanged -= ShowUpdates; UpdateFeed.Checked -= ShowUpdates; App.UpdateChanged -= OnUpdateChanged; Apply(); };
     }
+
+    // ---- the printer cards' size ---------------------------------------------------------------
+
+    internal const string OwnCardSize = "own";
+    readonly string _cardSizeOpened;
+
+    /// <summary>The Size choice for a card width: one of the listed sizes, or "own" for a width that was dragged.</summary>
+    internal static string CardSizeShown(double width, IEnumerable<string> sizes)
+    {
+        foreach (var s in sizes)
+            if (double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var w) && Math.Abs(w - width) < 0.01) return s;
+        return OwnCardSize;
+    }
+
+    /// <summary>The width to keep when Settings closes: the size picked here, or what the cards have now if none was.</summary>
+    internal static double CardWidthAfter(string? picked, string opened, double now) =>
+        picked != opened && double.TryParse(picked, System.Globalization.CultureInfo.InvariantCulture, out var w) ? w : now;
 
     // ---- pages -------------------------------------------------------------------------------
 
@@ -416,8 +435,7 @@ public partial class SettingsWindow : Window
         {
             Ask.Show($"Couldn't change \"Start with Windows\": {e.Message}", "Start with Windows", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        if (CardSizeBox.SelectedItem is ComboBoxItem { Tag: string size } && double.TryParse(size, out var cardWidth))
-            _settings.PrinterCardWidth = cardWidth;
+        _settings.PrinterCardWidth = CardWidthAfter((CardSizeBox.SelectedItem as ComboBoxItem)?.Tag as string, _cardSizeOpened, _settings.PrinterCardWidth);
         _settings.Save();
         (Application.Current.MainWindow as MainWindow)?.CardsChanged();
         if (webRtcChanged) CameraFeed.SettingChanged();
