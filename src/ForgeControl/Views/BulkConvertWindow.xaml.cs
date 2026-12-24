@@ -152,7 +152,7 @@ public partial class BulkConvertWindow : Window
 
             LibraryIndex index;
             try { index = await library; }
-            catch (Exception e) { index = new LibraryIndex(); StatusText.Text = "Couldn't read the Library to check for files already in it: " + e.Message; }
+            catch (Exception e) { index = new LibraryIndex(); StatusText.Text = "Couldn't read the Library to check for files already in it: " + PlainError.Text(e); }
 
             // Files: the ones picked, or every project and sliced file under the folder (not inside the Library itself).
             var libraryRoot = App.Settings.IsClient ? null : App.Settings.ProjectsFolder;
@@ -170,7 +170,7 @@ public partial class BulkConvertWindow : Window
                     var from = src.PrinterModel.Length > 0 ? src.PrinterModel : src.Printer.Length > 0 ? src.Printer : "another printer";
                     var where = _folder != null ? Path.GetRelativePath(_folder, Path.GetDirectoryName(file)!) : Path.GetDirectoryName(file)!;
                     item.Info = $"{(where == "." ? "" : where + "\\")}{Path.GetFileName(file)} · from {from} · " +
-                                $"{src.PlateNames.Count} plate{(src.PlateNames.Count == 1 ? "" : "s")} · {src.Colours.Count} colour{(src.Colours.Count == 1 ? "" : "s")}";
+                                $"{src.PlateNames.Count} plate{(src.PlateNames.Count == 1 ? "" : "s")} · {src.Colours.Count} color{(src.Colours.Count == 1 ? "" : "s")}";
                     if (convert && SlicerProfiles.Exe == null) { item.Selected = false; item.CanChange = false; item.Status = $"Needs {SlicerProfiles.SlicerName} on this PC to convert."; }
                     if (index.Find(print, item.Name) is { } existing)
                     {
@@ -182,7 +182,7 @@ public partial class BulkConvertWindow : Window
                 catch (Exception e)
                 {
                     item.Info = Path.GetFileName(file);
-                    item.Status = "Can't read this file: " + e.Message;
+                    item.Status = "Can't read this file: " + PlainError.Text(e);
                     item.StatusBrush = Colors2.Red;
                     item.Selected = false;
                     item.CanChange = false;
@@ -196,7 +196,7 @@ public partial class BulkConvertWindow : Window
         }
         catch (Exception e)
         {
-            StatusText.Text = e.Message;
+            StatusText.Text = PlainError.Text(e);
             StatusText.Foreground = Colors2.Red;
         }
         _scanning = false;
@@ -360,7 +360,7 @@ public partial class BulkConvertWindow : Window
                 catch (OperationCanceledException) { item.Status = "Stopped."; break; }
                 catch (Exception ex)
                 {
-                    item.Status = "✗ " + ex.Message;
+                    item.Status = "✗ " + PlainError.Text(ex);
                     item.StatusBrush = Colors2.Red;
                     item.Failed = true;
                     failed++;

@@ -34,6 +34,7 @@ public sealed class LithophaneMaker : Maker
         };
     }
 
+    public override string? Missing => _photo is { Length: > 0 } p && File.Exists(p) ? null : "Choose a photo first.";
     public override string WindowTitle => "Lithophane";
     public override string Heading => "Lithophane";
     public override string HeaderNote =>
@@ -125,7 +126,7 @@ public sealed class LithophaneMaker : Maker
                 Host.ShowPng(LightFrame.Preview(LightFrame.Make(spec, what), Host.PartColors().FirstOrDefault()),
                     LightFrame.Note(spec) + " Print the picture with Lay flat ticked and no holder.");
             }
-            catch (Exception ex) { Host.ShowNote(ex.Message); }
+            catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
             return;
         }
         try
@@ -136,7 +137,7 @@ public sealed class LithophaneMaker : Maker
             var stand = _holder.IsChecked == true || _holderOnly.IsChecked == true ? $" The holder is made for its {Width():0} mm width and {tall:0} mm height." : "";
             Host.ShowPng(Lithophane.PreviewPng(file, Turn), $"Your photo, {shape}: the panel is about {Width():0} × {tall:0} mm.{stand}");
         }
-        catch (Exception ex) { Host.ShowNote("This picture can't be shown: " + ex.Message); }
+        catch (Exception ex) { Host.ShowNote("This picture can't be shown: " + PlainError.Text(ex)); }
     }
 
     /// <summary>A panel over 100 mm tall can tip over: say so, and offer laying it flat.</summary>

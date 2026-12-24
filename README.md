@@ -51,7 +51,8 @@ rights, to `%LOCALAPPDATA%\Programs\ForgeControl\`, with a Start menu entry and 
 The installer isn't signed, so the first time Windows SmartScreen asks: **More info** → **Run anyway**.
 
 **Uninstall** (Windows Settings → Apps) removes the program, its Start menu entry and start-with-Windows, and the
-settings if you tick that. Library folders and spool files are never touched.
+settings if you tick that. Your slicer presets, spools, filament calibrations and chats stay unless you tick deleting them
+too. Library folders are never touched.
 
 The same file renamed to anything without "setup" in its name (for example `ForgeControl.exe`) just runs the app
 without installing it.
@@ -88,7 +89,7 @@ The setup guide asks what this PC is:
 - **Library folder:** any folder; the default is `Documents\ForgeControl\Projects`.
 - **Printers:** a name and an address for each (local network address, or a Tailscale one), with **Test**.
 - **ForgeControl Slicer:** comes with ForgeControl. Each printer is matched to your printer preset whose print host is its
-  address, with that preset's Z offset. **Check again** after fixing it in the Slicer tab.
+  address, with that preset's Z offset. A Snapmaker U1 with no preset gets one made for it.
 - **Claude** (optional): installs and signs in Claude Code if needed (see [Claude](#claude)).
 - **Startup:** start with Windows (on by default for a server, which is also kept awake), close to tray, and optional
   phone-photo folders per printer.
@@ -118,9 +119,6 @@ delete) and says when something fails.
   while filament is moving, it says "On after the current unload" and switches when the printer is free.
 - **Pause / Resume / Cancel** (Cancel asks first).
 - **Screen** next to Details: opens the printer's live touch screen in your browser, ready to use.
-- **Calibration note:** while a spool or the printer still needs calibrating, a note sits at the bottom left of its
-  camera ("To calibrate: 2 spools (T0, T1) · first layer"). Click it to carry on in the wizard. It hides while the
-  printer prints.
 - **Running low:** a toolhead tile whose tracked spool is under 100 g or 15% shows its grams in amber.
 - **Finished prints:** the card shows **Save to Library** / **Don't save** (see [The Library](#the-library)). If more
   than one print is waiting, the banner says how many, and the next one shows after you answer.
@@ -162,7 +160,7 @@ any PC.
   MultiACE; not Bambu/Snapmaker tags), **Use tag instead**, and **Load into T#** / **Unload T#** / **Eject spool**.
   Loading and unloading are off while printing (fine while paused) and while MultiACE is already moving filament.
 - **This spool is** (in a slot's window): pick the filament preset you slice that spool with, and its brand, material
-  and type (and colour, if the preset has one) fill in. Then the printer, ForgeControl and its slicer call it the
+  and type (and color, if the preset has one) fill in. Then the printer, ForgeControl and its slicer call it the
   same thing, and plates sliced with that preset match it on every printer.
 - **Filament left:** a spool with an RFID tag is tracked by the tag chip's ID, in any slot and on any printer. For a
   spool that isn't tracked yet, pick its size and how full it is (Full, ¾, ½, ¼). The printer counts the grams down as
@@ -190,13 +188,13 @@ fixed since, but not tried again on the printer.
   are. In the Slicer tab, pick the built-in preset for it ("Anycubic Kobra S1 0.4 nozzle") or a copy of yours; with two
   Kobras of one model, give each a copy with its address in, so Print knows which one you mean.
 - **What works:** live status (job, progress, temperatures and the nozzle), the camera from Rinkhals' MJPEG stream,
-  the ACE slots in units of 4 (ACE 1, ACE 2) with material, colour and which tool points at each ("T0 → ACE 1 slot
+  the ACE slots in units of 4 (ACE 1, ACE 2) with material, color and which tool points at each ("T0 → ACE 1 slot
   1"), the nozzle check (a file sliced for another nozzle is refused before upload), the filament check for the one
-  colour in the Print window (T0 against the gate its tool points at), and sending a single-colour print uploaded to
+  color in the Print window (T0 against the gate its tool points at), and sending a single-color print uploaded to
   Moonraker; pause, resume and cancel use the same Moonraker calls. **Save a printer report** in the printer window
   works too.
 - **What doesn't:** the ACE slots are read-only (no load, unload, eject, lock, dryer or slot editing: those say "This
-  printer doesn't offer that"). Colour changes aren't set up yet, so only single-colour prints are sent, and a plate
+  printer doesn't offer that"). Color changes aren't set up yet, so only single-color prints are sent, and a plate
   sliced for another printer model is refused (a Kobra takes only gcode sliced for its own model; a U1 plate is never
   re-sliced for it). The U1-only features are hidden: the calibration wizard and tests, Z offset, MultiACE updates and
   settings, Firmware Config, the WebRTC and USB camera pick, and Skip a part.
@@ -208,7 +206,7 @@ when none is. A downloaded project's own bed type is never used.
 
 ForgeControl Slicer runs inside the tab, next to your printers, so you can save and print without another window. It is
 based on **OrcaSlicer 2.5.4**, the newest stable release of OrcaSlicer when this version was built, with
-ForgeControl's own name, colours and U1 presets. It is not a separate program: it comes with ForgeControl, and it is
+ForgeControl's own name, colors and U1 presets. It comes with ForgeControl, so there is nothing else to install, and it is
 already set up for your printers. Its updates come with ForgeControl's, so it never asks you to download another slicer.
 It starts
 by itself when ForgeControl starts, hidden; the tab shows it after a few seconds. A bar above the slicer says where
@@ -292,7 +290,7 @@ your own presets:
 - **Printer:** your U1 (its Z offset and start G-code). **Print settings:** a U1 process, the one nearest to the
   project's layer height to start with. Speeds, line widths and layer height come from it; the designer's changes
   that suit any printer come along (supports, infill, walls, brim…).
-- **A filament per colour:** one of yours of the same material and finish (PLA Matte → your PLA Matte), changeable.
+- **A filament per color:** one of yours of the same material and finish (PLA Matte → your PLA Matte), changeable.
 - **Convert and slice:** ForgeControl moves the objects from the designer's bed onto the U1's plates (same plate,
   same spot, centred; plates whose parts run into each other are arranged for the U1's bed when they don't slice),
   then ForgeControl Slicer slices every plate with your presets, with each plate's picture put in its file. ForgeControl Slicer
@@ -300,12 +298,12 @@ your own presets:
   designer's when all your chosen filaments have a temperature for it, else your printer's (Textured PEI Plate). The
   usual import window follows: name it, look the plates over, **Create project**. The converted U1 project is kept in
   the project's `model` folder, so **Open in ForgeControl Slicer** works for tweaks.
-- **Painted models:** **Split by colour** in the Convert window cuts a painted model into parts of one colour, each on
-  a plate of its own colour. Pegs join the parts where there is room, and the rest are glued.
+- **Painted models:** **Split by color** in the Convert window cuts a painted model into parts of one color, each on
+  a plate of its own color. Pegs join the parts where there is room, and the rest are glued.
 - **Too big, or off the plate:** it doesn't stop the conversion, one at a time or in bulk. The project goes into the
   Library with every plate that slices, and its card says **Fix in the slicer** (hold the mouse on it to see what).
   Click the card when you want to print it, and cut, shrink or move the model there.
-- A plate that needs more than 4 colours at once is marked: a U1 can't print it in one go. A plate whose colour is
+- A plate that needs more than 4 colors at once is marked: a U1 can't print it in one go. A plate whose color is
   the project's 5th or later (T4 and up) prints from a free toolhead with the same material, as with any Library
   plate.
 - Converted plates label their parts, so a part that fails can be skipped while the rest of the plate prints (see
@@ -315,18 +313,18 @@ your own presets:
 
 **Library → Import folder…** brings in a whole folder and its subfolders. It lists every project it finds (`.3mf`
 projects to convert for the U1, and sliced `.gcode.3mf` files, added as they are) with its picture, subfolder,
-source printer, plates and colours. Nothing is ticked to start with: tick what you want, or **All new** for
+source printer, plates and colors. Nothing is ticked to start with: tick what you want, or **All new** for
 everything not in the Library yet; the search box narrows the list; **Change folder…** lists another folder instead.
 Files **already in the Library** are hidden (**Show ones already in the Library** lists them, saying which project,
 and they can be ticked to import again): recognised by their contents even when renamed or moved. One printer and
-print settings for all (or the nearest to each project's layer height), each colour matched to one of your filaments.
+print settings for all (or the nearest to each project's layer height), each color matched to one of your filaments.
 **Import** makes one Library project each, one after another; one that fails is marked with why and the rest carry
 on.
 
 **New downloads:** a 3MF, STL, STEP or OBJ (or a zip with them in it) that lands in your Downloads folder shows a bar
 at the top of the Library: **Add to Library** converts it for the U1 and opens the usual import; **Not this one**
 sets it aside. ⚙ Settings → Printers & Library → Library can turn this off. A 3MF project inside a zip is used first
-(it keeps the designer's plates and colours); with only STL/STEP/OBJ files, ForgeControl Slicer lays them out on as many U1
+(it keeps the designer's plates and colors); with only STL/STEP/OBJ files, ForgeControl Slicer lays them out on as many U1
 plates as needed. Bare models print in one filament with the process you choose.
 
 ### Printing from the Library
@@ -338,12 +336,12 @@ card → **Print options…** for the project as it is now:
 2. **Filament:** per toolhead, what the plate needs against what's loaded. The **material** must match (⚠
    otherwise); the color is up to you. Each row shows what's left on a tracked spool, warns when the plate may not
    fit or the margin is too close to trust, and says what takes over if that spool runs out (another toolhead with
-   the same filament and colour, a backup ACE slot, or the print pauses). **Print with** lists the other toolheads
+   the same filament and color, a backup ACE slot, or the print pauses). **Print with** lists the other toolheads
    holding the same material: the gcode is renumbered for them (`…_T2toT3.gcode`). When the picked head's spool is a
    **different filament** (material, finish and brand per MultiACE: PLA Silk instead of PLA Basic), the plate is
    first re-sliced with your preset for that spool, written into a copy of the plate's slicer project; the list marks
    such heads "its own settings". If that re-slice fails, nothing is sent. Plates on T4–T6
-   (5+ colour projects) are put on a free head with the same material automatically.
+   (5+ color projects) are put on a free head with the same material automatically.
 3. **For this printer** says what will happen:
    - the project's slicer project file was saved **after** the plate was sliced → the Library plate is **made again**
      from it first (new gcode under the same name, the old one in `gcode\previous`), then it goes on as below;
@@ -405,7 +403,7 @@ from the default price per kg on the Spools tab.
 
 ## Spools
 
-**Spools** in the top bar lists every tracked spool: its colour and filament, which printer and slot it's in (green
+**Spools** in the top bar lists every tracked spool: its color and filament, which printer and slot it's in (green
 dot) or **On the shelf**, about how much is left of its size, and its pressure advance once calibrated.
 
 - **Tracking starts in a slot:** click an ACE slot and, under **Filament left**, pick the spool's size and how full
@@ -479,7 +477,7 @@ finished.
 
 ## Calibrating a filament
 
-**Tools → Filament calibration** (or the note on a printer's camera) opens the wizard in the right pane, beside the
+**Tools → Filament calibration** opens the wizard in the right pane, beside the
 Slicer tab, and takes a spool from new to tuned, step by step: temperature, flow, fine flow, pressure advance,
 retraction, ironing, cooling, and (optional) max speed. Pick the printer and toolhead; the spool's preset is picked for
 you. **The printer** instead does the first layer (Z offset) and toolhead alignment, which the U1 runs on its own
@@ -587,7 +585,7 @@ it out). Three tabs:
   WebRTC, set up through the server and then straight from the printer, MJPEG if that can't connect), **Pause** /
   **Resume** / **Cancel** (tap twice), the light, the built-in/USB camera pick and **Bed is clear, start next**.
 - **Library:** search or pick a collection, open a project, pick a plate and a printer: the same check as the Print
-  window (sent as is / re-sliced / Z moved, each filament against what's loaded, grams left, 5th+ colours on a free
+  window (sent as is / re-sliced / Z moved, each filament against what's loaded, grams left, 5th+ colors on a free
   head), then **The bed is clear** → **Print**, or **Add to queue**.
 - **Queue:** the plates waiting and printing.
 
@@ -678,6 +676,20 @@ dotnet publish -c Release -o ..\..\dist        # dist\ForgeControl-Setup.exe (on
 ```
 
 The tests are in `tests\ForgeControl.Tests`: `dotnet test` there.
+
+## License
+
+ForgeControl is free software under the [GNU Affero General Public License, version 3](LICENSE), with one
+[additional permission](LICENSE-EXCEPTION.txt) for the camera library it uses. You may use, share and change it; if you
+share a changed version, or let others use one over a network, share its source code too. There is no warranty.
+
+ForgeControl Slicer is a changed version of [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) 2.5.4, also under the
+AGPL, version 3. Its complete source code is `ForgeControl-Slicer-source.zip` on each
+[release](https://github.com/jeffrudd51/ForgeControl/releases), from 0.1.0-alpha.80 on.
+
+The other software inside is listed, with its licenses, in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and in
+⚙ Settings → **Licenses**. ForgeControl is not made or endorsed by Snapmaker, Anycubic or the OrcaSlicer project; their
+names belong to their owners.
 
 ## Learn more
 

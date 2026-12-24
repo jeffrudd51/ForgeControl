@@ -477,7 +477,7 @@ public partial class CalibrationWizardPane : UserControl
         if (phase is not (Phase.Read or Phase.Printing)) Note.Text = "";
 
         StepTitle.Text = FilamentSide ? CalibrationWizard.Title(_step) + (CalibrationWizard.Optional(_step) ? " (optional)" : "") : "First layer (Z offset)";
-        StepCount.Text = FilamentSide ? $"STEP {Array.IndexOf(CalibrationWizard.Steps, _step) + 1} OF {CalibrationWizard.Steps.Length}" : "STEP 1 OF 2";
+        StepCount.Text = FilamentSide ? CalibrationWizard.Optional(_step) ? "" : $"STEP {Array.IndexOf(CalibrationWizard.Steps, _step) + 1} OF {CalibrationWizard.Steps.Count(s => !CalibrationWizard.Optional(s))}" : "STEP 1 OF 2";
         DrawPhases(phase);
         Watch(phase is Phase.Ready or Phase.Printing or Phase.Read ? JobPrinter : null);
 
@@ -557,9 +557,9 @@ public partial class CalibrationWizardPane : UserControl
         var p = Printer;
         var done = AlignDone();
         StepText.Text = NoBreak(
-            "All four toolheads have to print in exactly the same place, or the colours in a multi-colour print don't line " +
+            "All four toolheads have to print in exactly the same place, or the colors in a multi-color print don't line " +
             "up. The U1 measures this itself with its own calibration. It runs from the printer's screen and is saved on " +
-            "the printer, so it holds for every print. Do it after changing a nozzle or hotend, or when colours look shifted.\n\n" +
+            "the printer, so it holds for every print. Do it after changing a nozzle or hotend, or when colors look shifted.\n\n" +
             "Open the printer's screen, run its toolhead calibration from its calibration settings, then come back here " +
             "and click It's done." + (done is { } d ? $" Last done {d:MMM d}." : ""));
         Note.Text = "";
@@ -576,7 +576,7 @@ public partial class CalibrationWizardPane : UserControl
     {
         if (Printer is not { } p) return;
         try { Process.Start(new ProcessStartInfo(p.WebUrl("screen/")) { UseShellExecute = true }); }
-        catch (Exception ex) { Say(Note, "Couldn't open the printer's screen: " + ex.Message, Colors2.Red); }
+        catch (Exception ex) { Say(Note, "Couldn't open the printer's screen: " + PlainError.Text(ex), Colors2.Red); }
     }
 
     void AlignDoneClick()
@@ -662,7 +662,7 @@ public partial class CalibrationWizardPane : UserControl
             Log.Warn($"Calibration wizard: measuring PA on {p.Name} T{head} failed", ex);
             _measuring = false;
             Refresh();
-            Say(Note, "The printer couldn't measure it: " + ex.Message, Colors2.Red);
+            Say(Note, "The printer couldn't measure it: " + PlainError.Text(ex), Colors2.Red);
         }
     }
 
@@ -1103,7 +1103,7 @@ public partial class CalibrationWizardPane : UserControl
         catch (Exception ex)
         {
             Log.Warn($"Calibration wizard: couldn't mark {CalibrationWizard.Title(step)} done", ex);
-            Say(Note, "It wasn't marked done: " + ex.Message, Colors2.Red);
+            Say(Note, "It wasn't marked done: " + PlainError.Text(ex), Colors2.Red);
         }
     }
 
@@ -1161,7 +1161,7 @@ public partial class CalibrationWizardPane : UserControl
         catch (Exception ex)
         {
             CancelWaiting();
-            Say(Note, ex.Message, Colors2.Red);
+            Say(Note, PlainError.Text(ex), Colors2.Red);
             MainButton.IsEnabled = true;
         }
     }
@@ -1256,7 +1256,7 @@ public partial class CalibrationWizardPane : UserControl
         catch (Exception ex)
         {
             Log.Warn("Calibration wizard: couldn't take the slicer's test", ex);
-            Say(Note, "Couldn't get the test ready: " + ex.Message, Colors2.Red);
+            Say(Note, "Couldn't get the test ready: " + PlainError.Text(ex), Colors2.Red);
         }
     }
 
@@ -1299,7 +1299,7 @@ public partial class CalibrationWizardPane : UserControl
             _making = false;
             Log.Warn("Calibration wizard: couldn't make the test", ex);
             Refresh();
-            Say(Note, "Couldn't make the test: " + ex.Message, Colors2.Red);
+            Say(Note, "Couldn't make the test: " + PlainError.Text(ex), Colors2.Red);
         }
     }
 
@@ -1341,7 +1341,7 @@ public partial class CalibrationWizardPane : UserControl
         }
         catch (Exception ex)
         {
-            Say(Note, "It didn't start: " + ex.Message, Colors2.Red);
+            Say(Note, "It didn't start: " + PlainError.Text(ex), Colors2.Red);
             MainButton.IsEnabled = true;
         }
         finally
@@ -1383,7 +1383,7 @@ public partial class CalibrationWizardPane : UserControl
                     await jp.SetSpoolPressureAdvanceAsync(spool, nozzle, pa);
                     note += " Also on the spool.";
                 }
-                catch (Exception ex) { note += $" Not on the spool yet ({ex.Message})."; }
+                catch (Exception ex) { note += $" Not on the spool yet ({PlainError.Text(ex)})."; }
             // A built-in preset was saved as a new one of yours: the rest of the steps go there.
             if (name != Preset)
             {
@@ -1404,7 +1404,7 @@ public partial class CalibrationWizardPane : UserControl
         catch (Exception ex)
         {
             Log.Warn("Calibration wizard: couldn't save", ex);
-            Say(Note, "It wasn't saved: " + ex.Message, Colors2.Red);
+            Say(Note, "It wasn't saved: " + PlainError.Text(ex), Colors2.Red);
         }
     }
 
@@ -1468,7 +1468,7 @@ public partial class CalibrationWizardPane : UserControl
                 Say(Note, "Asked Claude: the Claude panel took its place. Close it (✕ or the Claude button) and the wizard comes back; then pick the answer here.", (Brush)FindResource("TextFillColorSecondaryBrush"));
             else Say(Note, "The Claude panel couldn't take the question (is Claude set up, and not busy?).", Colors2.Amber);
         }
-        catch (Exception ex) { Say(Note, "Couldn't ask Claude: " + ex.Message, Colors2.Red); }
+        catch (Exception ex) { Say(Note, "Couldn't ask Claude: " + PlainError.Text(ex), Colors2.Red); }
         finally { AskButton.IsEnabled = true; }
     }
 

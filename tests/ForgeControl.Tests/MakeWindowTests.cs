@@ -35,6 +35,18 @@ public class MakeWindowTests
     }
 
     [Fact]
+    public void ForgeControls_own_presets_start_on_standard_too()
+    {
+        var own = ForgeControl.Services.ForgePresets.All.Select(p => p.Name).Order(StringComparer.Ordinal).ToList();   // 0.08 Extra Fine first
+        Assert.Equal("0.20 Standard", MakeChoices.FirstProcess(GeneratorKind.Box, own, null));
+        // A converted or phone-sent project: the preset nearest its layer height, not the first in the list.
+        Assert.Equal("0.20 Standard", ForgeControl.Services.ProjectConverter.DefaultProcess(0.2, own));
+        Assert.Equal("0.16 Quality", ForgeControl.Services.ProjectConverter.DefaultProcess(0.16, own));
+        Assert.Equal("0.28 Draft", ForgeControl.Services.ProjectConverter.DefaultProcess(0.3, own));
+        Assert.Equal("0.20mm Mine", ForgeControl.Services.ProjectConverter.DefaultProcess(0.2, ["Mine", "0.20mm Mine"]));
+    }
+
+    [Fact]
     public void The_last_process_wins_when_it_is_still_installed()
     {
         Assert.Equal(Processes[1], MakeChoices.FirstProcess(GeneratorKind.Box, Processes, Processes[1]));

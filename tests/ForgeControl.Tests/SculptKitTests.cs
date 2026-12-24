@@ -263,7 +263,7 @@ public class SculptKitTests
             {
                 if (m.Connectors.Any(c => string.Equals(c.Part, part, StringComparison.OrdinalIgnoreCase))) continue;
                 var colors = m.ColorsOfPart(part);
-                Assert.True(colors.Count == 1, $"{name}: part \"{part}\" has colours [{string.Join(",", colors)}]");
+                Assert.True(colors.Count == 1, $"{name}: part \"{part}\" has colors [{string.Join(",", colors)}]");
                 Assert.Equal(m.PartColor(part), colors[0]);
                 Assert.InRange(m.PartColor(part), 1, 4);
             }

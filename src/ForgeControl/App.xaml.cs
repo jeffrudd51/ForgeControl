@@ -9,6 +9,8 @@ namespace ForgeControl;
 
 public partial class App : Application
 {
+    static App() => Services.Numbers.Pin();
+
     static string Suffix => AppSettings.Profile is { } p ? "." + p : "";
     static string InstanceMutex => @"Local\ForgeControl.Instance" + Suffix;
     static string ShowEvent => @"Local\ForgeControl.Show" + Suffix;
@@ -262,6 +264,7 @@ public partial class App : Application
         Reslicer.CleanupOld();
         Slicers.ImportForcaOnce();   // your Forca presets, copied into our slicer's folder the first time only
         // Before the slicer starts, so it loads them (a tenth of a second).
+        if (!Settings.IsClient) U1Printers.Ensure(Settings.Printers);   // a printer preset for each U1 (a client gets its server's)
         U1Tuning.ApplyOnce();     // U1 printer presets: only the toolheads used get ready, resonance avoidance on
         ForgePresets.AddOnce();   // our print presets: 0.28 Draft, 0.20 Standard, 0.16 Quality, 0.12 Fine
         if (AppSettings.Profile == null) AppIdentity.Register();   // test copies leave the Start menu alone
@@ -272,8 +275,9 @@ public partial class App : Application
         _notifier.Activated += OnNotificationClicked;
 
         // First run: the setup guide (hub / client / standalone, Projects folder, printers, the slicer, Claude…).
-        var firstRun = Settings.Printers.Count == 0;
+        var firstRun = Settings.Printers.Count == 0 && !Settings.SetupDone;
         if (firstRun && !FirstRunWindow.Run()) { Shutdown(); return; }
+        if (firstRun && !Settings.IsClient) U1Printers.Ensure(Settings.Printers);
 
         _ = ApplyRoleAsync();
         foreach (var p in Settings.Printers) _printers.Add(CreatePrinter(p));
@@ -644,7 +648,7 @@ public partial class App : Application
         }
         catch (Exception e)
         {
-            p.RaiseAlert(AlertKind.Problem, $"{p.Name}: couldn't start the next plate", e.Message);
+            p.RaiseAlert(AlertKind.Problem, $"{p.Name}: couldn't start the next plate", Services.PlainError.Text(e));
             p.SetNextUp(null, null, null);   // the next sync puts it back if plates still wait
         }
         SyncPendingSoon();
@@ -735,6 +739,8 @@ public partial class App : Application
         Settings.Printers = configs;
         foreach (var (from, to) in renames) NoteRename(from, to);
         Settings.Save();
+        if (!Settings.IsClient && U1Printers.Ensure(configs) > 0 && SlicerUserFiles.SlicerRunning())
+            Notify("The slicer has a new printer", "Restart ForgeControl to see it in the Slicer tab. Everything else can use it already.");
 
         var keep = new List<PrinterViewModel>();
         foreach (var c in configs)
@@ -895,7 +901,7 @@ public partial class App : Application
     public async void OpenRemoteProject(string folder)
     {
         try { OpenRemoteProject((await HubClient.DetailAsync(folder)).Project); }
-        catch (Exception e) { Ask.Show(_main!, $"Couldn't open the project from {Settings.HubName ?? "the server"}: {e.Message}", "Open project", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception e) { Ask.Show(_main!, $"Couldn't open the project from {Settings.HubName ?? "the server"}: {Services.PlainError.Text(e)}", "Open project", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     public void OpenPlatePrint(Window owner, ProjectInfo project, int plate) =>

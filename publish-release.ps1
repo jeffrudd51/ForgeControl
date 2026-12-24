@@ -6,11 +6,12 @@
 .DESCRIPTION
   1. dotnet publish -> dist\ForgeControl-Setup.exe, then a start check (--selfcheck, in a throwaway profile)
   2. latest.json (version, file, SHA-256, size, notes), signed with the release key -> latest.json.sig
-  3. gh release create v<version> on github.com/jeffrudd51/ForgeControl, with three files:
+  3. gh release create v<version> on github.com/jeffrudd51/ForgeControl, with four files:
        ForgeControl-Setup.exe   the installer (the download link's file)
        latest.json              what the app reads to find the newest version
        latest.json.sig          its signature (the app installs nothing that doesn't match it)
      An alpha, beta or rc version is marked as a prerelease. An existing release gets its files replaced.
+       ForgeControl-Slicer-source.zip   the slicer's source code (the AGPL asks for it; tools\pack-slicer-source.ps1)
   4. Reads the release back from GitHub's API and checks the signature, the version and the size.
 
   The release key is %APPDATA%\ForgeControl-release\update-signing-key.pem. Keep a backup of it: without it, no
@@ -64,6 +65,11 @@ if ($ahead -gt 0) {
     finally { $ErrorActionPreference = $pushOld }
     if ($branchCode) { throw "Couldn't push ${branch}:`n$($branchPush -join "`n")`nThe release's source code would be out of date." }
 }
+
+# The slicer's source goes out with every setup that contains the slicer. First: it stops when the two don't match.
+& (Join-Path $root 'tools\pack-slicer-source.ps1')
+$slicerSource = Join-Path $root 'build-cache\ForgeControl-Slicer-source.zip'
+if (-not (Test-Path $slicerSource)) { throw "No slicer source at $slicerSource." }
 
 # Always a clean Release build: a stale incremental build once produced the previous version.
 Write-Host "Building ForgeControl $want (clean)..."
@@ -145,7 +151,8 @@ $notesFile = Join-Path $stage 'notes.md'
 $assets = @(
     "$exe#ForgeControl-Setup.exe",
     "$(Join-Path $stage 'latest.json')#latest.json",
-    "$(Join-Path $stage 'latest.json.sig')#latest.json.sig"
+    "$(Join-Path $stage 'latest.json.sig')#latest.json.sig",
+    "$slicerSource#ForgeControl-Slicer-source.zip"
 )
 
 # gh writes to stderr as well (and PowerShell 5.1 turns that into an error while ErrorActionPreference is Stop),
@@ -195,6 +202,8 @@ $setup = $api.assets | Where-Object { $_.name -eq 'ForgeControl-Setup.exe' }
 $man = $api.assets | Where-Object { $_.name -eq 'latest.json' }
 $sig = $api.assets | Where-Object { $_.name -eq 'latest.json.sig' }
 foreach ($a in @($setup, $man, $sig)) { if (-not $a) { throw "The release has no $(if ($a -eq $setup) { 'ForgeControl-Setup.exe' } else { 'signed latest.json' }); the app would not offer it." } }
+$src = $api.assets | Where-Object { $_.name -eq 'ForgeControl-Slicer-source.zip' }
+if (-not $src -or $src.size -ne (Get-Item $slicerSource).Length) { throw "The release doesn't have the slicer's whole source code; run this again." }
 if ($setup.size -ne $size) { throw "The release's setup is $($setup.size) bytes, not $size; the app would not offer it." }
 $check = Join-Path $stage 'check'
 New-Item -ItemType Directory -Force $check | Out-Null

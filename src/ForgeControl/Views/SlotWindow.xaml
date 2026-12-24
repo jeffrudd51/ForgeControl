@@ -112,7 +112,7 @@
             <TextBlock Text="This spool is" Style="{StaticResource FieldLabel}"/>
             <ComboBox x:Name="PresetBox" Grid.Column="1" Margin="0,0,0,4" SelectionChanged="Preset_Changed"
                       AutomationProperties.Name="Slicer filament preset for this spool"
-                      ToolTip="Pick the slicer filament preset you slice this spool with: its brand, material, type (and colour, when the preset has one) fill in below, so the printer, ForgeControl and the slicer agree on what it is"/>
+                      ToolTip="Pick the slicer filament preset you slice this spool with: its brand, material, type (and color, when the preset has one) fill in below, so the printer, ForgeControl and the slicer agree on what it is"/>
             <TextBlock x:Name="PresetNote" Grid.Row="1" Grid.Column="1" Style="{StaticResource Caption}" TextWrapping="Wrap"
                        Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource TextToVis}}"/>
             <Grid.RowDefinitions>

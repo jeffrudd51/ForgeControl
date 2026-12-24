@@ -529,9 +529,9 @@ function openSlot(printer, head) {
     <label>Material<select id="slMat">${mats.map(m => `<option>${esc(m)}</option>`).join("")}</select></label>
     <label>Brand<input type="text" id="slBrand" placeholder="Generic" autocomplete="off"></label>
     <label>Type<input type="text" id="slSub2" placeholder="Basic, Matte, Silk…" autocomplete="off"></label>
-    <label>Colour</label>
+    <label>Color</label>
     <div class="swatches" id="slSw">${SWATCHES.map(c => `<button class="sw" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join("")}
-      <input type="color" id="slPick" aria-label="Another colour"></div>
+      <input type="color" id="slPick" aria-label="Another color"></div>
     <div class="buttons"><button class="primary grow" id="slSave">Save to the slot</button></div>
     <div class="faint" style="margin-top:4px">Tells the printer what's in this slot, as the Filament window on the PC does.</div>
     <h2 style="margin-top:16px">Load and unload</h2>
@@ -1316,13 +1316,13 @@ function renderSlice() {
   const busy = v.state === "slicing", done = v.state === "sliced";
   el.innerHTML = `<div class="card"><div class="row"><div class="grow" style="min-width:0">
         <div class="title">${esc(v.name)}</div>
-        <div class="faint">${esc(v.file)}${v.source ? " · from the Library" : ""}${v.kind === "project" ? ` · ${v.plateNames.length || 1} plate${v.plateNames.length === 1 ? "" : "s"}, ${v.colours.length} colour${v.colours.length === 1 ? "" : "s"}` : ""}</div></div>
+        <div class="faint">${esc(v.file)}${v.source ? " · from the Library" : ""}${v.kind === "project" ? ` · ${v.plateNames.length || 1} plate${v.plateNames.length === 1 ? "" : "s"}, ${v.colours.length} color${v.colours.length === 1 ? "" : "s"}` : ""}</div></div>
       <button id="slOther" ${busy ? "disabled" : ""}>Choose another</button></div></div>
     ${done ? sliceResult(v) : `
     <h2>Printer</h2><div class="seg" id="slPrinters">${o.printers.map(x => `<button data-n="${esc(x.name)}" class="${x.name === p.printer ? "on" : ""}" ${x.why || busy ? "disabled" : ""}>${esc(x.name)}<span class="s">${esc(x.why || "")}</span></button>`).join("")}</div>
     <h2 style="margin-top:14px">Print profile</h2>
     <select class="wide" id="slProc" ${busy ? "disabled" : ""}>${o.processes.map(n => `<option${n === p.process ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
-    <h2 style="margin-top:14px">${v.colours.length > 1 ? "Colours" : "Filament"}</h2>
+    <h2 style="margin-top:14px">${v.colours.length > 1 ? "Colors" : "Filament"}</h2>
     <div class="card" id="slColours">${v.colours.map((c, i) => colourRow(v, c, i, pr, busy)).join("")}</div>
     <h2>Settings</h2>
     <div class="card"><div class="faint" style="margin-bottom:6px">For this slice only. "As the profile" leaves the print profile's own setting.</div>
@@ -1363,7 +1363,7 @@ function colourRow(v, c, i, pr, busy) {
   const fils = sliceOpts.filaments.includes(u.preset) || !u.preset ? sliceOpts.filaments : [u.preset, ...sliceOpts.filaments];
   const loaded = heads.find(h => h.head === u.head);
   return `<div class="check" style="flex-wrap:wrap;align-items:center">
-    ${v.kind === "project" ? `<span class="dot" style="background:${esc(c.colour || "transparent")}"></span><span class="grow">${esc(c.type || "Colour " + (i + 1))}
+    ${v.kind === "project" ? `<span class="dot" style="background:${esc(c.colour || "transparent")}"></span><span class="grow">${esc(c.type || "Color " + (i + 1))}
       <span class="faint">${esc(c.original)}</span></span>` : `<span class="grow">Print it from</span>`}
     ${loaded?.color ? `<span class="dot" style="background:${esc(loaded.color)}"></span>` : ""}
     <select data-head="${i}" ${busy ? "disabled" : ""} style="padding:8px;max-width:100%">${headOpts}</select>

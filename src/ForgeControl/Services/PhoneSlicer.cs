@@ -230,11 +230,11 @@ public static class PhoneSlicer
         if (SlicerProfiles.MachineFor(printer) is null) return $"No printer preset in {SlicerProfiles.SlicerName} sends to {printer.Name}.";
         if (string.IsNullOrWhiteSpace(r.Process)) return "Pick a print profile.";
         if (r.Colours.Count != _colours.Count || r.Colours.Any(c => string.IsNullOrWhiteSpace(c.Preset)))
-            return "Pick a filament for each colour.";
+            return "Pick a filament for each color.";
         var heads = printer.Tools.Count > 0 ? printer.Tools.Count : 4;
         var used = r.Colours.Where(c => c.Head >= 0).Select(c => c.Head).ToList();
         if (used.Any(h => h >= heads)) return $"{printer.Name} has toolheads T0 to T{heads - 1}.";
-        if (used.Distinct().Count() != used.Count) return "Two colours can't print from the same toolhead.";
+        if (used.Distinct().Count() != used.Count) return "Two colors can't print from the same toolhead.";
         if (_kind == "model" && r.Colours[0].Head < 0) return "Pick the toolhead to print it from.";
 
         var cts = _cts = new CancellationTokenSource();
@@ -242,7 +242,7 @@ public static class PhoneSlicer
         _printer = printer.Name; _process = r.Process;
         _status = "Starting the slicer…";
         Log.Info($"Phone ({who}): slicing {Path.GetFileName(_file)} for {printer.Name}, \"{r.Process}\", " +
-                 string.Join(", ", r.Colours.Select((c, i) => $"{(c.Head >= 0 ? "T" + c.Head : "colour " + (i + 1))} {c.Preset}")) +
+                 string.Join(", ", r.Colours.Select((c, i) => $"{(c.Head >= 0 ? "T" + c.Head : "color " + (i + 1))} {c.Preset}")) +
                  (Describe(r) is { Length: > 0 } d ? "; " + d : ""));
         Changed();
         _ = RunAsync(printer, r, cts);
@@ -280,7 +280,7 @@ public static class PhoneSlicer
                 (gcodes, names, project) = (result.Gcodes, result.PlateNames, result.Project);
                 if (perm != null)
                 {
-                    if (_cts == cts) { _status = "Moving the colours to their toolheads…"; Changed(); }
+                    if (_cts == cts) { _status = "Moving the colors to their toolheads…"; Changed(); }
                     await Task.Run(() =>
                     {
                         foreach (var g in gcodes)

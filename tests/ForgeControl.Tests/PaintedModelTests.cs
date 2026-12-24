@@ -649,7 +649,7 @@ public class PaintedModelTests
             var process = SlicerProfiles.Flatten("process", processName);
             process["compatible_printers"] = new JsonArray(JsonValue.Create(machineName));
             process["compatible_printers_condition"] = "";
-            var work = Path.Combine(dir, "sliceball colours");
+            var work = Path.Combine(dir, "sliceball colors");
             var processFile = Path.Combine(work, "process.json");
             File.WriteAllText(processFile, process.ToJsonString());
             var fil1 = Path.Combine(work, "filament_1.json");

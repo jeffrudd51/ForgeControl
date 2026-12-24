@@ -151,7 +151,7 @@ public static class Calibration
                                        "out to the left (overhang), a bridge, and a spike under the bridge (stringing). Pick the coolest block that " +
                                        "still looks good. Claude can look at it with you. Sets the nozzle temperature.",
         CalibrationKind.Retraction => "Two thin towers the nozzle jumps between every layer; the retraction gets longer every 4 mm, each " +
-                                      "step labelled. Pick the shortest that leaves no strings between them. Sets the retraction length.",
+                                      "step labeled. Pick the shortest that leaves no strings between them. Sets the retraction length.",
         CalibrationKind.Ironing => "Nine numbered patches with ironed tops, each with a little more ironing flow. Pick the smoothest, " +
                                    "shiniest top without ridges or rough spots. Sets this filament's ironing flow.",
         CalibrationKind.ZOffset => "One 150 × 150 mm sheet, a single layer at your current height. How it looks overall sets the Z offset; " +

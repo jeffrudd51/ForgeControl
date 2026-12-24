@@ -380,7 +380,7 @@ public static partial class Sculpt
                 thin.Thickness, thin.At.X, thin.At.Y, thin.At.Z));
         if (m.Stand == null && Tips(m, mesh, out var com))
             warnings.Add(string.Format(inv,
-                "The figure would tip over: its centre of mass is at [{0:0.#}, {1:0.#}], outside its base. Use a \"stand\" on the mesh shape, or move the shape over its base.",
+                "The figure would tip over: its center of mass is at [{0:0.#}, {1:0.#}], outside its base. Use a \"stand\" on the mesh shape, or move the shape over its base.",
                 com.X, com.Y));
         return warnings;
     }

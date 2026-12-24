@@ -337,9 +337,9 @@ public static class SplitToFit
             var plate = plates.FindIndex(p => Regex.IsMatch(p, $@"key=""object_id"" value=""{id}"""));
             string? why =
                 settings == null || top == null || top.HasMesh ? "the project wasn't saved by Bambu Studio or an OrcaSlicer-based slicer"
-                : main.Unit != "millimeter" ? "the project isn't in millimetres"
+                : main.Unit != "millimeter" ? "the project isn't in millimeters"
                 : top.Comps.Count > 1 ? $"it's made of {top.Comps.Count} parts"
-                : painted ? "it's painted in more than one colour"
+                : painted ? "it's painted in more than one color"
                 : main.Items.Count(i => i.Id == id) > 1 ? "it's on the plates more than once"
                 : null;
             list.Add(new TooBigPart(id, settings != null ? NameOf(settings, id) : $"Object {id}", Math.Max(0, plate), size[0], size[1], size[2], why));

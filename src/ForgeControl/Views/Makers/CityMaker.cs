@@ -20,6 +20,7 @@ public sealed class CityMaker : Maker
         _font = FontBox();
     }
 
+    public override string? Missing => _map != null ? null : "Type a place and click Get the map.";
     public override string WindowTitle => "City map";
     public override string Heading => "City map";
     public override string HeaderNote =>
@@ -58,7 +59,7 @@ public sealed class CityMaker : Maker
         catch (Exception ex)
         {
             Log.Warn("City map: couldn't get the map", ex);
-            Host.ShowNote(ex.Message);
+            Host.ShowNote(PlainError.Text(ex));
         }
         finally
         {
@@ -76,6 +77,7 @@ public sealed class CityMaker : Maker
     public override void Redraw()
     {
         if (_map != null) { RedrawMap(_map); return; }
+        if (Missing is { } first) { Host.ShowNoPicture(first); return; }
         base.Redraw();
     }
 
@@ -92,7 +94,7 @@ public sealed class CityMaker : Maker
             Host.ShowPng(png, $"{map.Buildings.Count} buildings. {CityMap.Credit}");
             Host.ShowNote("");
         }
-        catch (Exception ex) { if (turn == _mapTurn) Host.ShowNote(ex.Message); }
+        catch (Exception ex) { if (turn == _mapTurn) Host.ShowNote(PlainError.Text(ex)); }
     }
 
     public override string TitleFor() =>

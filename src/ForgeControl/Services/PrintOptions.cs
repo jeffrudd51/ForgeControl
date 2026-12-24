@@ -132,8 +132,8 @@ public static class PrintOptions
             "Watches for tangled filament while it prints.", false),
         new("auto_replenish_filament", "AUTO_REPLENISH_FILAMENT", "Use another spool when one runs out",
             "When a spool runs out, the printer switches to another toolhead with the same filament, and the print carries on.", true),
-        new("replenish_ignore_color", "REPLENISH_IGNORE_COLOR", "Another colour is OK",
-            "The spool it switches to may be another colour, as long as the filament is the same.", true),
+        new("replenish_ignore_color", "REPLENISH_IGNORE_COLOR", "Another color is OK",
+            "The spool it switches to may be another color, as long as the filament is the same.", true),
     ];
 
     /// <summary>

@@ -116,7 +116,7 @@ public static class SharePicture
             if (content.Colours.Count > 0)
             {
                 y += 8;
-                var l = Text("Colours", 28, FontWeights.Normal, Color.FromRgb(0x9A, 0xA7, 0xB6));
+                var l = Text("Colors", 28, FontWeights.Normal, Color.FromRgb(0x9A, 0xA7, 0xB6));
                 dc.DrawText(l, new Point(Margin, y + 13));
                 var x = Margin + 250;
                 foreach (var hex in content.Colours.Take(12))

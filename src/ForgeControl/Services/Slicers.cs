@@ -109,7 +109,8 @@ public static class Slicers
                 // A brand-new slicer folder: write the smallest settings file the slicer reads, with only the keys set
                 // here (missing sections are the slicer's defaults). AppConfig reads this checksum format before first start.
                 Directory.CreateDirectory(DataDir);
-                const string fresh = "{\n  \"app\": {\n    \"default_page\": \"1\",\n    \"skip_version\": \"99\"\n  }\n}";
+                var fresh = "{\n  \"app\": {\n    \"default_page\": \"1\",\n    \"skip_version\": \"99\"\n  }\n}";
+                fresh = SelectPrinter(KeepPrintersInstalled(fresh, UsedPrinters(Path.Combine(DataDir, "user"), Profiles())), FirstPrinter()).Replace("\r\n", "\n");
                 var freshSum = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(fresh)));
                 File.WriteAllText(Conf + ".part", $"{fresh}\n# MD5 checksum {freshSum}\n", new System.Text.UTF8Encoding(false));
                 File.Move(Conf + ".part", Conf, true);
@@ -124,7 +125,7 @@ public static class Slicers
                 now = have.IsMatch(now) ? have.Replace(now, $"$1\"{value}\"", 1)
                     : new Regex(@"""app""\s*:\s*\{").Replace(now, $"$0\n\t\t\"{key}\": \"{value}\",", 1);
             }
-            now = KeepPrintersInstalled(now, UsedPrinters(Path.Combine(DataDir, "user"), Profiles()));
+            now = SelectPrinter(KeepPrintersInstalled(now, UsedPrinters(Path.Combine(DataDir, "user"), Profiles())), FirstPrinter());
             if (now == json) return;
             System.Text.Json.Nodes.JsonNode.Parse(now);   // never leave it one the slicer can't read
             // The slicer's own ending: a checksum of the settings (with plain line ends).
@@ -134,6 +135,30 @@ public static class Slicers
             File.Move(Conf + ".part", Conf, true);
         }
         catch (Exception ex) { Log.Warn("Slicer: couldn't set its start page and update check", ex); }
+    }
+
+    /// <summary>The first of your printer presets that sends to a printer.</summary>
+    static string? FirstPrinter()
+    {
+        SlicerProfiles.Reload();
+        return SlicerProfiles.MachineProfiles().Where(m => m.Host.Length > 0).Select(m => m.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The slicer opens on this printer when none was ever picked in it (a new user would find "Default Printer").
+    /// A printer you picked stays.
+    /// </summary>
+    internal static string SelectPrinter(string json, string? machine)
+    {
+        if (machine == null || System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject conf) return json;
+        var presets = conf["presets"] as System.Text.Json.Nodes.JsonObject;
+        if (presets?["machine"]?.ToString() is { Length: > 0 } picked && !picked.StartsWith("Default ", StringComparison.Ordinal)) return json;
+        if (presets == null) conf["presets"] = presets = new System.Text.Json.Nodes.JsonObject();
+        presets["machine"] = machine;
+        return conf.ToJsonString(new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        });
     }
 
     /// <summary>The slicer's own printer profiles (resources\profiles beside its exe); null when it isn't set up.</summary>

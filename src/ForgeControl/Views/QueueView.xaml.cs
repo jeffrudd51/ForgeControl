@@ -86,7 +86,7 @@ public partial class QueueView : UserControl
             else _items = App.Runs.Snapshot();
             ShowError(null);
         }
-        catch (Exception e) { ShowError(Remote ? $"Couldn't reach {ServerName}: {e.Message}" : e.Message); }
+        catch (Exception e) { ShowError(Remote ? $"Couldn't reach {ServerName}: {PlainError.Text(e)}" : PlainError.Text(e)); }
         finally { _loading = false; }
         Build();
     }
@@ -331,7 +331,7 @@ public partial class QueueView : UserControl
                 }
             ShowError(null);
         }
-        catch (Exception e) { ShowError(e.Message); }
+        catch (Exception e) { ShowError(PlainError.Text(e)); }
         finally { _busy = false; }
         await ReloadAsync();
     }
@@ -357,7 +357,7 @@ public partial class QueueView : UserControl
             if (Window.GetWindow(this) is MainWindow main) main.ScrollTo(p.Name);
             return;
         }
-        catch (Exception e) { ShowError($"Couldn't start it: {e.Message}"); }
+        catch (Exception e) { ShowError($"Couldn't start it: {PlainError.Text(e)}"); }
         finally { _busy = false; }
         await ReloadAsync();
     }

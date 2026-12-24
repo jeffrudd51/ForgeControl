@@ -32,12 +32,12 @@
                 <ProgressBar x:Name="DryProgress" Height="6" MinHeight="6" Maximum="1" Margin="0,8,0,0"/>
             </StackPanel>
         </Border>
-        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-            <ComboBox x:Name="TempBox" Width="100" AutomationProperties.Name="Drying temperature"/>
-            <TextBlock Text="for" VerticalAlignment="Center" Margin="10,0"/>
-            <ComboBox x:Name="HoursBox" Width="90" AutomationProperties.Name="Drying hours"/>
-            <Button x:Name="GoButton" Margin="12,0,0,0" Padding="18,6" Click="Go_Click"/>
-        </StackPanel>
+        <WrapPanel Margin="0,4,0,0">
+            <ComboBox x:Name="TempBox" Width="100" Margin="0,8,0,0" AutomationProperties.Name="Drying temperature"/>
+            <TextBlock Text="for" VerticalAlignment="Center" Margin="10,8,10,0"/>
+            <ComboBox x:Name="HoursBox" Width="90" Margin="0,8,12,0" AutomationProperties.Name="Drying hours"/>
+            <Button x:Name="GoButton" Margin="0,8,0,0" Padding="18,6" Click="Go_Click"/>
+        </WrapPanel>
         <!-- What's loaded in this ACE, and how to dry it -->
         <Border x:Name="AdviceBox" Padding="12,8" CornerRadius="6" Margin="0,10,0,0" Visibility="Collapsed"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">

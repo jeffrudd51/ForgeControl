@@ -29,29 +29,12 @@
 
     <DockPanel Margin="20,14,20,16">
         <!-- Header: printer, address, status -->
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-            <Border DockPanel.Dock="Right" Background="{Binding StatusBrush}" CornerRadius="11" Padding="10,3" VerticalAlignment="Center">
+        <DockPanel x:Name="HeaderBar" DockPanel.Dock="Top" Margin="0,0,0,10">
+            <Border DockPanel.Dock="Right" Background="{Binding StatusBrush}" CornerRadius="11" Padding="10,3" Margin="12,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="{Binding StatusText}" Foreground="White" FontWeight="SemiBold" FontSize="12"/>
             </Border>
-            <!-- One text file for the tester: server/printer info, objects and the last console lines (no addresses, serials or tokens) -->
-            <Button x:Name="SaveReportButton" DockPanel.Dock="Right" Padding="12,5" Margin="0,0,8,0" VerticalAlignment="Center"
-                    Click="SaveReport_Click" ToolTip="Save one text file for the tester: printer info, objects and the last console lines (no addresses, serials or tokens)"
-                    AutomationProperties.Name="Save a printer report">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE74E;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Save a printer report"/>
-                </StackPanel>
-            </Button>
-            <!-- The printer's own pages, in the browser -->
-            <Button x:Name="FirmwareConfigButton" DockPanel.Dock="Right" Padding="12,5" Margin="0,0,12,0" VerticalAlignment="Center"
-                    Click="FirmwareConfig_Click" ToolTip="The extended firmware's settings page, in your browser"
-                    AutomationProperties.Name="Open Firmware Config">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE713;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Firmware Config"/>
-                </StackPanel>
-            </Button>
-            <Button x:Name="MultiAceButton" DockPanel.Dock="Right" Padding="12,5" Margin="0,0,8,0" VerticalAlignment="Center"
+            <WrapPanel x:Name="HeaderButtons" DockPanel.Dock="Right">
+            <Button x:Name="MultiAceButton" Padding="12,5" Margin="8,0,0,0" VerticalAlignment="Center"
                     Click="MultiAce_Click" ToolTip="MultiACE's own page (slots, dryer, settings), in your browser"
                     AutomationProperties.Name="Open MultiACE" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal">
@@ -59,7 +42,26 @@
                     <TextBlock Text="MultiACE"/>
                 </StackPanel>
             </Button>
-            <TextBlock Text="{Binding Name}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <!-- The printer's own pages, in the browser -->
+            <Button x:Name="FirmwareConfigButton" Padding="12,5" Margin="8,0,0,0" VerticalAlignment="Center"
+                    Click="FirmwareConfig_Click" ToolTip="The extended firmware's settings page, in your browser"
+                    AutomationProperties.Name="Open Firmware Config">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE713;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Firmware Config"/>
+                </StackPanel>
+            </Button>
+            <!-- One text file for the tester: server/printer info, objects and the last console lines (no addresses, serials or tokens) -->
+            <Button x:Name="SaveReportButton" Padding="12,5" Margin="8,0,0,0" VerticalAlignment="Center"
+                    Click="SaveReport_Click" ToolTip="Save one text file for the tester: printer info, objects and the last console lines (no addresses, serials or tokens)"
+                    AutomationProperties.Name="Save a printer report">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE74E;" Margin="0,2,8,0"/>
+                    <TextBlock Text="Save a printer report"/>
+                </StackPanel>
+            </Button>
+            </WrapPanel>
+            <TextBlock Text="{Binding Name}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             <TextBlock Text="{Binding Host}" Style="{StaticResource Caption}" Margin="10,6,10,0" VerticalAlignment="Center"/>
         </DockPanel>
 
@@ -70,21 +72,23 @@
             <!-- ======================= Files ======================= -->
             <TabItem Header="Files" x:Name="FilesTab">
                 <DockPanel Margin="0,10,0,0">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <TextBlock x:Name="DiskText" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                        <Button DockPanel.Dock="Right" Click="Cleanup_Click" AutomationProperties.Name="Clean up uploads" Padding="12,5" Margin="8,0,0,0"
+                    <DockPanel x:Name="FilesBar" DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <WrapPanel x:Name="FilesBarButtons" DockPanel.Dock="Right">
+                        <CheckBox x:Name="OnlyOursBox" Content="Only ForgeControl uploads" Margin="12,0,0,0"
+                                  VerticalAlignment="Center" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
+                        <Button Click="RefreshFiles_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
+                                AutomationProperties.Name="Refresh files">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;" Margin="0,2,0,0"/>
+                        </Button>
+                        <Button Click="Cleanup_Click" AutomationProperties.Name="Clean up uploads" Padding="12,5" Margin="8,0,0,0"
                                 ToolTip="Delete the copies ForgeControl sent to this printer (the Library keeps the originals)">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE74D;" Margin="0,2,6,0"/>
                                 <TextBlock Text="Clean up uploads…"/>
                             </StackPanel>
                         </Button>
-                        <Button DockPanel.Dock="Right" Click="RefreshFiles_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
-                                AutomationProperties.Name="Refresh files">
-                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;" Margin="0,2,0,0"/>
-                        </Button>
-                        <CheckBox x:Name="OnlyOursBox" DockPanel.Dock="Right" Content="Only ForgeControl uploads" Margin="12,0,0,0"
-                                  VerticalAlignment="Center" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
+                        <TextBlock x:Name="DiskText" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        </WrapPanel>
                         <Grid>
                             <TextBox x:Name="SearchBox" TextChanged="Filter_Changed" AutomationProperties.Name="Search files"/>
                             <TextBlock Text="Search files" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"

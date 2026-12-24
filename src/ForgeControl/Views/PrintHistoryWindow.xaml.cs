@@ -126,7 +126,7 @@ public partial class PrintHistoryWindow : Window
             Fill();
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
         }
-        catch (Exception ex) { StatusText.Text = "Couldn't save it: " + ex.Message; }
+        catch (Exception ex) { StatusText.Text = "Couldn't save it: " + PlainError.Text(ex); }
     }
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();

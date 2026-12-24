@@ -3,6 +3,25 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.80: Ready for Everyone
+
+### Highlights
+
+- **Ready to slice from the start.** ForgeControl makes a slicer printer profile for each U1 that has none, and the slicer opens on it. Generic PLA, PETG and TPU are there until you have your own profiles. Your own printer profiles are never changed.
+- **Open source.** ForgeControl is now under the GNU AGPL, version 3. ForgeControl Slicer's full source code comes with every release, and Settings has a Licenses button.
+- **Every button in reach.** In a narrow window the tabs become icons and the buttons move to their own row, on the main window, the Library, the printer cards and the printer window.
+
+### Changes and fixes
+
+- The "To calibrate" note is gone from the cameras. The wizard is under Tools.
+- Uninstalling asks separately about your settings and about what you made (presets, spools, calibrations and chats).
+- Cameras stop on tabs that don't show them, and showing their picture takes less of the processor.
+- In Make something, Make it lights up only when it can work, and the preview says what is missing.
+- Error messages are in plain words.
+- You can finish setup without a printer and add one later. Setup never ticks "clean setup" for you, and says so if the slicer couldn't be unpacked.
+- **Fixed:** Converted projects and ones sent from a phone could start on 0.08 Extra Fine, the slowest profile. They now start on the one closest to the project's layer height.
+- **Fixed:** Numbers with a decimal point were read wrong on PCs set to a language that uses a comma.
+
 ## 0.1.0-alpha.79: The Same Speed on Every Toolhead
 
 ### Changes and fixes
@@ -1851,7 +1870,7 @@ ForgeControl 1.0 is here: one app to watch, run and organize your Snapmaker U1 p
 - **Updates are checked once a day** instead of every 6 hours, and restarting doesn't check again: the time of the
   last check is kept. **Check now** in ⚙ Settings → Startup & updates still checks at once. An update found before a
   restart is still offered after it. (A check that fails is tried again an hour later.)
-- **A download link that never changes:** https://forgecontrol.ruddhq.com/ForgeControl-Setup.exe is always the newest
+- **A download link that never changes:** ForgeControl-Setup.exe is always the newest
   setup, for giving ForgeControl to someone new.
 
 ## 0.9.33
@@ -2016,7 +2035,7 @@ ForgeControl 1.0 is here: one app to watch, run and organize your Snapmaker U1 p
 
 ## 0.9.17: a public update feed
 
-- The update feed is now **https://forgecontrol.ruddhq.com**, so ForgeControl updates anywhere, not just on the
+- The update feed has its own web address, so ForgeControl updates anywhere, not just on the
   tailnet. It's served by its own read-only app on the NAS through a Cloudflare tunnel and holds nothing but the
   signed releases.
 - Copies on 0.9.16 switch to it by themselves: the signed `latest.json` names the new address (`moveTo`).

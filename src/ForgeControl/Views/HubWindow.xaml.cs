@@ -206,7 +206,7 @@ public partial class HubWindow : Window
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
         }
         catch (HubClient.HubException ex) { ClientStatus.Text = ex.Message; }
-        catch (Exception ex) { ClientStatus.Text = "Couldn't connect: " + ex.Message; }
+        catch (Exception ex) { ClientStatus.Text = "Couldn't connect: " + PlainError.Text(ex); }
         finally { ConnectButton.IsEnabled = true; }
     }
 
@@ -276,7 +276,7 @@ public partial class HubWindow : Window
         }
         catch (Exception ex)
         {
-            MoveStatus.Text = $"Not moved: {ex.Message} Nothing changed on {old}; files already copied here are kept, so trying again picks up where it stopped.";
+            MoveStatus.Text = $"Not moved: {PlainError.Text(ex)} Nothing changed on {old}; files already copied here are kept, so trying again picks up where it stopped.";
         }
         finally
         {

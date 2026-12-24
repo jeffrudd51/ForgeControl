@@ -109,6 +109,8 @@ public abstract class Maker
     /// <summary>The second toolhead and its preset start hidden (shown when the make wants a second colour).</summary>
     public virtual bool HideSecondRowsAtStart => false;
     public virtual string MakeButtonText => "Make it";
+    /// <summary>What still has to be picked before it can be made ("Choose a photo first."), or null.</summary>
+    public virtual string? Missing => null;
     /// <summary>The second toolhead is a different one from the first: the make prints in two colours.</summary>
     public virtual bool TwoColors => Host.SecondHead is int h2 && h2 != Host.Head;
     /// <summary>Photo to model made colour parts: each colour prints in its own filament.</summary>
@@ -155,7 +157,7 @@ public abstract class Maker
             Host.ShowPng(Generators.Preview(Parts(), Host.PartColors()), MakeNote());
             Host.ShowNote("");
         }
-        catch (Exception ex) { Host.ShowNote(ex.Message); }
+        catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
     }
     /// <summary>The parts for Make it (the default: Parts()).</summary>
     public virtual Task<List<GeneratedPart>> PartsToSliceAsync() => Task.FromResult(Parts());

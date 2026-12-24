@@ -71,6 +71,8 @@ public partial class GalleryView : UserControl
     public GalleryView()
     {
         InitializeComponent();
+        BarFit.Attach(ToolBar, ToolBarButtons, 580, Dock.Top);
+        ToolBar.SizeChanged += (_, e) => (CollectionBox.Width, SortBox.Width) = e.NewSize.Width < 560 ? (130, 130) : (190, 180);
         DownloadWatcher.Pending.CollectionChanged += (_, _) => ShowDownload();
         ShowDownload();
     }
@@ -111,7 +113,7 @@ public partial class GalleryView : UserControl
         catch (Exception ex)
         {
             _preparing = false;
-            DownloadDetail.Text = $"Couldn't add it: {ex.Message}";
+            DownloadDetail.Text = $"Couldn't add it: {PlainError.Text(ex)}";
             DownloadAddButton.IsEnabled = DownloadSkipButton.IsEnabled = true;
             Log.Warn($"Adding download {Path.GetFileName(file)}: {ex.Message}");
         }
@@ -135,7 +137,7 @@ public partial class GalleryView : UserControl
     {
         if (sender is not MenuItem { Tag: string url }) return;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { CountText.Text = "Couldn't open the browser: " + ex.Message; }
+        catch (Exception ex) { CountText.Text = "Couldn't open the browser: " + PlainError.Text(ex); }
     }
 
     /// <summary>By project number (1, 2, 3 …), or by rating (best first / lowest first; unrated cards last).</summary>
@@ -216,7 +218,7 @@ public partial class GalleryView : UserControl
         {
             _all = new();
             Show();
-            EmptyText.Text = $"Can't show the Library from {hub}.\n{e.Message}";
+            EmptyText.Text = $"Can't show the Library from {hub}.\n{PlainError.Text(e)}";
             EmptyText.Visibility = Visibility.Visible;
             return;
         }
@@ -452,7 +454,7 @@ public partial class GalleryView : UserControl
             c.Project.Collections = list;
             Show();
         }
-        catch (Exception ex) { CountText.Text = "Couldn't change its collections: " + ex.Message; }
+        catch (Exception ex) { CountText.Text = "Couldn't change its collections: " + PlainError.Text(ex); }
     }
 
     void Show()
@@ -492,7 +494,7 @@ public partial class GalleryView : UserControl
         // The total sits in the search box's hint; a search or a collection shows how many of them match.
         SearchHint.Text = _all.Count == 0 ? "Search prints" : $"Search {_all.Count} saved print{(_all.Count == 1 ? "" : "s")}";
         CountText.Text = filtered && _all.Count > 0 ? $"{shown.Count} of {_all.Count}" : "";
-        EmptyText.Text = _all.Count == 0 ? "No saved prints yet.\nWhen a print finishes, choose Save to Library and it shows up here."
+        EmptyText.Text = _all.Count == 0 ? "No saved prints yet.\nWhen a print finishes, choose Save to Library and it shows up here.\nNew project adds one now from your sliced files or models."
                        : shown.Count == 0 ? "Nothing matches that search." : "";
         EmptyText.Visibility = EmptyText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -545,7 +547,7 @@ public partial class GalleryView : UserControl
                     done.Add($"Imported as #{p.Number} {p.Title}.");
                 }
             }
-            catch (Exception ex) { done.Add($"Couldn't import {Path.GetFileName(f)}: {ex.Message}"); }
+            catch (Exception ex) { done.Add($"Couldn't import {Path.GetFileName(f)}: {PlainError.Text(ex)}"); }
         }
         Reload();
         CountText.Text = string.Join("  ", done);
@@ -599,7 +601,7 @@ public partial class GalleryView : UserControl
             var mb = new FileInfo(dlg.FileName).Length / 1048576.0;
             status($"Exported to {dlg.FileName} ({(mb < 1 ? "under 1" : mb.ToString("0"))} MB). Import it with New project on any ForgeControl.");
         }
-        catch (Exception ex) { status("Couldn't export it: " + ex.Message); }
+        catch (Exception ex) { status("Couldn't export it: " + PlainError.Text(ex)); }
     }
     void ImportFolder_Click(object sender, RoutedEventArgs e) => BulkConvertWindow.PickFolder(Window.GetWindow(this));
     void Refresh_Click(object sender, RoutedEventArgs e) => Reload();
@@ -622,7 +624,7 @@ public partial class GalleryView : UserControl
             if (c.Remote != null) await HubClient.RenameAsync(c.Remote.Folder, name);
             else ProjectStore.Rename(c.Project, name);
         }
-        catch (Exception ex) { Ask.Show(owner, "Couldn't rename it: " + ex.Message, "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Ask.Show(owner, "Couldn't rename it: " + PlainError.Text(ex), "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
         Reload();
     }
 
@@ -651,7 +653,7 @@ public partial class GalleryView : UserControl
                 ProjectWindow.CloseFor(moved.Select(m => m.From));
             }
         }
-        catch (Exception ex) { Ask.Show(owner, "Couldn't move it: " + ex.Message, "Move to #", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Ask.Show(owner, "Couldn't move it: " + PlainError.Text(ex), "Move to #", MessageBoxButton.OK, MessageBoxImage.Warning); }
         Reload();
     }
 
@@ -692,7 +694,7 @@ public partial class GalleryView : UserControl
         catch (Exception ex)
         {
             Show();
-            CountText.Text = $"Couldn't open it in {SlicerProfiles.SlicerName}: " + ex.Message;
+            CountText.Text = $"Couldn't open it in {SlicerProfiles.SlicerName}: " + PlainError.Text(ex);
             return false;
         }
         Show();
@@ -708,7 +710,7 @@ public partial class GalleryView : UserControl
             else if (MainWindow.TryOpenInSlicer(file)) { }                                     // the Slicer tab, when there is one
             else Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
         }
-        catch (Exception ex) { Ask.Show(owner, $"Couldn't open {SlicerProfiles.SlicerName}: " + ex.Message, $"Open in {SlicerProfiles.SlicerName}", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
+        catch (Exception ex) { Ask.Show(owner, $"Couldn't open {SlicerProfiles.SlicerName}: " + PlainError.Text(ex), $"Open in {SlicerProfiles.SlicerName}", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
         SlicerWatch.Start(file, c.Project, c.Remote?.Folder);
         // How saving works is in Settings → Help (no pop-up).
         CountText.Text = $"Opened {c.Name} in {SlicerProfiles.SlicerName}: Save puts it back into the project.";
@@ -764,7 +766,7 @@ public partial class GalleryView : UserControl
                 App.Settings.Save();
             }
         }
-        catch (Exception ex) { Ask.Show(owner, ex.Message, "Delete project", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Ask.Show(owner, PlainError.Text(ex), "Delete project", MessageBoxButton.OK, MessageBoxImage.Warning); }
         Reload();
     }
 

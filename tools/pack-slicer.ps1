@@ -31,7 +31,8 @@ if (-not $crt) { throw "Can't find the Visual C++ runtime in $vs\VC\Redist." }
 $sources = @(Get-ChildItem $Build -File | Where-Object { $_.Name -notmatch $skip }) +
            @(Get-ChildItem (Join-Path $Build 'python') -Recurse -File) +
            @(Get-ChildItem ((Get-Item (Join-Path $Build 'resources')).Target | Select-Object -First 1) -Recurse -File) +
-           @(Get-ChildItem $crt.FullName -File)
+           @(Get-ChildItem $crt.FullName -File) +
+           @(Get-Item (Join-Path $Build '..\..\..\LICENSE.txt'))
 $stamp = '{0}|{1}|{2}' -f $sources.Count, ($sources | Measure-Object Length -Sum).Sum, (($sources | ForEach-Object { $_.LastWriteTimeUtc.Ticks }) | Measure-Object -Maximum).Maximum
 
 if ((Test-Path $zip) -and (Test-Path $stampFile) -and (Get-Content $stampFile -Raw).Trim() -eq $stamp) {
@@ -43,6 +44,7 @@ if ((Test-Path $zip) -and (Test-Path $stampFile) -and (Get-Content $stampFile -R
     New-Item -ItemType Directory $stage | Out-Null
     Get-ChildItem $Build -File | Where-Object { $_.Name -notmatch $skip } | Copy-Item -Destination $stage
     Get-ChildItem $crt.FullName -File | Copy-Item -Destination $stage
+    Copy-Item (Join-Path $Build '..\..\..\LICENSE.txt') $stage   # the slicer's license (AGPL-3.0)
     robocopy (Join-Path $Build 'python') (Join-Path $stage 'python') /E /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying python failed ($LASTEXITCODE)." }
     robocopy (Join-Path $Build 'resources') (Join-Path $stage 'resources') /E /NFL /NDL /NJH /NJS /NP | Out-Null

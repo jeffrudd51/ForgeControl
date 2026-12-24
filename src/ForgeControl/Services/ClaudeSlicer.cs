@@ -140,7 +140,7 @@ public static class ClaudeSlicer
             p["compatible_printers"] = new JsonArray(JsonValue.Create(machineName));   // used with your printer preset
             p["compatible_printers_condition"] = "";
             // A model Claude made (a sculpt or a picture's model) has overhangs: tree supports, unless it's a project
-            // Jeff made himself, which comes with its own settings.
+            // the user made, which comes with its own settings.
             // (supportsForMade false: someone's own model, sliced with the process as it is.)
             if (supportsForMade && !model.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)) Generators.ModelProcess(p);
             var c = ApplyChanges(p, changes, knownNames);
@@ -263,7 +263,7 @@ public static class ClaudeSlicer
         }, ct);
         var project = Path.Combine(folder, safe + ".3mf");
         if (File.Exists(project)) File.Delete(project);
-        await Run("putting the colours together", work, ct,
+        await Run("putting the colors together", work, ct,
             "--load-settings", Path.Combine(work, "machine.json"),
             "--load-filaments", string.Join(";", Enumerable.Range(1, filamentPresets.Count).Select(i => Path.Combine(work, $"filament_{i}.json"))),
             "--load-assemble-list", Path.Combine(work, "assemble.json"),
@@ -297,7 +297,7 @@ public static class ClaudeSlicer
             {
                 ["plates"] = new JsonArray(plates.Select((plate, n) => (JsonNode)new JsonObject
                 {
-                    ["plate_name"] = $"colour {plate.Colour}",
+                    ["plate_name"] = $"color {plate.Colour}",
                     ["need_arrange"] = true,
                     ["objects"] = new JsonArray(plate.Stls.Select((stl, i) => (JsonNode)new JsonObject
                     {
@@ -312,7 +312,7 @@ public static class ClaudeSlicer
         }, ct);
         var project = Path.Combine(folder, safe + ".3mf");
         if (File.Exists(project)) File.Delete(project);
-        await Run("putting the colour plates together", work, ct,
+        await Run("putting the color plates together", work, ct,
             "--load-settings", Path.Combine(work, "machine.json"),
             "--load-filaments", string.Join(";", Enumerable.Range(1, filamentPresets.Count).Select(i => Path.Combine(work, $"filament_{i}.json"))),
             "--load-assemble-list", Path.Combine(work, "assemble.json"),
@@ -343,7 +343,7 @@ public static class ClaudeSlicer
         if (Path.GetFullPath(project).Equals(Path.GetFullPath(painted3mf), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("the painted model and the project can't be the same file");
         if (File.Exists(project)) File.Delete(project);
-        await Run("making the coloured project", work, ct,
+        await Run("making the colored project", work, ct,
             "--load-settings", Path.Combine(work, "machine.json"),
             "--load-filaments", string.Join(";", Enumerable.Range(1, filamentPresets.Count).Select(i => Path.Combine(work, $"filament_{i}.json"))),
             "--arrange", "1",
@@ -360,7 +360,7 @@ public static class ClaudeSlicer
     {
         if (SlicerProfiles.Exe is null) throw new InvalidOperationException($"{SlicerProfiles.SlicerName} isn't set up on this PC");
         var safe = ProjectStore.SafeName(name) is { Length: > 0 } s ? s : "Sculpt";
-        var work = Path.Combine(folder, safe + " colours");
+        var work = Path.Combine(folder, safe + " colors");
         if (Directory.Exists(work)) Directory.Delete(work, true);
         Directory.CreateDirectory(work);
         await Task.Run(() =>

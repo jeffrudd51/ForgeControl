@@ -25,7 +25,10 @@ public static class MakeChoices
                        ?? all.FirstOrDefault(n => n.StartsWith("0.16", StringComparison.Ordinal));
             if (fine != null) return fine;
         }
-        return all.Contains(StandardProcess) ? StandardProcess : all.FirstOrDefault() ?? StandardProcess;
+        // Yours, or ForgeControl's own "0.20 Standard" (the first in the list is 0.08 Extra Fine: hours longer).
+        return all.Contains(StandardProcess) ? StandardProcess
+            : all.FirstOrDefault(n => n.StartsWith("0.20 Standard", StringComparison.Ordinal))
+              ?? all.FirstOrDefault(n => n.StartsWith("0.20", StringComparison.Ordinal)) ?? all.FirstOrDefault() ?? StandardProcess;
     }
 
     /// <summary>

@@ -1,0 +1,24 @@
+ForgeControl
+Copyright (C) 2026 jeffrudd51 and the ForgeControl contributors
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+Public License as published by the Free Software Foundation, version 3 (the LICENSE file).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
+
+
+Additional permission under GNU AGPL version 3 section 7
+
+If you modify this program, or any covered work, by linking or combining it with SIPSorcery or
+SIPSorceryMedia.Abstractions (or a modified version of those libraries), containing parts covered by the terms of
+their license, the licensors of this program grant you additional permission to convey the resulting work.
+Corresponding Source for a non-source form of such a combination shall include the source code for the parts of those
+libraries used as well as that of the covered work.
+
+You may remove this additional permission from your copy, as section 7 allows.
+
+Why it is here: ForgeControl shows the Snapmaker U1's camera with SIPSorcery, whose license adds a restriction on its
+use that the AGPL on its own would not allow in a combined program. The permission covers ForgeControl's own code only;
+it does not cover ForgeControl Slicer, which is a separate program under the AGPL, version 3.

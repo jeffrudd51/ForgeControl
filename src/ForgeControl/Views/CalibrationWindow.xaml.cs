@@ -214,7 +214,7 @@ public partial class CalibrationWindow : Window
         catch (Exception ex)
         {
             Log.Warn("Calibration: couldn't make the test print", ex);
-            Note(SetupNote, ex.Message, Colors2.Red);
+            Note(SetupNote, PlainError.Text(ex), Colors2.Red);
         }
         finally { MakeButton.IsEnabled = true; }
     }
@@ -271,7 +271,7 @@ public partial class CalibrationWindow : Window
         }
         catch (Exception ex)
         {
-            Note(ReadyNote, $"It didn't start: {ex.Message}", Colors2.Red);
+            Note(ReadyNote, $"It didn't start: {PlainError.Text(ex)}", Colors2.Red);
             PrintButton.IsEnabled = true;
         }
         finally
@@ -285,7 +285,7 @@ public partial class CalibrationWindow : Window
     {
         ReadyPanel.Visibility = Visibility.Collapsed;
         SetupPanel.Visibility = Visibility.Visible;
-        HeaderTitle.Text = "Filament calibration";
+        HeaderTitle.Text = "Calibration test";
         if (PrinterBox.SelectedIndex < 0 && _printers.Count > 0) PrinterBox.SelectedIndex = 0;
     }
 
@@ -489,7 +489,7 @@ public partial class CalibrationWindow : Window
             catch (Exception ex)
             {
                 Log.Warn("Calibration: couldn't save the Z offset", ex);
-                Note(ResultNote, $"It wasn't saved: {ex.Message}", Colors2.Red);
+                Note(ResultNote, $"It wasn't saved: {PlainError.Text(ex)}", Colors2.Red);
             }
             return;
         }
@@ -524,7 +524,7 @@ public partial class CalibrationWindow : Window
         catch (Exception ex)
         {
             Log.Warn("Calibration: couldn't save the result", ex);
-            Note(ResultNote, $"It wasn't saved: {ex.Message}", Colors2.Red);
+            Note(ResultNote, $"It wasn't saved: {PlainError.Text(ex)}", Colors2.Red);
         }
     }
 
@@ -539,7 +539,7 @@ public partial class CalibrationWindow : Window
         catch (Exception ex)
         {
             Log.Warn("Calibration: couldn't store pressure advance on the spool", ex);
-            return $" It isn't on the spool yet ({ex.Message}); Save again to retry.";
+            return $" It isn't on the spool yet ({PlainError.Text(ex)}); Save again to retry.";
         }
     }
 
@@ -598,7 +598,7 @@ public partial class CalibrationWindow : Window
                                    "1. Each corner, the front and back edges, and the middle: do they all look the same? If one area is different " +
                                    "(gaps in one corner, rough along the front), that's the bed or its mesh, not the Z offset: Ask Claude before saving.\n" +
                                    "2. Too high: lines apart and round, the plate showing between them (on a textured plate, black specks or stripes " +
-                                   "through the colour); it peels off as loose strands.\n" +
+                                   "through the color); it peels off as loose strands.\n" +
                                    "3. Too low: rough, ridged or see-through thin, plastic pushed up beside the lines.\n" +
                                    "4. Just right: the lines have merged into one even, flat sheet with no gaps and no ridges, and it comes off in one piece.\n" +
                                    "Pick how most of the sheet looks. After saving, print it again: it should come out just right.",
@@ -612,7 +612,7 @@ public partial class CalibrationWindow : Window
                                    "3. Too low: a rough, bumpy or see-through-thin layer, ridges, or lines squashed so flat the edges ripple.\n" +
                                    "4. Just right: the lines have merged into one even sheet that covers the plate, flat and smooth (on a textured " +
                                    "plate, a slightly matte, textured top with no plate showing), and it comes off in one piece.\n" +
-                                   "Pick that square. If the best is square 1 or the last one, save it and run the test again: it centres on the new height.",
+                                   "Pick that square. If the best is square 1 or the last one, save it and run the test again: it centers on the new height.",
         CalibrationKind.Ironing => "Nine patches, numbered on the tab in front, with ironed tops: 1 has the least ironing flow (4%), 9 the most (26%). " +
                                    "Look at the tops at a low angle under one light. Check each patch:\n" +
                                    "1. Too little: the printed lines still show through the shine.\n" +
@@ -779,7 +779,7 @@ public partial class CalibrationWindow : Window
                 Note(ResultNote, $"Asked Claude: its answer is in the Claude panel. Then pick {(j.Sheet ? "how it looks" : "the square")} here.", (Brush)FindResource("TextFillColorSecondaryBrush"));
             else Note(ResultNote, "The Claude panel couldn't take the question (is Claude set up, and not busy?).", Colors2.Amber);
         }
-        catch (Exception ex) { Note(ResultNote, "Couldn't ask Claude: " + ex.Message, Colors2.Red); }
+        catch (Exception ex) { Note(ResultNote, "Couldn't ask Claude: " + PlainError.Text(ex), Colors2.Red); }
         finally { AskClaudeButton.IsEnabled = true; }
     }
 

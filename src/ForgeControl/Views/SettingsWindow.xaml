@@ -424,7 +424,9 @@
             <DockPanel>
                 <Button DockPanel.Dock="Right" Content="Done" Padding="24,6" IsDefault="True" Click="Done_Click"
                         Style="{DynamicResource AccentButtonStyle}"/>
-                <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Content="Licenses" Padding="16,6" Margin="12,0,10,0" Click="Licenses_Click"
+                        ToolTip="ForgeControl's license, and those of the software inside it"/>
+                <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>
     </Grid>

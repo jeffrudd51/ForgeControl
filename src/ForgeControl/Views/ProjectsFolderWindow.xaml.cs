@@ -113,7 +113,7 @@ public partial class ProjectsFolderWindow : Window
             catch (Exception ex)
             {
                 SetBusy(false);
-                Show("The Library couldn't be moved: " + ex.Message, error: true);
+                Show("The Library couldn't be moved: " + PlainError.Text(ex), error: true);
                 return;
             }
             SetBusy(false);
@@ -121,7 +121,7 @@ public partial class ProjectsFolderWindow : Window
         else
         {
             try { Directory.CreateDirectory(p); }
-            catch (Exception ex) { Hint.Text = "Can't use that folder: " + ex.Message; return; }
+            catch (Exception ex) { Hint.Text = "Can't use that folder: " + PlainError.Text(ex); return; }
         }
         App.Settings.ProjectsFolder = p;
         App.Settings.Save();

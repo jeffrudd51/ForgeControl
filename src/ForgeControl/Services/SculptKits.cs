@@ -200,7 +200,7 @@ public static class Kits
             foreach (var kv in co)
             {
                 if (!roles.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"Unknown colour role \"{kv.Key}\". Roles are {Words(roles)}.");
+                    throw new InvalidOperationException($"Unknown color role \"{kv.Key}\". Roles are {Words(roles)}.");
                 var n = Number(kv.Value, $"colors.{kv.Key}");
                 if (n != Math.Floor(n) || n < 1 || n > 4) throw new InvalidOperationException($"colors.{kv.Key} is 1 to 4.");
                 colors[kv.Key] = (int)n;

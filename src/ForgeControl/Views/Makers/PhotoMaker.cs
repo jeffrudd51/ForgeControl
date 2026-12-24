@@ -27,12 +27,13 @@ public sealed class PhotoMaker : Maker
         _stand = Check("On a stand (a plate with a peg in each foot)", true);
         _colourParts = new CheckBox
         {
-            Content = "Print in colour parts",
-            ToolTip = "Each colour in the picture becomes its own part, in that colour, and pegs join them. You choose which spool prints which colour when you print.",
+            Content = "Print in color parts",
+            ToolTip = "Each color in the picture becomes its own part, in that color, and pegs join them. You choose which spool prints which color when you print.",
         };
         _strength = new Slider { Minimum = 20, Maximum = 80, Value = 45, TickFrequency = 5, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
     }
 
+    public override string? Missing => _photo is { Length: > 0 } p && File.Exists(p) ? null : "Choose a photo first.";
     public override string WindowTitle => "Photo to model";
     public override string Heading => "Photo to model";
     public override string HeaderNote =>
@@ -72,8 +73,8 @@ public sealed class PhotoMaker : Maker
             if (N("height") < 100) SliderOf("height").Value = 100;
             Changed();
         };
-        Row("Colour parts", _colourParts);
-        Row("Most colours", _colours);
+        Row("Color parts", _colourParts);
+        Row("Most colors", _colours);
         Num("Smallest part", "smallest", 4, 2, 10, 1);
         _version.Items.Add(new ComboBoxItem { Content = "New model", Tag = null });
         _version.SelectedIndex = 0;
@@ -226,7 +227,7 @@ public sealed class PhotoMaker : Maker
         if (_colourParts.IsChecked == true)
         {
             // S16: the picture's colours become parts; each part prints in its own filament and pegs into the next.
-            Host.ShowStatus("Cutting the model into colour parts… (a minute or two)");
+            Host.ShowStatus("Cutting the model into color parts… (a minute or two)");
             var most = (_colours.SelectedItem as ComboBoxItem)?.Tag is int n ? n : 4;
             // One colour per toolhead: the printer can't print more filaments than it has heads in one go.
             most = Math.Min(most, Host.Printer is { Tools.Count: > 1 } pr ? pr.Tools.Count : 4);
@@ -239,13 +240,13 @@ public sealed class PhotoMaker : Maker
                 var shape = await Task.Run(() => Sculpt.ReadStl(stl));
                 var slot = await Task.Run(() => PictureColors.Paint(shape, cut, _splitColours));
                 var made = await Task.Run(() => ColourSplit.Make(name + " parts", shape, slot, _splitColours, settings, dir));
-                GeneratorNote = $" Cut into {made.Parts.Count} colour parts; each prints in its own filament."
+                GeneratorNote = $" Cut into {made.Parts.Count} color parts; each prints in its own filament."
                     + (made.Warnings.Count > 0 ? " " + made.Warnings[0] : "")
                     + (made.PegHeightMm is { } peg && made.Warnings.Count > 0
                         ? $" At {peg:0} mm tall every join gets a peg." : "");
                 return made.Parts.Select(x => new GeneratedPart(x.Name, MeshFromFile(x.Stl), x.Colour, x.Name)).ToList();
             }
-            Host.ShowNote("The picture has one main colour: it prints as it is.");
+            Host.ShowNote("The picture has one main color: it prints as it is.");
         }
         if (_stand.IsChecked != true) return new List<GeneratedPart> { new("model", mesh, 1) };
 

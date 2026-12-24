@@ -59,7 +59,7 @@ public partial class DuplicateWindow : Window
         }
         catch (Exception ex)
         {
-            Lead.Text = "Couldn't look for copies: " + ex.Message;
+            Lead.Text = "Couldn't look for copies: " + PlainError.Text(ex);
         }
         finally { ScanButton.IsEnabled = true; }
     }
@@ -138,7 +138,7 @@ public partial class DuplicateWindow : Window
         }
         catch (Exception ex)
         {
-            Ask.Show(this, ex.Message, $"Merge into #{keep.Number}", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask.Show(this, PlainError.Text(ex), $"Merge into #{keep.Number}", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -157,7 +157,7 @@ public partial class DuplicateWindow : Window
         }
         catch (Exception ex)
         {
-            Ask.Show(this, ex.Message, "Delete this project", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask.Show(this, PlainError.Text(ex), "Delete this project", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

@@ -96,7 +96,8 @@ public partial class DryerWindow : Window
         var enabled = J.Bool(ad?["enabled"]);
         if (fillFields || !_pending.Contains("ENABLE")) AutoOn.IsChecked = enabled;
         if (_pending.Contains("ENABLE") && AutoOn.IsChecked == enabled) _pending.Remove("ENABLE");
-        AutoFields.IsEnabled = AutoOn.IsChecked == true && _p.IsOnline;
+        AutoOn.IsEnabled = _p.IsOnline && ad != null;
+        AutoFields.IsEnabled = AutoOn.IsChecked == true && AutoOn.IsEnabled;
         foreach (var box in new[] { RhStart, RhEnd, AutoTemp, AddTime })
         {
             var field = (string)box.Tag;
@@ -117,7 +118,8 @@ public partial class DryerWindow : Window
         UseAdvice.IsEnabled = !drying && !_busy;
 
         var printing = _p.PrintState is "printing" or "paused";
-        AutoNote.Text = printing && enabled && rh >= (J.Num(ad?["rh_start"]) ?? 999) && !autoRun
+        AutoNote.Text = !_p.IsOnline ? "The printer is offline: its auto-dry settings show when it's back."
+            : printing && enabled && rh >= (J.Num(ad?["rh_start"]) ?? 999) && !autoRun
             ? "MultiACE holds auto-dry during a print; it starts when the print ends."
             : "Auto-dry starts when the humidity reaches the start level and stops at the stop level, plus the extra time.";
     }
@@ -171,7 +173,7 @@ public partial class DryerWindow : Window
                 Status($"Drying at {temp} °C for {hours} h.");
             }
         }
-        catch (Exception ex) { Status("Dryer: " + ex.Message, true); }
+        catch (Exception ex) { Status("Dryer: " + PlainError.Text(ex), true); }
         finally { _busy = false; Refresh(false); }
     }
 
@@ -221,7 +223,7 @@ public partial class DryerWindow : Window
         }
         catch (Exception ex)
         {
-            Status("Auto-dry: " + ex.Message, true);
+            Status("Auto-dry: " + PlainError.Text(ex), true);
             return false;
         }
     }

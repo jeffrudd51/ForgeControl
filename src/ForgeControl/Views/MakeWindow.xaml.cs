@@ -22,7 +22,7 @@ public partial class MakeWindow : Window
             new(GeneratorKind.Keyring, "Keyring", "A rounded tag with a loop, and raised words.", "make-keyring.jpg"),
             new(GeneratorKind.QrSign, "QR code sign", "Guests scan it to join your Wi-Fi or open a link.", "make-qr.jpg"),
             new(GeneratorKind.CookieCutter, "Cookie cutter", "Round, heart or star, with a wide lip to press.", "make-cutter.jpg"),
-            new(GeneratorKind.Puzzle, "Jigsaw puzzle", "Your photo as a jigsaw, in color or black and white, printed put together.", "make-puzzle.jpg"),
+            new(GeneratorKind.Puzzle, "Jigsaw puzzle", "Your photo as a jigsaw, in color or black and white.", "make-puzzle.jpg"),
             new(GeneratorKind.Words, "Words on a model", "Raised words on the top or the front of your own STL.", "make-words.jpg"),
         ]),
         new("Organizing", [

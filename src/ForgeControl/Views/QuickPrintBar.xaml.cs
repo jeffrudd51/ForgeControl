@@ -76,7 +76,7 @@ public partial class QuickPrintBar : UserControl
                 var waiting = await queue();
                 Say($"{what} waits for {p.Name} ({waiting} waiting). Clear the bed, then Start next on its card.");
             }
-            catch (Exception ex) { Say($"Couldn't add it to {p.Name}'s queue: {ex.Message}", error: true); }
+            catch (Exception ex) { Say($"Couldn't add it to {p.Name}'s queue: {PlainError.Text(ex)}", error: true); }
         }
         if (v.Stop == QuickStop.Busy)
         {
@@ -109,7 +109,7 @@ public partial class QuickPrintBar : UserControl
         {
             Busy = false;
             Log.Warn($"Print: {what} didn't start on {p.Name}", ex);
-            Say($"It didn't start on {p.Name}: {ex.Message}", error: true, button: "Add to queue", action: Queue);
+            Say($"It didn't start on {p.Name}: {PlainError.Text(ex)}", error: true, button: "Add to queue", action: Queue);
             return false;
         }
         finally { Busy = false; }

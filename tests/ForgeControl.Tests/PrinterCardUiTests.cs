@@ -24,7 +24,7 @@ public class PrinterCardUiTests
         {
             try
             {
-                var printer = new StubPrinter { Name = "Mr. Gutsy", Host = "10.0.0.9" };
+                var printer = new StubPrinter { Name = "Mr. Orange", Host = "10.0.0.9" };
                 var card = new PrinterCard { DataContext = printer, Width = 480 };
                 card.Measure(new Size(480, 3000));
                 card.Arrange(new Rect(0, 0, 480, 3000));

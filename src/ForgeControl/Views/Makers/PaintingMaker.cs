@@ -38,6 +38,7 @@ public sealed class PaintingMaker : Maker
         _count.SelectionChanged += (_, _) => { if (!_loading) Changed(); };
     }
 
+    public override string? Missing => _photo is { Length: > 0 } p && File.Exists(p) ? null : "Choose a photo first.";
     public override string WindowTitle => "Filament painting";
     public override string Heading => "Filament painting";
     public override string HeaderNote =>
@@ -239,7 +240,7 @@ public sealed class PaintingMaker : Maker
             var looks = FilamentPainting.Looks(photo, spec);
             Host.ShowPng(SideBySide(photo, looks), MakeNote());
         }
-        catch (Exception ex) { Host.ShowNote(ex.Message); }
+        catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
     }
 
     /// <summary>The photo on the left and how the printed layers will look on the right.</summary>

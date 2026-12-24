@@ -15,7 +15,7 @@ public class HubPrinterSyncTests
         var theirs = new[]
         {
             new HubPrinter("Home U1", "100.64.0.1", 7125, 80),
-            new HubPrinter("Wadsworth", "100.64.0.2", 7125, 80, UsbCamera: true),
+            new HubPrinter("Upstairs", "100.64.0.2", 7125, 80, UsbCamera: true),
             new HubPrinter("Work U1", "100.64.0.3", 7125, 80),
         };
         // This PC: an old printer the server no longer has, the others in another order, its own camera/photo choices.
@@ -23,7 +23,7 @@ public class HubPrinterSyncTests
 
         var m = HubClient.Mirror(theirs, mine);
 
-        Assert.Equal(new[] { "Home U1", "Wadsworth", "Work U1" }, m.Select(p => p.Name));
+        Assert.Equal(new[] { "Home U1", "Upstairs", "Work U1" }, m.Select(p => p.Name));
         Assert.Equal(@"C:\p", m[0].PhotoFolder);   // kept
         Assert.True(m[1].UsbCamera);                // new here: the server's choice
         Assert.True(m[2].UsbCamera);                // kept
@@ -34,9 +34,9 @@ public class HubPrinterSyncTests
     [Fact]
     public void Only_a_rename_made_on_the_client_goes_to_the_server()
     {
-        Assert.False(HubClient.RenamedHere("Home U1", null));          // never agreed: the server's Codsworth wins
+        Assert.False(HubClient.RenamedHere("Home U1", null));          // never agreed: the server's Garage wins
         Assert.False(HubClient.RenamedHere("Home U1", "Home U1"));     // renamed on the server: take its name
-        Assert.True(HubClient.RenamedHere("Codsworth", "Home U1"));    // renamed here: tell the server
+        Assert.True(HubClient.RenamedHere("Garage", "Home U1"));    // renamed here: tell the server
     }
 
     [Fact]

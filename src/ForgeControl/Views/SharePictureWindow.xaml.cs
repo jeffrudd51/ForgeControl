@@ -65,7 +65,7 @@ public partial class SharePictureWindow : Window
             Preview.Source = img;
             StatusText.Text = "";
         }
-        catch (Exception ex) { StatusText.Text = "Couldn't draw it: " + ex.Message; }
+        catch (Exception ex) { StatusText.Text = "Couldn't draw it: " + PlainError.Text(ex); }
     }
 
     void Tick_Changed(object sender, RoutedEventArgs e) => Redraw();
@@ -78,7 +78,7 @@ public partial class SharePictureWindow : Window
             Clipboard.SetImage(img);
             StatusText.Text = "Copied. Paste it into a chat or a post.";
         }
-        catch (Exception ex) { StatusText.Text = "Couldn't copy it: " + ex.Message; }
+        catch (Exception ex) { StatusText.Text = "Couldn't copy it: " + PlainError.Text(ex); }
     }
 
     void Save_Click(object sender, RoutedEventArgs e)
@@ -98,7 +98,7 @@ public partial class SharePictureWindow : Window
             File.WriteAllBytes(dlg.FileName, _png);
             StatusText.Text = $"Saved {Path.GetFileName(dlg.FileName)}.";
         }
-        catch (Exception ex) { StatusText.Text = "Couldn't save it: " + ex.Message; }
+        catch (Exception ex) { StatusText.Text = "Couldn't save it: " + PlainError.Text(ex); }
     }
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();

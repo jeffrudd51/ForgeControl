@@ -354,15 +354,15 @@ public sealed class CameraFeed
     /// <summary>The longest of those gaps, in seconds.</summary>
     public double LongestGap => _longestGap;
 
-    /// <summary>"No gaps in 2 h 14 min", or "2 gaps in 2 h 14 min, the longest 8 s".</summary>
+    /// <summary>"Steady for 2 h 14 min", or "Dropped 2 times in 2 h 14 min, for 8 s at most"; empty in the first minute.</summary>
     public string GapsText
     {
         get
         {
             var t = TimeSpan.FromMilliseconds(_watched + (_watchingSince != 0 ? Environment.TickCount64 - _watchingSince : 0));
-            if (t.TotalMinutes < 1) return _gaps == 0 ? "No gaps yet" : $"{_gaps} gap{(_gaps == 1 ? "" : "s")} so far, the longest {_longestGap:0.#} s";
+            if (t.TotalMinutes < 1) return _gaps == 0 ? "" : $"Dropped {(_gaps == 1 ? "once" : $"{_gaps} times")} so far, for {_longestGap:0.#} s at most";
             var span = t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : $"{t.Minutes} min";
-            return _gaps == 0 ? $"No gaps in {span}" : $"{_gaps} gap{(_gaps == 1 ? "" : "s")} in {span}, the longest {_longestGap:0.#} s";
+            return _gaps == 0 ? $"Steady for {span}" : $"Dropped {(_gaps == 1 ? "once" : $"{_gaps} times")} in {span}, for {_longestGap:0.#} s at most";
         }
     }
 

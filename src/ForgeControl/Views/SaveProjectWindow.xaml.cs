@@ -180,7 +180,7 @@ public partial class SaveProjectWindow : Window
         }
         catch (Exception ex)
         {
-            Status("Couldn't save: " + ex.Message, true);
+            Status("Couldn't save: " + PlainError.Text(ex), true);
             SetBusy(false);
         }
     }

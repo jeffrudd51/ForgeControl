@@ -209,7 +209,7 @@ public class PictureColorsTests
             return r > 80 ? ((byte)0, (byte)0, (byte)0, (byte)0) : r < 62 ? ((byte)235, (byte)235, (byte)235, (byte)255) : ((byte)230, (byte)110, (byte)30, (byte)255);
         });
         var palette = PictureColors.MainColors(img, 4).Select(c => c.Color).ToList();
-        Assert.True(palette[0].B > 150, "the white is the bigger colour");
+        Assert.True(palette[0].B > 150, "the white is the bigger color");
         var slot = PictureColors.Paint(ball, img, palette, 0);
         var back = Enumerable.Range(0, slot.Length).Where(t => ball.Vertices[ball.Triangles[t].A].Y > 7).ToList();
         Assert.All(back, t => Assert.Equal(2, slot[t]));
@@ -522,10 +522,10 @@ public class PictureColorsTests
         // A two-colour copy of the same model, for the slice check with two filaments.
         var two = Path.Combine(Path.GetDirectoryName(stl)!, "fox-two.3mf");
         var twoSlot = PictureColors.Paint(fine, cut, palette.Take(2).ToList());
-        Console.WriteLine("two colours " + string.Join(", ", palette.Take(2).Select(c => c.Hex)) + ": " +
+        Console.WriteLine("two colors " + string.Join(", ", palette.Take(2).Select(c => c.Hex)) + ": " +
                           string.Join(", ", twoSlot.GroupBy(s => s).OrderBy(g => g.Key).Select(g => $"{g.Key}x{g.Count()}")));
         PictureColors.Write3mf(fine, twoSlot, two, "fox");
-        Console.WriteLine("two colours: " + two);
+        Console.WriteLine("two colors: " + two);
     }
 
     /// <summary>

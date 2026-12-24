@@ -6,7 +6,8 @@
         WindowStartupLocation="CenterOwner">
     <Grid MouseLeftButtonDown="Video_MouseDown" Background="Black">
         <Image Source="{Binding CameraFrame}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <TextBlock Text="Camera connecting…" Foreground="#AAFFFFFF" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+        <TextBlock Text="{Binding CameraWaitText}" Foreground="#AAFFFFFF" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   TextWrapping="Wrap" TextAlignment="Center" Margin="20,10,20,60"
                    Visibility="{Binding CameraLive, Converter={StaticResource NotBoolToVis}}"/>
 
         <!-- Bottom bar: printer, job, progress, buttons -->
@@ -40,7 +41,7 @@
                                Visibility="{Binding HasJob, Converter={StaticResource BoolToVis}}">
                         <Run Text="{Binding JobTitle, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding JobSubtitle, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding TimeLeftText, Mode=OneWay}"/>
                     </TextBlock>
-                    <!-- "No gaps in 2 h 14 min": how steady this camera has been since the window opened -->
+                    <!-- "Steady for 2 h 14 min": how steady this camera has been since the window opened -->
                     <TextBlock x:Name="GapText" Foreground="#99FFFFFF" FontSize="11" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
             </DockPanel>

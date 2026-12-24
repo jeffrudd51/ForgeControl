@@ -417,7 +417,7 @@ public static class Generators
     /// <summary>
     /// Process changes for a model made from a picture, or a sculpt: tree supports, so the parts that face down print
     /// on something, and a brim for a figure standing on small feet. Two changes make the supports come off a figure
-    /// without damage (Jeff broke the AI fox's tail taking them off): the gap to the model is a whole number of layers,
+    /// without damage (an AI fox lost its tail when they came off): the gap to the model is a whole number of layers,
     /// at least 0.2 mm, and 0.8 mm at the side, so a branch never hugs a thin leg or tail. The angle is 35°, so slopes
     /// up to 35° print bare: the preset's own 25° would support nearly everything.
     /// </summary>

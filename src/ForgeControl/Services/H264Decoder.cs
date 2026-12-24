@@ -161,7 +161,7 @@ public sealed class H264Decoder : IDisposable
         }
     }
 
-    /// <summary>NV12 (BT.601, full or video range) to Bgr32, rows in parallel.</summary>
+    /// <summary>NV12 (BT.601, full or video range) to Bgr32.</summary>
     unsafe DecodedFrame? Convert()
     {
         if (_width <= 0 || _height <= 0) return null;
@@ -176,67 +176,12 @@ public sealed class H264Decoder : IDisposable
             byte[]? bgra;
             while (_pool.TryTake(out bgra) && bgra.Length != w * h * 4) { }
             if (bgra == null || bgra.Length != w * h * 4) bgra = new byte[w * h * 4];
-            var yBase = (byte*)p;
-            var uvBase = yBase + (long)stride * planeRows;
-            // Fixed-point BT.601 (x256): video range stretches 16–235 to 0–255, full range uses the values as they are.
-            int yOff, yMul, rv, gu, gv, bu;
-            if (_fullRange) { yOff = 0; yMul = 256; rv = 359; gu = 88; gv = 183; bu = 454; }
-            else { yOff = 16; yMul = 298; rv = 409; gu = 100; gv = 208; bu = 516; }
-            fixed (byte* outBase = bgra)
-            {
-                var o = (nint)outBase; var yb = (nint)yBase; var uvb = (nint)uvBase;
-                if (half)
-                {
-                    // One output pixel per 2×2 block: the four lumas averaged, with that block's own chroma pair.
-                    Parallel.For(0, h, row =>
-                    {
-                        var y0 = (byte*)yb + (long)row * 2 * stride;
-                        var y1 = y0 + stride;
-                        var uvRow = (byte*)uvb + (long)row * stride;
-                        var dst = (byte*)o + (long)row * w * 4;
-                        for (var x = 0; x < w; x++)
-                        {
-                            var x2 = x * 2;
-                            var yy = (y0[x2] + y0[x2 + 1] + y1[x2] + y1[x2 + 1] + 2) >> 2;
-                            var c = yMul * (yy - yOff) + 128;
-                            var d = uvRow[x2] - 128;
-                            var e = uvRow[x2 + 1] - 128;
-                            dst[0] = Clip((c + bu * d) >> 8);
-                            dst[1] = Clip((c - gu * d - gv * e) >> 8);
-                            dst[2] = Clip((c + rv * e) >> 8);
-                            dst[3] = 255;
-                            dst += 4;
-                        }
-                    });
-                }
-                else Parallel.For(0, h / 2, pair =>
-                {
-                    var uvRow = (byte*)uvb + (long)pair * stride;
-                    for (var r = 0; r < 2; r++)
-                    {
-                        var row = pair * 2 + r;
-                        var yRow = (byte*)yb + (long)row * stride;
-                        var dst = (byte*)o + (long)row * w * 4;
-                        for (var x = 0; x < w; x++)
-                        {
-                            var c = yMul * (yRow[x] - yOff) + 128;
-                            var d = uvRow[x & ~1] - 128;
-                            var e = uvRow[x | 1] - 128;
-                            dst[0] = Clip((c + bu * d) >> 8);
-                            dst[1] = Clip((c - gu * d - gv * e) >> 8);
-                            dst[2] = Clip((c + rv * e) >> 8);
-                            dst[3] = 255;
-                            dst += 4;
-                        }
-                    }
-                });
-            }
+            Nv12.ToBgr(new ReadOnlySpan<byte>((void*)p, stride * planeRows),
+                       new ReadOnlySpan<byte>((byte*)p + (long)stride * planeRows, (int)len - stride * planeRows), stride, w, h, half, _fullRange, bgra);
             return new DecodedFrame(w, h, bgra);
         }
         finally { _outBuffer.Unlock(); }
     }
-
-    static byte Clip(int v) => (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
 
     public void Dispose()
     {

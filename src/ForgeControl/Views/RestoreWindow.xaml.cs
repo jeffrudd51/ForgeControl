@@ -109,7 +109,7 @@ public partial class RestoreWindow : Window
             {
                 var node = new RestoreItem { Name = $"{p.Name}  ({p.Plates.Count} plate{(p.Plates.Count == 1 ? "" : "s")})", Folder = p.Folder };
                 for (var i = 0; i < p.Plates.Count; i++)
-                    node.Children.Add(new RestoreItem { Name = p.Plates[i], Index = i });
+                    node.Children.Add(new RestoreItem { Name = string.IsNullOrWhiteSpace(p.Plates[i]) ? $"Plate {i + 1}" : p.Plates[i], Index = i });
                 nodes.Add(node);
             }
         }
@@ -183,7 +183,7 @@ public partial class RestoreWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "The restore failed: " + ex.Message;
+            StatusText.Text = "The restore failed: " + PlainError.Text(ex);
         }
         finally { SetBusy(false); }
     }
@@ -198,7 +198,7 @@ public partial class RestoreWindow : Window
         catch (Exception e)
         {
             throw new InvalidOperationException(
-                $"the copy of the Library before restoring failed ({e.Message}), so nothing was changed", e);
+                $"the copy of the Library before restoring failed ({PlainError.Text(e)}), so nothing was changed", e);
         }
     }
 
@@ -206,7 +206,7 @@ public partial class RestoreWindow : Window
     static string? ChainProblem(BackupInfo backup)
     {
         try { LibraryBackup.Chain(backup); return null; }
-        catch (Exception e) { return "This backup can't be restored: " + e.Message; }
+        catch (Exception e) { return "This backup can't be restored: " + PlainError.Text(e); }
     }
 
     void SetBusy(bool busy)

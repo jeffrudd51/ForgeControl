@@ -37,8 +37,8 @@ public class SlicerInstalledPrintersTests
             Write(Path.Combine(profiles, "Snapmaker", "machine", "Snapmaker U1 (0.6 nozzle).json"),
                 """{ "name": "Snapmaker U1 (0.6 nozzle)", "printer_model": "Snapmaker U1", "printer_variant": "0.6" }""");
             var user = Path.Combine(root, "user");
-            Write(Path.Combine(user, "default", "machine", "Wadsworth (0.4 nozzle).json"), """{ "inherits": "Snapmaker U1 (0.4 nozzle)" }""");
-            Write(Path.Combine(user, "default", "machine", "Codsworth (0.4 nozzle).json"), """{ "inherits": "Snapmaker U1 (0.4 nozzle)" }""");
+            Write(Path.Combine(user, "default", "machine", "Upstairs (0.4 nozzle).json"), """{ "inherits": "Snapmaker U1 (0.4 nozzle)" }""");
+            Write(Path.Combine(user, "default", "machine", "Garage (0.4 nozzle).json"), """{ "inherits": "Snapmaker U1 (0.4 nozzle)" }""");
             Write(Path.Combine(user, "default", "machine", "Big nozzle.json"), """{ "inherits": "Snapmaker U1 (0.6 nozzle)" }""");
             Write(Path.Combine(user, "default", "machine", "Mine.json"), """{ "inherits": "" }""");          // a printer of your own
             Write(Path.Combine(user, "default", "process", "Fine.json"), """{ "inherits": "Snapmaker U1 (0.4 nozzle)" }"""); // not a printer

@@ -219,7 +219,7 @@ public partial class SettingsWindow : Window
             Clipboard.SetText(Diagnostics.Report(_printers));
             DiagResult.Text = "Copied. Paste it into a message or a chat with Claude.";
         }
-        catch (Exception ex) { DiagResult.Text = "Couldn't copy: " + ex.Message; }
+        catch (Exception ex) { DiagResult.Text = "Couldn't copy: " + PlainError.Text(ex); }
     }
 
     void OpenLog_Click(object sender, RoutedEventArgs e)
@@ -265,7 +265,7 @@ public partial class SettingsWindow : Window
             _updating = false;
             UpdateNowButton.IsEnabled = CheckUpdatesButton.IsEnabled = true;
             ShowUpdates();
-            UpdateStatus.Text = "Couldn't update: " + ex.Message;
+            UpdateStatus.Text = "Couldn't update: " + PlainError.Text(ex);
         }
     }
 
@@ -433,7 +433,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception e)
         {
-            Ask.Show($"Couldn't change \"Start with Windows\": {e.Message}", "Start with Windows", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask.Show($"Couldn't change \"Start with Windows\": {PlainError.Text(e)}", "Start with Windows", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         _settings.PrinterCardWidth = CardWidthAfter((CardSizeBox.SelectedItem as ComboBoxItem)?.Tag as string, _cardSizeOpened, _settings.PrinterCardWidth);
         _settings.Save();
@@ -454,7 +454,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            TestResult.Text = "Couldn't send: " + ex.Message;
+            TestResult.Text = "Couldn't send: " + PlainError.Text(ex);
         }
     }
 
@@ -494,8 +494,10 @@ public partial class SettingsWindow : Window
             await PhoneAlerts.SendTestAsync(_settings);
             PhoneResult.Text = $"Sent through {PhoneAlerts.ServerName(_settings)}. It should arrive on every phone subscribed to the topic in a few seconds.";
         }
-        catch (Exception ex) { PhoneResult.Text = "Couldn't send it: " + ex.Message; }
+        catch (Exception ex) { PhoneResult.Text = "Couldn't send it: " + PlainError.Text(ex); }
     }
+
+    void Licenses_Click(object sender, RoutedEventArgs e) => new LicensesWindow { Owner = this }.Show();
 
     void Done_Click(object sender, RoutedEventArgs e) => Close();
 }

@@ -23,7 +23,7 @@ public static class SkipParts
     public const string AlreadySkipped = "That part is already skipped.";
     public const string UnsafeName = "That part's name has characters that can't be sent to the printer.";
     public const string NotConfirmed = "The printer didn't confirm the skip.";
-    public const string Late = "The printer hasn't answered yet. It may still skip the part: watch whether it turns grey.";
+    public const string Late = "The printer hasn't answered yet. It may still skip the part: watch whether it turns gray.";
 
     /// <summary>One part as Klipper's exclude_object lists it: exact name, readable label, state and outline on the bed (mm).</summary>
     public sealed record Part(string Name, string Label, bool Printing, bool Skipped, IReadOnlyList<(double X, double Y)> Points)

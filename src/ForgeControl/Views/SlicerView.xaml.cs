@@ -245,7 +245,7 @@ public partial class SlicerView : UserControl
         catch (Exception ex)
         {
             Log.Warn("Slicer tab: sending the plate to the server failed", ex);
-            Bar.Say($"Couldn't send the plate to {server}: {ex.Message}", error: true);
+            Bar.Say($"Couldn't send the plate to {server}: {PlainError.Text(ex)}", error: true);
             return false;
         }
     }
@@ -344,7 +344,7 @@ public partial class SlicerView : UserControl
         catch (Exception ex)
         {
             Log.Warn("Slicer tab: print hand-off failed", ex);
-            Bar.Say("Couldn't get the plate ready to print: " + ex.Message, error: true);
+            Bar.Say("Couldn't get the plate ready to print: " + PlainError.Text(ex), error: true);
             return false;
         }
     }
@@ -430,7 +430,7 @@ public partial class SlicerView : UserControl
                 Place(p, [], file);
                 App.Notify("Saved in the Library", $"{Path.GetFileName(file)} is saved in {p.FolderName} too.");
             }
-            catch (Exception ex) { App.Notify("Not saved in the Library", ex.Message); }
+            catch (Exception ex) { App.Notify("Not saved in the Library", PlainError.Text(ex)); }
             return;
         }
         _savedFile = file;
@@ -470,7 +470,7 @@ public partial class SlicerView : UserControl
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
             App.Notify("New Library project", $"{p.FolderName}: later saves of {Path.GetFileName(file)} go there too. Print it from the slicer to add its plates.");
         }
-        catch (Exception ex) { Ask.Show(owner, "Couldn't make the project: " + ex.Message, "Add to Library", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Ask.Show(owner, "Couldn't make the project: " + PlainError.Text(ex), "Add to Library", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     /// <summary>True once the tab has been opened while this slicer runs (it may hold your work from then on).</summary>
@@ -582,7 +582,7 @@ public partial class SlicerView : UserControl
             }, Dispatcher);
         CleanInbox();
         try { _process = Process.Start(psi); }
-        catch (Exception ex) { StatusText.Text = "The slicer didn't start: " + ex.Message; return; }
+        catch (Exception ex) { StatusText.Text = "The slicer didn't start: " + PlainError.Text(ex); return; }
         Services.Log.Info($"Slicer tab: started {exe} (pid {_process?.Id})");
         if (_process != null) Services.ChildJob.Attach(_process);
         _waiter?.Stop();

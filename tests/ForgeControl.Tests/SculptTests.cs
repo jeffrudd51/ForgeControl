@@ -669,7 +669,7 @@ public class SculptTests
         Sculpt.WriteStl(Sculpt.Build(Model("""[{"type":"sphere","center":[0,0,0],"radius":10}]""", detail: 0.4)), models.File("sphere.stl"), "sphere");
         var m = MeshModel(models.File("sphere.stl"), ",\"at\":[0,0,10]");
         var shape = Assert.Single(m.Shapes);
-        Assert.True(shape.Distance(new Sculpt.V(0, 0, 20)) < 0, "the centre is outside");
+        Assert.True(shape.Distance(new Sculpt.V(0, 0, 20)) < 0, "the center is outside");
         Assert.InRange(shape.Distance(new Sculpt.V(0, 0, 31)), 0.9, 1.1);
         Assert.InRange(shape.Distance(new Sculpt.V(0, 0, 29)), -1.1, -0.9);
     }
@@ -693,7 +693,7 @@ public class SculptTests
         var holey = models.File("holes.stl");
         File.WriteAllBytes(holey, holes.ToArray());
         var m = MeshModel(holey, ",\"at\":[0,0,10]", detail: 1.0);
-        Assert.True(m.Shapes[0].Distance(new Sculpt.V(0, 0, 20)) < 0, "the centre is outside");
+        Assert.True(m.Shapes[0].Distance(new Sculpt.V(0, 0, 20)) < 0, "the center is outside");
         Assert.Single(Sculpt.Build(m).Pieces());
         var warning = string.Join("\n", m.Warnings);
         Assert.Contains("small holes", warning);
@@ -1287,7 +1287,7 @@ public class SculptTests
             // Filament 1 needs no paint code in the slicer's 3MF, so one colour is painted and the other is plain.
             var painted = System.Text.RegularExpressions.Regex.Matches(xml, "paint_color=\"[0-9A-F]+\"").Count;
             var plain = System.Text.RegularExpressions.Regex.Matches(xml, "<triangle v1").Count - painted;
-            Assert.True(painted > 0 && plain > 0, $"the figure is painted in more than one colour ({painted} painted, {plain} plain)");
+            Assert.True(painted > 0 && plain > 0, $"the figure is painted in more than one color ({painted} painted, {plain} plain)");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

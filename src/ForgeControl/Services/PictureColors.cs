@@ -116,7 +116,7 @@ public static class PictureColors
         for (var y = 0; y < img.Height; y += step)
         for (var x = 0; x < img.Width; x += step)
             if (img.Inner(x, y)) { var c = img.At(x, y); samples.Add((c, Lab(c))); }
-        if (samples.Count == 0) throw new InvalidOperationException("The picture has nothing solid in it to take colours from.");
+        if (samples.Count == 0) throw new InvalidOperationException("The picture has nothing solid in it to take colors from.");
 
         // k-means++ start, then refine. More groups than colours: a small bright colour (a white chest on an orange
         // fox) is found on its own instead of being averaged into the big one.

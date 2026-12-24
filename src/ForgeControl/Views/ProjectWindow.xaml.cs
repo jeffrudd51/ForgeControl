@@ -187,7 +187,7 @@ public partial class ProjectWindow : Window
             if (Cover.Source == null && await HubClient.CoverAsync(d.Project) is { } cover) Cover.Source = Load(cover);
             Fill();
         }
-        catch (Exception e) { if (!_busy) StatusText.Text = $"Couldn't reach {ServerName}: {e.Message}"; }
+        catch (Exception e) { if (!_busy) StatusText.Text = $"Couldn't reach {ServerName}: {PlainError.Text(e)}"; }
         finally { _reloading = false; }
     }
 
@@ -430,7 +430,7 @@ public partial class ProjectWindow : Window
             StatusText.Text = string.Join("  ", log);
             BedClear.IsChecked = false;
         }
-        catch (Exception ex) { StatusText.Text = "Couldn't start: " + ex.Message; }
+        catch (Exception ex) { StatusText.Text = "Couldn't start: " + PlainError.Text(ex); }
         finally
         {
             _busy = false;
@@ -443,7 +443,7 @@ public partial class ProjectWindow : Window
         if (_remote != null)
         {
             try { await HubClient.ClearQueueAsync(_remote); App.SyncPendingSoon(); }
-            catch (Exception ex) { StatusText.Text = ex.Message; }
+            catch (Exception ex) { StatusText.Text = PlainError.Text(ex); }
         }
         else App.Runs.CancelQueued(_project.Folder);
         Reload();
@@ -469,7 +469,7 @@ public partial class ProjectWindow : Window
                 Reload();
                 if (Application.Current.MainWindow is MainWindow m) m.RefreshGallery();
             }
-            catch (Exception ex) { Ask.Show(this, "Couldn't rename it: " + ex.Message, "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { Ask.Show(this, "Couldn't rename it: " + PlainError.Text(ex), "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
             return;
         }
         try
@@ -480,7 +480,7 @@ public partial class ProjectWindow : Window
             Reload();
             if (Application.Current.MainWindow is MainWindow main) main.RefreshGallery();
         }
-        catch (Exception ex) { Ask.Show(this, "Couldn't rename it: " + ex.Message, "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Ask.Show(this, "Couldn't rename it: " + PlainError.Text(ex), "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     void OpenFolder_Click(object sender, RoutedEventArgs e) =>

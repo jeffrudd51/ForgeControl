@@ -53,7 +53,7 @@ public partial class ClaudeSetupBox : UserControl
         Headline.Text = busy;
         Detail.Text = "Finish in the window that opened; this updates when it closes.";
         try { await step(); }
-        catch (Exception e) { Ask.Show(Window.GetWindow(this), e.Message, "Claude", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception e) { Ask.Show(Window.GetWindow(this), PlainError.Text(e), "Claude", MessageBoxButton.OK, MessageBoxImage.Warning); }
         finally
         {
             InstallButton.IsEnabled = SignInButton.IsEnabled = RecheckButton.IsEnabled = true;

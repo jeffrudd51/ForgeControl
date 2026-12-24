@@ -137,17 +137,28 @@ public static class ProjectConverter
     /// <summary>The U1 process nearest this layer height (Standard first).</summary>
     public static string DefaultProcess(double layer, List<string> choices)
     {
-        double LayerOf(string n) => Regex.Match(n, @"^(\d+(?:\.\d+)?)\s*mm?") is { Success: true } m
+        double LayerOf(string n) => Regex.Match(n, @"^(\d+\.\d+)") is { Success: true } m
             && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 99;
-        return choices.Where(n => n.Contains("@Snapmaker U1"))
+        // ForgeControl's own ("0.20 Standard") have no "@Snapmaker U1" in their names: leaving them out picked the first, 0.08.
+        return choices.Where(n => LayerOf(n) < 99)
                       .OrderBy(n => Math.Abs(LayerOf(n) - layer)).ThenBy(n => n.Contains("Standard") ? 0 : 1).FirstOrDefault()
                ?? choices.FirstOrDefault() ?? "";
     }
 
-    /// <summary>Your filament presets for the U1 (only presets you made are offered).</summary>
-    public static List<string> Filaments() =>
+    /// <summary>
+    /// Your filament presets for the U1. Until you have one of your own for both PLA and PETG, the slicer's generic ones
+    /// come after yours for the materials you have none of: someone new could pick nothing, so nothing could be sliced.
+    /// </summary>
+    public static List<string> Filaments()
+    {
         // Yours that can be built in this slicer (one based on another slicer's built-in preset can't).
-        SlicerProfiles.UserNames("filament").Where(n => SafeFlat("filament", n) != null).ToList();
+        var mine = SlicerProfiles.UserNames("filament").Where(n => SafeFlat("filament", n) != null).ToList();
+        var have = mine.Select(n => MaterialOf(SlicerProfiles.FilamentType(n))).ToHashSet();
+        if (have.Contains("PLA") && have.Contains("PETG")) return mine;
+        foreach (var n in new[] { "PLA", "PETG", "TPU" }.Where(m => !have.Contains(m)).Select(m => $"Generic {m} @U1 0.4 nozzle"))
+            if (SafeFlat("filament", n) != null) mine.Add(n);
+        return mine;
+    }
 
     /// <summary>Material of each choice (for picking one that matches a colour).</summary>
     public static Dictionary<string, string> FilamentTypes(IEnumerable<string> names) =>

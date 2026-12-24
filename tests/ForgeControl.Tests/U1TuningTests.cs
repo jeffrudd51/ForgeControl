@@ -43,7 +43,7 @@ public class U1TuningTests
     [Fact]
     public void Preset_gets_start_code_and_resonance_avoidance()
     {
-        var own = new JsonObject { ["name"] = "Codsworth (0.4 nozzle)", ["resonance_avoidance"] = "0", ["z_offset"] = "-0.02" };
+        var own = new JsonObject { ["name"] = "Garage (0.4 nozzle)", ["resonance_avoidance"] = "0", ["z_offset"] = "-0.02" };
         var flat = new JsonObject { ["machine_start_gcode"] = Stock, ["resonance_avoidance"] = "0" };
         var done = new List<string>();
         Assert.True(U1Tuning.Tune(own, flat, done));

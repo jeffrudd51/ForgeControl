@@ -129,6 +129,9 @@ public sealed class AppSettings
 
     /// <summary>The window's close button hides to the tray instead of quitting.</summary>
     public bool CloseToTray { get; set; } = true;
+
+    /// <summary>The setup guide was finished: it doesn't come back, even with no printer added yet.</summary>
+    public bool SetupDone { get; set; }
     public bool TrayTipShown { get; set; }
 
     // ---- Claude ---------------------------------------------------------------------------

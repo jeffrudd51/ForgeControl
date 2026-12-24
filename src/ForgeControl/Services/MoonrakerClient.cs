@@ -254,7 +254,12 @@ public sealed class MoonrakerClient : IAsyncDisposable
 
         await _sendLock.WaitAsync();
         try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, _cts.Token); }
-        catch (Exception e) { _pending.TryRemove(id, out _); throw new MoonrakerException("Send failed: " + e.Message); }
+        catch (Exception e)
+        {
+            _pending.TryRemove(id, out _);
+            // A closed socket's own message ("Cannot access a disposed object…") says nothing to a person.
+            throw new MoonrakerException(ws.State == WebSocketState.Open ? "Send failed: " + e.Message : "Not connected");
+        }
         finally { _sendLock.Release(); }
 
         var done = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(timeoutSeconds)));

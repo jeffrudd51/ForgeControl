@@ -41,6 +41,7 @@ public sealed class PuzzleMaker : Maker
     string Kind => SizeOf(_picture) is { Length: > 0 } k ? k : "color";
     bool Photo => Kind != "plain";
 
+    public override string? Missing => !Photo || _photo is { Length: > 0 } p && File.Exists(p) ? null : "Choose a photo first.";
     public override string WindowTitle => "Jigsaw puzzle";
     public override string Heading => "Jigsaw puzzle";
     public override string HeaderNote =>
@@ -231,7 +232,7 @@ public sealed class PuzzleMaker : Maker
             Host.ShowPng(PreviewFor(s),
                 $"Your photo, and the puzzle {(s.Picture == PhotoPuzzle.Kind.Color ? "as it should look" : "held up to a light")}: {MakeNote()}");
         }
-        catch (Exception ex) { Host.ShowNote(ex.Message); }
+        catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
     }
 
     /// <summary>The photo beside the puzzle's look (colors as they mix, or the lithophane against a light) with its cuts.</summary>

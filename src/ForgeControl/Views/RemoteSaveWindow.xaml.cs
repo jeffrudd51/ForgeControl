@@ -70,7 +70,7 @@ public partial class RemoteSaveWindow : Window
             if (items.Count == 0) ReprintRadio.IsEnabled = PlateRadio.IsEnabled = false;
             Mode_Click(this, new RoutedEventArgs());
         }
-        catch (Exception e) { Status($"Couldn't reach {ServerName}: {e.Message}", true); }
+        catch (Exception e) { Status($"Couldn't reach {ServerName}: {PlainError.Text(e)}", true); }
     }
 
     string Mode => ReprintRadio.IsChecked == true ? "reprint" : PlateRadio.IsChecked == true ? "plate" : "new";
@@ -113,7 +113,7 @@ public partial class RemoteSaveWindow : Window
             _busy = false;
             Close();
         }
-        catch (Exception ex) { Status(ex.Message, true); SetBusy(false); }
+        catch (Exception ex) { Status(PlainError.Text(ex), true); SetBusy(false); }
     }
 
     async void Discard_Click(object sender, RoutedEventArgs e)
@@ -122,7 +122,7 @@ public partial class RemoteSaveWindow : Window
                             MessageBoxResult.No) != MessageBoxResult.Yes) return;
         SetBusy(true);
         try { await HubClient.DiscardPendingAsync(_job.Id); }
-        catch (Exception ex) { Status(ex.Message, true); SetBusy(false); return; }
+        catch (Exception ex) { Status(PlainError.Text(ex), true); SetBusy(false); return; }
         App.SyncPendingSoon();
         _busy = false;
         Close();

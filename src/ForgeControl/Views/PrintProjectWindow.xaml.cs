@@ -854,7 +854,7 @@ public partial class PrintProjectWindow : Window
             Reslicer.AddProcess(_plan, _project, _plateIndex, p, _process);
             Reslicer.AddFineDetail(_plan, _project, _plateIndex, p, FineToolsNow, FineHeadNow, _moves);
         }
-        catch (Exception e) { _plan = new ReslicePlan { Problem = "Couldn't read the slicer settings: " + e.Message }; }
+        catch (Exception e) { _plan = new ReslicePlan { Problem = "Couldn't read the slicer settings: " + PlainError.Text(e) }; }
         ShowPlan();
     }
 
@@ -877,7 +877,7 @@ public partial class PrintProjectWindow : Window
                 Status($"Updated from your {SlicerProfiles.SlicerName} project: its filaments and time are current.");
             }
         }
-        catch (Exception e) { _plan = new ReslicePlan { Problem = e.Message }; ShowPlan(); }
+        catch (Exception e) { _plan = new ReslicePlan { Problem = PlainError.Text(e) }; ShowPlan(); }
         finally
         {
             _updatingPlate = false;
@@ -904,7 +904,7 @@ public partial class PrintProjectWindow : Window
                 SourceProject = r.HasProject ? "on the server" : null,
             };
         }
-        catch (Exception e) { plan = new ReslicePlan { Problem = $"Couldn't ask {ServerName}: {e.Message}" }; }
+        catch (Exception e) { plan = new ReslicePlan { Problem = $"Couldn't ask {ServerName}: {PlainError.Text(e)}" }; }
         if (key != _planKey) return;   // something changed meanwhile; a newer request is on its way
         _plan = plan;
         ShowPlan();
@@ -942,7 +942,7 @@ public partial class PrintProjectWindow : Window
             _projectStamp++;
             Refresh();
         }
-        catch (Exception ex) { Ask.Show(this, "Couldn't copy it: " + ex.Message, $"Add {SlicerProfiles.SlicerName} project", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Ask.Show(this, "Couldn't copy it: " + PlainError.Text(ex), $"Add {SlicerProfiles.SlicerName} project", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     async Task AddRemoteProjectAsync(string file)
@@ -955,7 +955,7 @@ public partial class PrintProjectWindow : Window
             _projectStamp++;
             Refresh();
         }
-        catch (Exception ex) { Ask.Show(this, ex.Message, $"Add {SlicerProfiles.SlicerName} project", MessageBoxButton.OK, MessageBoxImage.Warning); Status(""); }
+        catch (Exception ex) { Ask.Show(this, PlainError.Text(ex), $"Add {SlicerProfiles.SlicerName} project", MessageBoxButton.OK, MessageBoxImage.Warning); Status(""); }
     }
 
     // ---- print -----------------------------------------------------------------------------
@@ -1051,7 +1051,7 @@ public partial class PrintProjectWindow : Window
         catch (Exception ex)
         {
             UploadProgress.Visibility = Visibility.Collapsed;
-            Status("Couldn't start the print: " + ex.Message, true);
+            Status("Couldn't start the print: " + PlainError.Text(ex), true);
         }
         finally
         {
@@ -1088,7 +1088,7 @@ public partial class PrintProjectWindow : Window
             if (Owner is ProjectWindow pw) pw.RefreshNow();
             Close();   // back to the project: click another plate to add it
         }
-        catch (Exception ex) { Status("Couldn't add it: " + ex.Message, true); }
+        catch (Exception ex) { Status("Couldn't add it: " + PlainError.Text(ex), true); }
         finally
         {
             _busy = false;
@@ -1122,7 +1122,7 @@ public partial class PrintProjectWindow : Window
             said = ($"Sent {name} to MultiACE on {p.Name}. Its page picks it up: choose the plan there and print from it. " +
                     "ForgeControl doesn't record this print in the project.", false);
         }
-        catch (Exception ex) { UploadProgress.Visibility = Visibility.Collapsed; said = ("Couldn't send it to MultiACE: " + ex.Message, true); }
+        catch (Exception ex) { UploadProgress.Visibility = Visibility.Collapsed; said = ("Couldn't send it to MultiACE: " + PlainError.Text(ex), true); }
         finally
         {
             _busy = false;
@@ -1153,7 +1153,7 @@ public partial class PrintProjectWindow : Window
             if (_project.Plates.Count <= 1) ProjectName.Text = $"#{_project.Number}  {_project.Name}";
             if (Application.Current.MainWindow is MainWindow main) main.RefreshGallery();
         }
-        catch (Exception ex) { Ask.Show(this, "Couldn't rename it: " + ex.Message, "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Ask.Show(this, "Couldn't rename it: " + PlainError.Text(ex), "Rename", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     void OpenFolder_Click(object sender, RoutedEventArgs e) =>

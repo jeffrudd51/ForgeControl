@@ -106,15 +106,15 @@ public static class ClaudeTools
                 },
             },
             "steps"),
-        Tool("sculpt", "Sculpt an organic part (a figure, animal, character, mini, handle, anything rounded and blended) as one smooth printable mesh: soft shapes melted together, or carved out, with optional textures and up to 4 colours. Saves an STL and a preview picture (front, side, top, three-quarter) to read and check, plus close-up pictures where asked. Run it again with changes until the pictures look right, then open_in_slicer the STL (or, with colours, the project it makes). Sizes in mm, Z up, the bed is Z = 0, the figure faces -Y (front) and X = 0 is its middle, left to right. Shapes apply in order; each melts into what came before by its blend.",
+        Tool("sculpt", "Sculpt an organic part (a figure, animal, character, mini, handle, anything rounded and blended) as one smooth printable mesh: soft shapes melted together, or carved out, with optional textures and up to 4 colors. Saves an STL and a preview picture (front, side, top, three-quarter) to read and check, plus close-up pictures where asked. Run it again with changes until the pictures look right, then open_in_slicer the STL (or, with colors, the project it makes). Sizes in mm, Z up, the bed is Z = 0, the figure faces -Y (front) and X = 0 is its middle, left to right. Shapes apply in order; each melts into what came before by its blend.",
             new JsonObject
             {
                 ["name"] = Str("File name for the part, e.g. \"raccoon body\""),
                 ["shapes"] = new JsonObject
                 {
                     ["type"] = "array",
-                    ["description"] = "Each: {\"type\":\"sphere\",\"center\":[x,y,z],\"radius\":r} | {\"type\":\"ellipsoid\",\"center\":[..],\"radii\":[rx,ry,rz],\"rotate\":[ax,ay,az] degrees, optional} | {\"type\":\"capsule\",\"from\":[..],\"to\":[..],\"radius\":r,\"radius_to\":r2 optional, tapers: limbs, tails, ears} | {\"type\":\"cylinder\",\"from\":[..],\"to\":[..],\"radius\":r, flat ends: pins, holes} | {\"type\":\"box\",\"center\":[..],\"size\":[x,y,z],\"round\":r optional,\"rotate\":[..] optional} | {\"type\":\"torus\",\"center\":[..],\"radius\":ring,\"thickness\":tube radius,\"rotate\":[..] optional} | {\"type\":\"cone\",\"from\":[..],\"to\":[..],\"radius\":r at from,\"radius_to\":r at to (default 0, a point), flat ends, and both stay where asked; a blended cone gets its base rim rounded (no crease ring where it grows out of a body), and a subtracted cone keeps its sharp ends: horns, spikes, hats, noses} | {\"type\":\"wedge\",\"center\":[..],\"size\":[width x, thickness y, height z],\"round\":r optional,\"rotate\":[..] optional, a triangle with its point up (+Z), base width along X, pushed through Y: beaks, ears, cat ears, fins,\"cup\":mm optional (a dish cut into the front (-Y) face: a cupped ear)} | {\"type\":\"tube\",\"points\":[[x,y,z],[..],..] 2 or more,\"radius\":r,\"radius_to\":r at the end optional, a smooth curve through the points: tails, horns, hair locks, arms and legs in a pose, scarves} | {\"type\":\"revolve\",\"center\":[..],\"profile\":[[radius,z],[..],..] 2 or more,\"smooth\":true optional (rounds the profile off),\"rotate\":[..] optional, a profile spun round local Z: nutcracker bodies, hats, bases, vases, goose bodies} | {\"type\":\"extrude\",\"center\":[..],\"outline\":[[x,y],[..],..] 3 or more,\"height\":h,\"bevel\":r optional,\"rotate\":[..] optional, an outline pushed up through Z with bevelled edges: badges, feet, wings, a beak, a base plate} | {\"type\":\"loft\",\"from\":[..],\"to\":[..],\"size_from\":[w,d],\"size_to\":[w,d],\"round\":r optional, one rounded rectangle to another along the line: torsos, boots, a body that narrows} | {\"type\":\"mesh\",\"file\":\"fox_live.stl\",\"at\":[..] optional,\"height\":60 (or \"scale\":factor),\"rotate\":[..] optional, a model from the designs folder or the Library as a shape: the toy finish, colours, pegs, a hollow or carvings on a downloaded or AI model}. " +
-                        "Any shape may add: \"subtract\": true (carve it out: eye sockets, mouths, holes); \"blend\": mm (how softly it melts in; 0 = a sharp join; default: smooth); \"mirror\": true (also its mirror image across X = 0: build one eye, ear, arm or leg and get the matching pair); \"color\": 1-4 (the filament slot it prints in, default 1; later shapes paint over earlier ones, so add eyes, buttons and clothes after the body); \"inset\": true (a colour insert: the shape becomes its own part in its own colour, cut flat across its middle so it prints on that back, and the part it sits in gets a pocket 0.15 mm bigger a side; \"part\" names the part it sits in and \"name\" names the insert, like \"eye\". Put its middle on that part's surface, so half shows: crisp eyes, buttons and badges); \"hollow\": mm (keeps a wall that thick and empties the inside: 2 mm or more for a strong part, 0.8 mm is the least); \"texture\": {\"type\":\"bumps|stone|scales|fur|grooves\",\"depth\":mm (default 0.4),\"size\":mm across a feature (default 1.5),\"direction\":[x,y,z] for fur and grooves (which way they run, default up)}. Any shape may also be warped: \"taper\": f (scales X and Y from 1 at the bottom to f at the top: 0.5 is half as wide at the top); \"twist\": degrees (a turn from the bottom to the top: 90 twists a box a quarter turn); \"bend\": degrees (the whole shape curves toward +X: 60 bends a neck). The warps run along world Z (up), even when the shape has a rotate. \"part\":\"head\" puts a shape in a printed part; shapes with no part are \"main\"; parts print apart and never blend, and one colour per part prints best. Each part is laid flat on its best face, with the least overhang past 45°, and the answer gives each part's overhang: aim under 4% and expect a warning above it. Put a seam on a flat, narrow place (a neck, a waist, a wrist, under a hat), with \"axis\" pointing into the part that is added on top. \"mirror\" keeps both copies in the same part; for two separate arms, use two shapes with parts \"arm_l\" and \"arm_r\" and a join for each. A join is its own entry in the same list, not a shape: {\"type\":\"join\",\"a\":\"head\",\"b\":\"body\",\"at\":[x,y,z] on the seam,\"axis\":[0,0,1] from b into a,\"size\":5 peg diameter in mm, 2 to 12}. It cuts a below the seam and b above it, and gives b a peg with a flat side and a a matching hole with 0.15 mm of gap, so the parts plug together and can't turn. Leave about 1.2 mm of solid round the hole. \"join\":\"connector\" in a join entry joins two parts with a loose connector instead: a keyed rounded section (6x10, 8x13 or 12x18 mm, picked by \"size\") that goes into a socket 0.15 mm bigger a side in both parts, at least 10 mm deep; it prints on its end as its own part, and the parts list has one spare of each size, so a snapped connector is reprinted, not the part. A peg is best on a small kit; use a connector on a big one. Put a detail where about half of it stands above the surface it grows from: a shape's centre is its middle, so an ear, eye or nose buried in the body shows only a bump. For ears, use \"wedge\" (with \"cup\" for a cupped one) or a pointed \"ellipsoid\"; a cone's base creases where it meets a surface unless it has a blend. A mesh works best when the model is one closed solid, and height sets its size. A figure on a stand, in one shape: {\"type\":\"mesh\",\"file\":\"fox_live.stl\",\"height\":60,\"stand\":{\"shape\":\"oval\",\"margin\":4,\"height\":5,\"words\":\"Fox\"}}. The stand is made for you: an oval, round or rounded plate margin mm beyond the figure's ground shadow (everything low: feet, haunches, a resting tail) and height mm tall (default 5), as its own part called stand, with at most two pegs, the biggest circles that fit inside the feet, each at least 5.8 mm across (a 3 mm peg keeps 1.4 mm of figure round it) and 10 mm from the other; the other feet rest on the plate. A footprint with no such circle prints as one piece: say so in the answer. \"join\":\"one_piece\" asks for one piece. \"words\" cuts a name 0.6 mm into the stand's front edge, and \"color\" 1-4 is the stand's filament slot. Without a stand, by hand: a mesh in part \"fox\" plus a revolve base in part \"base\" and a join. A model made from a picture keeps its picture's colours: the figure is painted from the picture in its designs folder again after the sculpt, so the front picture stays on the front (do not rotate the mesh shape). Check the close-up of the face and of the peg.",
+                    ["description"] = "Each: {\"type\":\"sphere\",\"center\":[x,y,z],\"radius\":r} | {\"type\":\"ellipsoid\",\"center\":[..],\"radii\":[rx,ry,rz],\"rotate\":[ax,ay,az] degrees, optional} | {\"type\":\"capsule\",\"from\":[..],\"to\":[..],\"radius\":r,\"radius_to\":r2 optional, tapers: limbs, tails, ears} | {\"type\":\"cylinder\",\"from\":[..],\"to\":[..],\"radius\":r, flat ends: pins, holes} | {\"type\":\"box\",\"center\":[..],\"size\":[x,y,z],\"round\":r optional,\"rotate\":[..] optional} | {\"type\":\"torus\",\"center\":[..],\"radius\":ring,\"thickness\":tube radius,\"rotate\":[..] optional} | {\"type\":\"cone\",\"from\":[..],\"to\":[..],\"radius\":r at from,\"radius_to\":r at to (default 0, a point), flat ends, and both stay where asked; a blended cone gets its base rim rounded (no crease ring where it grows out of a body), and a subtracted cone keeps its sharp ends: horns, spikes, hats, noses} | {\"type\":\"wedge\",\"center\":[..],\"size\":[width x, thickness y, height z],\"round\":r optional,\"rotate\":[..] optional, a triangle with its point up (+Z), base width along X, pushed through Y: beaks, ears, cat ears, fins,\"cup\":mm optional (a dish cut into the front (-Y) face: a cupped ear)} | {\"type\":\"tube\",\"points\":[[x,y,z],[..],..] 2 or more,\"radius\":r,\"radius_to\":r at the end optional, a smooth curve through the points: tails, horns, hair locks, arms and legs in a pose, scarves} | {\"type\":\"revolve\",\"center\":[..],\"profile\":[[radius,z],[..],..] 2 or more,\"smooth\":true optional (rounds the profile off),\"rotate\":[..] optional, a profile spun round local Z: nutcracker bodies, hats, bases, vases, goose bodies} | {\"type\":\"extrude\",\"center\":[..],\"outline\":[[x,y],[..],..] 3 or more,\"height\":h,\"bevel\":r optional,\"rotate\":[..] optional, an outline pushed up through Z with bevelled edges: badges, feet, wings, a beak, a base plate} | {\"type\":\"loft\",\"from\":[..],\"to\":[..],\"size_from\":[w,d],\"size_to\":[w,d],\"round\":r optional, one rounded rectangle to another along the line: torsos, boots, a body that narrows} | {\"type\":\"mesh\",\"file\":\"fox_live.stl\",\"at\":[..] optional,\"height\":60 (or \"scale\":factor),\"rotate\":[..] optional, a model from the designs folder or the Library as a shape: the toy finish, colors, pegs, a hollow or carvings on a downloaded or AI model}. " +
+                        "Any shape may add: \"subtract\": true (carve it out: eye sockets, mouths, holes); \"blend\": mm (how softly it melts in; 0 = a sharp join; default: smooth); \"mirror\": true (also its mirror image across X = 0: build one eye, ear, arm or leg and get the matching pair); \"color\": 1-4 (the filament slot it prints in, default 1; later shapes paint over earlier ones, so add eyes, buttons and clothes after the body); \"inset\": true (a color insert: the shape becomes its own part in its own color, cut flat across its middle so it prints on that back, and the part it sits in gets a pocket 0.15 mm bigger a side; \"part\" names the part it sits in and \"name\" names the insert, like \"eye\". Put its middle on that part's surface, so half shows: crisp eyes, buttons and badges); \"hollow\": mm (keeps a wall that thick and empties the inside: 2 mm or more for a strong part, 0.8 mm is the least); \"texture\": {\"type\":\"bumps|stone|scales|fur|grooves\",\"depth\":mm (default 0.4),\"size\":mm across a feature (default 1.5),\"direction\":[x,y,z] for fur and grooves (which way they run, default up)}. Any shape may also be warped: \"taper\": f (scales X and Y from 1 at the bottom to f at the top: 0.5 is half as wide at the top); \"twist\": degrees (a turn from the bottom to the top: 90 twists a box a quarter turn); \"bend\": degrees (the whole shape curves toward +X: 60 bends a neck). The warps run along world Z (up), even when the shape has a rotate. \"part\":\"head\" puts a shape in a printed part; shapes with no part are \"main\"; parts print apart and never blend, and one color per part prints best. Each part is laid flat on its best face, with the least overhang past 45°, and the answer gives each part's overhang: aim under 4% and expect a warning above it. Put a seam on a flat, narrow place (a neck, a waist, a wrist, under a hat), with \"axis\" pointing into the part that is added on top. \"mirror\" keeps both copies in the same part; for two separate arms, use two shapes with parts \"arm_l\" and \"arm_r\" and a join for each. A join is its own entry in the same list, not a shape: {\"type\":\"join\",\"a\":\"head\",\"b\":\"body\",\"at\":[x,y,z] on the seam,\"axis\":[0,0,1] from b into a,\"size\":5 peg diameter in mm, 2 to 12}. It cuts a below the seam and b above it, and gives b a peg with a flat side and a a matching hole with 0.15 mm of gap, so the parts plug together and can't turn. Leave about 1.2 mm of solid round the hole. \"join\":\"connector\" in a join entry joins two parts with a loose connector instead: a keyed rounded section (6x10, 8x13 or 12x18 mm, picked by \"size\") that goes into a socket 0.15 mm bigger a side in both parts, at least 10 mm deep; it prints on its end as its own part, and the parts list has one spare of each size, so a snapped connector is reprinted, not the part. A peg is best on a small kit; use a connector on a big one. Put a detail where about half of it stands above the surface it grows from: a shape's center is its middle, so an ear, eye or nose buried in the body shows only a bump. For ears, use \"wedge\" (with \"cup\" for a cupped one) or a pointed \"ellipsoid\"; a cone's base creases where it meets a surface unless it has a blend. A mesh works best when the model is one closed solid, and height sets its size. A figure on a stand, in one shape: {\"type\":\"mesh\",\"file\":\"fox_live.stl\",\"height\":60,\"stand\":{\"shape\":\"oval\",\"margin\":4,\"height\":5,\"words\":\"Fox\"}}. The stand is made for you: an oval, round or rounded plate margin mm beyond the figure's ground shadow (everything low: feet, haunches, a resting tail) and height mm tall (default 5), as its own part called stand, with at most two pegs, the biggest circles that fit inside the feet, each at least 5.8 mm across (a 3 mm peg keeps 1.4 mm of figure round it) and 10 mm from the other; the other feet rest on the plate. A footprint with no such circle prints as one piece: say so in the answer. \"join\":\"one_piece\" asks for one piece. \"words\" cuts a name 0.6 mm into the stand's front edge, and \"color\" 1-4 is the stand's filament slot. Without a stand, by hand: a mesh in part \"fox\" plus a revolve base in part \"base\" and a join. A model made from a picture keeps its picture's colors: the figure is painted from the picture in its designs folder again after the sculpt, so the front picture stays on the front (do not rotate the mesh shape). Check the close-up of the face and of the peg.",
                     ["items"] = new JsonObject { ["type"] = "object" },
                 },
                 ["smooth"] = Num("Default blend in mm (default 2): bigger melts shapes together more"),
@@ -126,10 +126,10 @@ public static class ClaudeTools
                     ["description"] = "Zoomed pictures to check small details (a face, hands, a texture): each {\"center\":[x,y,z],\"size\":mm across,\"label\":\"face\"}. Up to 4.",
                     ["items"] = new JsonObject { ["type"] = "object" },
                 },
-                ["printer"] = Str("With colours: the printer whose spools the colour project uses (default: the first printer with a slicer printer preset)"),
+                ["printer"] = Str("With colors: the printer whose spools the color project uses (default: the first printer with a slicer printer preset)"),
             },
             "name", "shapes"),
-        Tool("make_kit", "Make a nutcracker in parts, one colour each, that plugs together: a printable kit, not a hand-placed sculpt. It only writes the kit's shapes and joins and then uses the sculpt path: saves the STL, a preview, the parts laid flat, and a project that prints as a kit — parts on several plates by colour (one plate per filament slot). Joins are pegs below H = 200 and loose connectors from 200 up. The default kit has 30 parts (21 printed parts and 9 loose connectors of one size; a spare connector prints too). Options (each optional): style: classic (default) or chunky (shorter, wider, bigger head); base: round (default), square or none; buttons: 0 to 6 (default 4); gloves: true (default) or false; epaulettes: true or false (default false); moustache: true (default) or false; beard: short (default), long or none; hair: sides (default) or none; hat: shako (default), crown, bearskin or helmet; holds: none (default), sword, staff or sceptre. colors maps roles to filament slots 1 to 4: jacket (default 1), trousers (2), boots (2), skin (3), hair (4), hat (2), trim (4: belt, hat band, buttons, epaulettes). height is 120 to 400 mm (default 200). It saves <name>-kit.json beside the STL with the generated shapes and joins: change one and send it to the sculpt tool when a kit option can't do what you want. detail is the mesh step in mm (default: from the size; smaller is finer and slower). Read the preview and the parts picture before sending it on.",
+        Tool("make_kit", "Make a nutcracker in parts, one color each, that plugs together: a printable kit, not a hand-placed sculpt. It only writes the kit's shapes and joins and then uses the sculpt path: saves the STL, a preview, the parts laid flat, and a project that prints as a kit — parts on several plates by color (one plate per filament slot). Joins are pegs below H = 200 and loose connectors from 200 up. The default kit has 30 parts (21 printed parts and 9 loose connectors of one size; a spare connector prints too). Options (each optional): style: classic (default) or chunky (shorter, wider, bigger head); base: round (default), square or none; buttons: 0 to 6 (default 4); gloves: true (default) or false; epaulettes: true or false (default false); moustache: true (default) or false; beard: short (default), long or none; hair: sides (default) or none; hat: shako (default), crown, bearskin or helmet; holds: none (default), sword, staff or sceptre. colors maps roles to filament slots 1 to 4: jacket (default 1), trousers (2), boots (2), skin (3), hair (4), hat (2), trim (4: belt, hat band, buttons, epaulettes). height is 120 to 400 mm (default 200). It saves <name>-kit.json beside the STL with the generated shapes and joins: change one and send it to the sculpt tool when a kit option can't do what you want. detail is the mesh step in mm (default: from the size; smaller is finer and slower). Read the preview and the parts picture before sending it on.",
             new JsonObject
             {
                 ["kit"] = Str("The kit: \"nutcracker\""),
@@ -146,10 +146,10 @@ public static class ClaudeTools
                     ["description"] = "Role to filament slot 1-4: jacket (default 1), trousers (2), boots (2), skin (3), hair (4), hat (2), trim (4). All optional.",
                 },
                 ["detail"] = Num("Mesh step in mm (default: from the size; smaller is finer and slower)"),
-                ["printer"] = Str("The printer whose spools the colour plates use (default: the first printer with a slicer printer preset)"),
+                ["printer"] = Str("The printer whose spools the color plates use (default: the first printer with a slicer printer preset)"),
             },
             "kit", "name"),
-        Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture. With view \"back\", \"left\" or \"right\" it draws the same thing seen from that side instead: use those for a coloured model's other sides, which then get their own colours.",
+        Tool("generate_picture", "Realistic models, step 1: draw a picture of the thing to make with this PC's own image AI (the 3D generator; set up per PC in Settings). One object, whole, plain white background, three-quarter front view: the style is added for you, so describe only the thing (\"a red fox sitting, tail curled round its feet, alert ears\"). Takes about a minute. Read the picture: if it isn't right (wrong pose, cropped, extra objects), change the description or the seed and run again. Then model_from_picture. With view \"back\", \"left\" or \"right\" it draws the same thing seen from that side instead: use those for a colored model's other sides, which then get their own colors.",
             new JsonObject
             {
                 ["description"] = Str("What to draw: the subject, pose, clothing, details"),
@@ -158,50 +158,50 @@ public static class ClaudeTools
                 ["view"] = Str("\"front\" (default), \"back\", \"left\" or \"right\": the same thing seen from that side, to shape and paint a model from"),
             },
             "description", "name"),
-        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with 3D AI, scaled to the height asked, on a flat base. This PC's graphics card does it, or the server picked in Settings; the answer says which one made it. Takes 1–4 minutes. Coloured from the picture by default: its main colours (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (each face takes the colour of the picture that sees it most squarely; give a back_picture, or the left and right pictures, and those sides get their own colours instead of the nearest front one: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one colour). For a display figure, put it on a stand instead: sculpt with the mesh shape and its \"stand\" key (see sculpt), which keeps its picture's colours and gives it a plate it plugs onto.",
+        Tool("model_from_picture", "Realistic models, step 2: turn a picture (from generate_picture, or one the person gave) into a detailed printable mesh with 3D AI, scaled to the height asked, on a flat base. This PC's graphics card does it, or the server picked in Settings; the answer says which one made it. Takes 1–4 minutes. Colored from the picture by default: its main colors (up to 4) are painted onto the model as filaments, each put in the slot of the loaded spool that looks most like it, and made into a project ready to slice (each face takes the color of the picture that sees it most squarely; give a back_picture, or the left and right pictures, and those sides get their own colors instead of the nearest front one: check the preview). With tries 2 or 3 it makes that many models from different seeds and keeps the one whose front view matches the picture's outline best. Saves the STL, the project and a four-view preview: read it and compare with the picture. Then open_in_slicer the project (or the STL for one color). For a display figure, put it on a stand instead: sculpt with the mesh shape and its \"stand\" key (see sculpt), which keeps its picture's colors and gives it a plate it plugs onto.",
             new JsonObject
             {
                 ["picture"] = Str("The picture's path (PNG or JPG). Best: one object, whole, plain background"),
-                ["back_picture"] = Str("Optional: the same thing from behind (generate_picture with view \"back\"), so the model's back gets its own colours instead of the nearest front one"),
-                ["back"] = Str("Optional: the same thing seen from behind: a picture of its shape for the server's model that takes several views, and its own colours for the back"),
-                ["left"] = Str("Optional: the same thing seen from its left (generate_picture with view \"left\"): shapes that side and paints it with its own colours"),
-                ["right"] = Str("Optional: the same thing seen from its right (generate_picture with view \"right\"): shapes that side and paints it with its own colours"),
+                ["back_picture"] = Str("Optional: the same thing from behind (generate_picture with view \"back\"), so the model's back gets its own colors instead of the nearest front one"),
+                ["back"] = Str("Optional: the same thing seen from behind: a picture of its shape for the server's model that takes several views, and its own colors for the back"),
+                ["left"] = Str("Optional: the same thing seen from its left (generate_picture with view \"left\"): shapes that side and paints it with its own colors"),
+                ["right"] = Str("Optional: the same thing seen from its right (generate_picture with view \"right\"): shapes that side and paints it with its own colors"),
                 ["name"] = Str("File name, e.g. \"red fox\""),
                 ["height_mm"] = Num("How tall the print is, in mm"),
                 ["seed"] = Num("A different number gives a different model from the same picture (default 1)"),
                 ["detail"] = Str("\"high\" (default, finer, slower) or \"normal\""),
-                ["colors"] = Num("Most filament colours to paint it with, 1 to 4 (default 4; fewer if the picture has fewer). 1 = plain, one colour"),
-                ["printer"] = Str("The printer whose spools and printer preset the colours are matched to (default: the first with a printer preset)"),
+                ["colors"] = Num("Most filament colors to paint it with, 1 to 4 (default 4; fewer if the picture has fewer). 1 = plain, one color"),
+                ["printer"] = Str("The printer whose spools and printer preset the colors are matched to (default: the first with a printer preset)"),
                 ["tries"] = Num("Make 1 to 3 models from different seeds and keep the one whose front view matches the picture's outline best (default 1; each try takes 1–3 minutes)"),
             },
             "picture", "name", "height_mm"),
-        Tool("split_by_color", "Cut a model painted in several colours into separate parts that each print in one filament, the way the big kits are made: no hand painting. Takes a model made from a picture (its colours come from the picture noted beside it) or a painted 3MF downloaded from MakerWorld or elsewhere (its paint_color / mmu_segmentation, read through the slicer's paint code). A small colour (an eye, a nose, a stripe) becomes an insert in a pocket, the inside is divided by the nearest colour, a 0.15 mm gap lets the parts fit, and a keyed peg under each shared face holds them together. Every part is laid flat and put on a plate of its own colour (one plate, one filament), and a project is made. Takes a minute or two for a model from a picture, up to about fifteen for a big painted download. Answers with the parts, the plates, the joins and the warnings, plus pictures of the assembled model, the parts laid flat and each plate.",
+        Tool("split_by_color", "Cut a model painted in several colors into separate parts that each print in one filament, the way the big kits are made: no hand painting. Takes a model made from a picture (its colors come from the picture noted beside it) or a painted 3MF downloaded from MakerWorld or elsewhere (its paint_color / mmu_segmentation, read through the slicer's paint code). A small color (an eye, a nose, a stripe) becomes an insert in a pocket, the inside is divided by the nearest color, a 0.15 mm gap lets the parts fit, and a keyed peg under each shared face holds them together. Every part is laid flat and put on a plate of its own color (one plate, one filament), and a project is made. Takes a minute or two for a model from a picture, up to about fifteen for a big painted download. Answers with the parts, the plates, the joins and the warnings, plus pictures of the assembled model, the parts laid flat and each plate.",
             new JsonObject
             {
                 ["model"] = Str("The model's path or file name: a model made from a picture (it must have its picture noted beside it), or a painted 3MF (one object, closed, painted in more than one filament)"),
-                ["colors"] = Num("Most filament colours to use, 2 to 6 (default 4)"),
+                ["colors"] = Num("Most filament colors to use, 2 to 6 (default 4)"),
                 ["smallest_mm"] = Num("A part thinner than this merges into its neighbour, 2 to 10 mm (default 4)"),
                 ["name"] = Str("A file name for the parts, e.g. \"fox parts\" (default: the model's name and \"parts\")"),
-                ["printer"] = Str("The printer whose spools the colours are matched to (default: the first with a printer preset)"),
+                ["printer"] = Str("The printer whose spools the colors are matched to (default: the first with a printer preset)"),
             },
             "model"),
-        Tool("resize_model", "Make a model made from a picture bigger or smaller in a moment: it is scaled, not made again, so the shape and the flat base stay. Paints it again from the same picture and the printer's spools, and saves a new STL, preview and colour project. Use it when the person asks for another size of the same model; do not make the model again for a size change. Then open_in_slicer the project (or the STL for one colour).",
+        Tool("resize_model", "Make a model made from a picture bigger or smaller in a moment: it is scaled, not made again, so the shape and the flat base stay. Paints it again from the same picture and the printer's spools, and saves a new STL, preview and color project. Use it when the person asks for another size of the same model; do not make the model again for a size change. Then open_in_slicer the project (or the STL for one color).",
             new JsonObject
             {
                 ["model"] = Str("The model's path, or its file name as model_from_picture gave it"),
                 ["height_mm"] = Num("The new height, in mm (5 to 300)"),
                 ["name"] = Str("File name for the resized model, e.g. \"red fox 80 mm\" (default: its name and the new height)"),
-                ["colors"] = Num("Most filament colours to paint it with, 1 to 4 (default 4)"),
-                ["printer"] = Str("The printer whose spools the colours are matched to (default: the first with a printer preset)"),
+                ["colors"] = Num("Most filament colors to paint it with, 1 to 4 (default 4)"),
+                ["printer"] = Str("The printer whose spools the colors are matched to (default: the first with a printer preset)"),
             },
             "model", "height_mm"),
-        Tool("design_picture", "See the design open in the Design tab: front, right, top and three-quarter views on a 10 mm grid (each body in its own colour), or a close-up with center and size_mm. `design` already returns the whole-part picture after a change; use this for close-ups.",
+        Tool("design_picture", "See the design open in the Design tab: front, right, top and three-quarter views on a 10 mm grid (each body in its own color), or a close-up with center and size_mm. `design` already returns the whole-part picture after a change; use this for close-ups.",
             new JsonObject
             {
                 ["center"] = Arr("Close-up: the point to look at, [x, y, z] in mm", "number"),
                 ["size_mm"] = Num("Close-up: how many mm across, 2 to 500"),
             }),
-        Tool("photo_zoom", "Look closer at a photo: that part of the original, enlarged, with a labelled grid in the photo's own pixels, so you can read off exact places for measure_photo. Leave x, y and size out for the whole photo with its grid.",
+        Tool("photo_zoom", "Look closer at a photo: that part of the original, enlarged, with a labeled grid in the photo's own pixels, so you can read off exact places for measure_photo. Leave x, y and size out for the whole photo with its grid.",
             new JsonObject
             {
                 ["photo"] = Str("The photo's path"),
@@ -412,11 +412,11 @@ public static class ClaudeTools
                 }
                 else
                     try { r.Project = await ClaudeSlicer.AssembleAsync(printer, partName, pieces, presets, folder); }
-                    catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no colour project", e); }
+                    catch (Exception e) { r.ProjectNote = e.Message; Log.Warn("Claude sculpt: no color project", e); }
             }
             else r.ProjectNote = note;
         }
-        Log.Info($"Claude {(kitFile != null ? "made kit" : "sculpted")} {Path.GetFileName(r.Stl)} ({model.Shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.Parts.Count)} part(s), {pieces.Count} colour piece(s)) in {made.Elapsed.TotalSeconds:0.0} s");
+        Log.Info($"Claude {(kitFile != null ? "made kit" : "sculpted")} {Path.GetFileName(r.Stl)} ({model.Shapes.Count} shapes, {r.Triangles} triangles, {Math.Max(1, r.Parts.Count)} part(s), {pieces.Count} color piece(s)) in {made.Elapsed.TotalSeconds:0.0} s");
         return Sculpt.Describe(r);
     }
 
@@ -442,7 +442,7 @@ public static class ClaudeTools
             var spool = loaded.FirstOrDefault(l => l.Color is { } c && PictureColors.Difference(palette[p], c) < 30);
             lines.Add(spool.Color is { } sc
                 ? $"Filament {p + 1} ({palette[p].Hex}) matches a loaded spool: {spool.Text}."
-                : $"Filament {p + 1} ({palette[p].Hex}) has no loaded spool close to it: load one, or every plate of that colour needs it.");
+                : $"Filament {p + 1} ({palette[p].Hex}) has no loaded spool close to it: load one, or every plate of that color needs it.");
         }
         string? project = null;
         if (printer != null)
@@ -456,7 +456,7 @@ public static class ClaudeTools
                 presets.Add(spool.Preset ?? pla ?? "");
                 colours.Add(palette[p].Hex);
             }
-            if (presets.Any(f => f.Length == 0)) lines.Add("No project made: no filament preset to use for a colour.");
+            if (presets.Any(f => f.Length == 0)) lines.Add("No project made: no filament preset to use for a color.");
             else
                 try
                 {
@@ -469,8 +469,8 @@ public static class ClaudeTools
                     Log.Warn("Claude split: no plate project", e);
                 }
         }
-        if (project != null) lines.Add($"Project with one plate per colour (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STLs.");
-        Log.Info($"Claude split {Path.GetFileName(from)} into {made.Parts.Count} colour parts from its paint ({made.Seconds:0} s)");
+        if (project != null) lines.Add($"Project with one plate per color (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STLs.");
+        Log.Info($"Claude split {Path.GetFileName(from)} into {made.Parts.Count} color parts from its paint ({made.Seconds:0} s)");
         return string.Join("\n", lines);
     }
 
@@ -546,7 +546,7 @@ public static class ClaudeTools
                     throw new InvalidOperationException($"{found.Count} parts on {p.Name} are called \"{asked}\": {string.Join(", ", found.Select(x => x.Label))}. Ask which one; nothing was skipped.");
                 if (found.Count == 0) throw new InvalidOperationException(parts.Count > 0
                     ? $"No part called \"{asked}\" on {p.Name}. Parts: {SkipParts.ListText(p.Status("exclude_object"))}."
-                    : $"No part called \"{asked}\" on {p.Name}. It has no labelled parts.");
+                    : $"No part called \"{asked}\" on {p.Name}. It has no labeled parts.");
                 var part = found[0];
                 var opened = await SkipParts.IdentityAsync(p);
                 var skipped = await p.SkipPartAsync(part.Name, opened);
@@ -661,7 +661,7 @@ public static class ClaudeTools
                 Log.Info($"Claude drew a {view} picture for a model ({seconds:0} s): {Path.GetFileName(made)}");
                 if (view == "front")
                     return $"Picture: {made}\nPreview: {made} (the picture to make the model from). Read it: one whole object on a plain background, the pose and details asked for? " +
-                           "If not, change the description or seed and run again; if so, model_from_picture with it. For a coloured model, draw its back, left and right too " +
+                           "If not, change the description or seed and run again; if so, model_from_picture with it. For a colored model, draw its back, left and right too " +
                            "(view \"back\", \"left\", \"right\") and give them as back_picture, left and right.";
                 var seen = view switch { "back" => "seen from behind", "left" => "seen from its left", _ => "seen from its right" };
                 return $"Picture {seen}: {made}\nPreview: {made}. Read it: the same thing as the front picture, {seen}, on a plain background? " +
@@ -819,8 +819,8 @@ public static class ClaudeTools
                     bedNote,
                     $"The cut-out picture it was made from: {made.Cutout}",
                     string.Join("\n", colourLines),
-                    project != null ? $"Project with the colours painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
-                    $"Preview: {png} (top row: front, right side; bottom row: top, three-quarter view; grid lines 10 mm apart{(project != null ? "; in the picture's colours" : "")}). Compare it with the picture before sending it on.")
+                    project != null ? $"Project with the colors painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
+                    $"Preview: {png} (top row: front, right side; bottom row: top, three-quarter view; grid lines 10 mm apart{(project != null ? "; in the picture's colors" : "")}). Compare it with the picture before sending it on.")
                     .Replace("\n\n", "\n");
             }
             case "split_by_color":
@@ -855,13 +855,13 @@ public static class ClaudeTools
                 catch { /* no notes: no picture to take the colours from */ }
                 var cut = notes?["cutout"]?.ToString() ?? "";
                 if (cut.Length == 0 || !File.Exists(cut))
-                    throw new InvalidOperationException("There's no picture noted beside this model, so it has no colours to split: split a model made by model_from_picture.");
+                    throw new InvalidOperationException("There's no picture noted beside this model, so it has no colors to split: split a model made by model_from_picture.");
                 var printer = ModelPrinter(a);
                 var loaded = LoadedSpools(printer);
                 var mesh = await Task.Run(() => Sculpt.ReadStl(from));
                 var cutout = await Task.Run(() => PictureColors.Load(cut));
                 var main = await Task.Run(() => PictureColors.MainColors(cutout, most));
-                if (main.Count < 2) throw new InvalidOperationException("The picture has one main colour: there is nothing to split into colours.");
+                if (main.Count < 2) throw new InvalidOperationException("The picture has one main color: there is nothing to split into colors.");
                 var palette = main.Select(m => m.Color).ToList();
                 var slot = await Task.Run(() => PictureColors.Paint(mesh, cutout, palette));
                 var safe = ProjectStore.SafeName(a["name"]?.ToString() ?? named + " parts") is { Length: > 0 } sn ? sn : named + " parts";
@@ -872,7 +872,7 @@ public static class ClaudeTools
                     var spool = loaded.FirstOrDefault(l => l.Color is { } c && PictureColors.Difference(palette[p], c) < 30);
                     lines.Add(spool.Color is { } sc
                         ? $"Filament {p + 1} ({palette[p].Hex}) matches a loaded spool: {spool.Text}."
-                        : $"Filament {p + 1} ({palette[p].Hex}) has no loaded spool close to it: load one, or every plate of that colour needs it.");
+                        : $"Filament {p + 1} ({palette[p].Hex}) has no loaded spool close to it: load one, or every plate of that color needs it.");
                 }
                 string? project = null;
                 if (printer != null)
@@ -886,7 +886,7 @@ public static class ClaudeTools
                         presets.Add(spool.Preset ?? pla ?? "");
                         colours.Add(palette[p].Hex);
                     }
-                    if (presets.Any(f => f.Length == 0)) lines.Add("No project made: no filament preset to use for a colour.");
+                    if (presets.Any(f => f.Length == 0)) lines.Add("No project made: no filament preset to use for a color.");
                     else
                         try
                         {
@@ -899,8 +899,8 @@ public static class ClaudeTools
                             Log.Warn("Claude split: no plate project", e);
                         }
                 }
-                if (project != null) lines.Add($"Project with one plate per colour (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STLs.");
-                Log.Info($"Claude split {Path.GetFileName(from)} into {made.Parts.Count} colour parts ({made.Seconds:0} s)");
+                if (project != null) lines.Add($"Project with one plate per color (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STLs.");
+                Log.Info($"Claude split {Path.GetFileName(from)} into {made.Parts.Count} color parts ({made.Seconds:0} s)");
                 return string.Join("\n", lines);
             }
             case "resize_model":
@@ -973,7 +973,7 @@ public static class ClaudeTools
                     var pla = ProjectConverter.Filaments().FirstOrDefault(f => f.Contains("PLA", StringComparison.OrdinalIgnoreCase));
                     (colourLines, project) = await PaintFromPicture(resized, cut, designs, safe, most, printer, loaded, pla, png, behind, onLeft, onRight);
                 }
-                else if (most > 1) colourLines.Add("No picture noted with this model, so it is one colour.");
+                else if (most > 1) colourLines.Add("No picture noted with this model, so it is one color.");
 
                 var size = resized.Max - resized.Min;
                 return string.Join("\n",
@@ -982,7 +982,7 @@ public static class ClaudeTools
                     string.Format(Inv, "Size {0:0.0} × {1:0.0} × {2:0.0} mm (X × Y × Z), {3:0.0} cm³ (about {4:0} g solid), {5:N0} triangles.",
                         size.X, size.Y, size.Z, resized.Volume / 1000, resized.Volume / 1000 * 1.25, resized.Triangles.Count),
                     string.Join("\n", colourLines),
-                    project != null ? $"Project with the colours painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
+                    project != null ? $"Project with the colors painted on (filament n prints from toolhead T(n-1)): {project}. open_in_slicer this, not the STL." : "",
                     $"Preview: {png}")
                     .Replace("\n\n", "\n");
             }
@@ -1065,7 +1065,7 @@ public static class ClaudeTools
                 try { return await Task.Run(() => PictureColors.Load(f)); }
                 catch (Exception e)
                 {
-                    colourLines.Add($"The {name} picture couldn't be read ({e.Message}): the {name} takes the nearest front colour.");
+                    colourLines.Add($"The {name} picture couldn't be read ({e.Message}): the {name} takes the nearest front color.");
                     Log.Warn($"Claude model: no {name} picture", e);
                     return null;
                 }
@@ -1081,7 +1081,7 @@ public static class ClaudeTools
                 var backMatch = await Task.Run(() => PictureColors.FrontMatch(mesh, behind, fromBehind: true));
                 if (backMatch < 0.6)
                 {
-                    colourLines.Add(string.Format(Inv, "The back picture doesn't look like the model's back (outline match {0:P0}): the back takes the nearest front colour. Draw it again with the same pose, or try another seed.", backMatch));
+                    colourLines.Add(string.Format(Inv, "The back picture doesn't look like the model's back (outline match {0:P0}): the back takes the nearest front color. Draw it again with the same pose, or try another seed.", backMatch));
                     Log.Info($"Claude model: back picture left out, its outline matches the model's back {backMatch:P0}");
                     behind = null;
                 }
@@ -1094,20 +1094,20 @@ public static class ClaudeTools
                 try { main = PictureColors.Combine(main, PictureColors.MainColors(other, most), most); }
                 catch (Exception e)
                 {
-                    colourLines.Add($"The {name} picture gave no colours ({e.Message}): the {name} takes the nearest front colour.");
-                    Log.Warn($"Claude model: no colours in the {name} picture", e);
+                    colourLines.Add($"The {name} picture gave no colors ({e.Message}): the {name} takes the nearest front color.");
+                    Log.Warn($"Claude model: no colors in the {name} picture", e);
                     if (name == "back") behind = null;
                     else if (name == "left") onLeft = null;
                     else onRight = null;
                 }
             }
-            if (main.Count < 2) colourLines.Add("The picture has one main colour: left plain.");
+            if (main.Count < 2) colourLines.Add("The picture has one main color: left plain.");
             else
             {
                 var palette = main.Select(m => m.Color).ToList();
                 var to = PictureColors.MatchSlots(palette, loaded.Select(l => l.Color).ToList());
                 var turn = await Task.Run(() => PictureColors.ViewTurn(mesh, cut));
-                if (turn != 0) Log.Info($"Claude model: its picture was seen from {turn:0}° round it; the colours are put on from there");
+                if (turn != 0) Log.Info($"Claude model: its picture was seen from {turn:0}° round it; the colors are put on from there");
                 var painted = await Task.Run(() => PictureColors.Paint(mesh, cut, palette, back: behind, left: onLeft, right: onRight, turn: turn));
                 var own = new List<string>();
                 if (behind != null) own.Add("back");
@@ -1115,8 +1115,8 @@ public static class ClaudeTools
                 if (onRight != null) own.Add("right");
                 if (own.Count > 0)
                     colourLines.Add(own.Count == 1
-                        ? $"The {own[0]} is painted from the {own[0]} picture's own colours."
-                        : $"The {string.Join(", ", own)} are each painted from their own picture's colours.");
+                        ? $"The {own[0]} is painted from the {own[0]} picture's own colors."
+                        : $"The {string.Join(", ", own)} are each painted from their own picture's colors.");
                 // Split the triangles on a colour border into four, twice, and paint the finer mesh again, so a border
                 // follows the picture instead of the old triangles: that is what stops colours looking ragged and speckled.
                 var fine = await Task.Run(() => PictureColors.Refine(mesh, painted));
@@ -1143,17 +1143,17 @@ public static class ClaudeTools
                     colourLines.Add(string.Format(Inv, "Filament {0} (T{1}): {2} {3:P0} of the picture; {4}", s, s - 1, palette[p].Hex, main[p].Share,
                         printer == null ? "no printer to match spools from"
                         : match ? $"T{s - 1} holds {spool.Text}, a good match"
-                        : $"T{s - 1} holds {spool.Text}: load a spool of about this colour, or say which colour to use instead"));
+                        : $"T{s - 1} holds {spool.Text}: load a spool of about this color, or say which color to use instead"));
                 }
                 if (printer == null) colourLines.Add($"No project made: no printer has a printer preset. The painted model is {paintedFile} (it opens painted in the slicer).");
                 else if (presets.Any(f => f.Length == 0)) colourLines.Add($"No project made: no filament preset to use. The painted model is {paintedFile}.");
                 else
                     try { project = await ClaudeSlicer.PaintedProjectAsync(printer, safe, paintedFile, presets, colours, folder); }
-                    catch (Exception e) { colourLines.Add($"No project made ({e.Message}). The painted model is {paintedFile}."); Log.Warn("Claude model: no colour project", e); }
-                Log.Info($"Claude coloured {safe} from its picture: {string.Join(", ", palette.Select((c, i) => $"{c.Hex}→{to[i]}"))}");
+                    catch (Exception e) { colourLines.Add($"No project made ({e.Message}). The painted model is {paintedFile}."); Log.Warn("Claude model: no color project", e); }
+                Log.Info($"Claude colored {safe} from its picture: {string.Join(", ", palette.Select((c, i) => $"{c.Hex}→{to[i]}"))}");
             }
         }
-        catch (Exception e) { colourLines.Add($"Couldn't colour it ({e.Message}): it's one colour."); Log.Warn("Claude model: colouring failed", e); }
+        catch (Exception e) { colourLines.Add($"Couldn't color it ({e.Message}): it's one color."); Log.Warn("Claude model: coloring failed", e); }
         return (colourLines, project);
     }
 

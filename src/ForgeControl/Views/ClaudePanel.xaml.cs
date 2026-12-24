@@ -242,7 +242,7 @@ public partial class ClaudePanel : UserControl
         }
         catch (Exception e)
         {
-            Info(e.Message, error: true);
+            Info(PlainError.Text(e), error: true);
             return false;
         }
     }
@@ -534,7 +534,7 @@ public partial class ClaudePanel : UserControl
             SetStatus("Working…");
             SaveSoon();
         }
-        catch (Exception e) { Info("Couldn't answer: " + e.Message, true); }
+        catch (Exception e) { Info("Couldn't answer: " + PlainError.Text(e), true); }
     }
 
     void OnTurnEnded(string? error)
@@ -561,7 +561,7 @@ public partial class ClaudePanel : UserControl
             Input.Clear();
             _photos.Clear();
         }
-        catch (Exception e) { Info("Couldn't send: " + e.Message, true); }
+        catch (Exception e) { Info("Couldn't send: " + PlainError.Text(e), true); }
     }
 
     // ---- photos with a message ---------------------------------------------------------------
@@ -680,7 +680,7 @@ public partial class ClaudePanel : UserControl
             _items.Add(new UserItem(shown));
             return true;
         }
-        catch (Exception e) { Info("Couldn't send: " + e.Message, true); return false; }
+        catch (Exception e) { Info("Couldn't send: " + PlainError.Text(e), true); return false; }
     }
 
     void Input_KeyDown(object sender, KeyEventArgs e)

@@ -14,7 +14,7 @@
     <AssemblyName>ForgeControl</AssemblyName>
     <Product>ForgeControl</Product>
     <AssemblyTitle>ForgeControl</AssemblyTitle>
-    <Version>0.1.0-alpha.79</Version>
+    <Version>0.1.0-alpha.80</Version>
     <!-- The version as written above, without a "+commit" suffix (Installer.Version, GitHub's releases) -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -41,6 +41,10 @@
     <Resource Include="Assets\make-*.jpg" />
     <!-- The release notes, for the What's new window after an update -->
     <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="CHANGELOG.md" />
+    <!-- Settings → Licenses -->
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="LICENSE" />
+    <EmbeddedResource Include="..\..\LICENSE-EXCEPTION.txt" LogicalName="LICENSE-EXCEPTION.txt" />
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
     <EmbeddedResource Include="Services\forge_generate.py" LogicalName="forge_generate.py" />
   </ItemGroup>
 

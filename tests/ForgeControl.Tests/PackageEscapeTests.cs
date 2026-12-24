@@ -5,7 +5,7 @@ namespace ForgeControl.Tests;
 
 public class PackageEscapeTests
 {
-    const string Exe = @"C:\Users\Jeff\AppData\Local\Programs\ForgeControl\ForgeControl.exe";
+    const string Exe = @"C:\Users\Someone\AppData\Local\Programs\ForgeControl\ForgeControl.exe";
 
     [Fact]
     public void The_task_runs_the_same_program_and_arguments_marked_as_relaunched()

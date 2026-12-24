@@ -2454,13 +2454,13 @@ public static partial class Sculpt
                 bits.Count + 1, bits.Count, string.Join(", ", bits.Select(v => (v / 1000).ToString("0.00", inv) + " cm³"))));
         lines.Add($"Preview: {r.Preview} (top row: front, right side; bottom row: top, three-quarter view; same scale, grid lines 10 mm apart). Read it and check the shape before sending it on.");
         foreach (var (cu, png) in r.CloseUps)
-            lines.Add(string.Format(inv, "Close-up \"{0}\": {1} (the same four views, centred on [{2:0.#}, {3:0.#}, {4:0.#}], {5:0.#} mm across, grid lines {6} mm apart).",
+            lines.Add(string.Format(inv, "Close-up \"{0}\": {1} (the same four views, centered on [{2:0.#}, {3:0.#}, {4:0.#}], {5:0.#} mm across, grid lines {6} mm apart).",
                 cu.Label, png, cu.Center.X, cu.Center.Y, cu.Center.Z, cu.Size, cu.Size <= 25 ? 1 : cu.Size <= 60 ? 5 : 10));
         lines.Add(string.Format(inv, "Detail: {0:0.00} mm grid.", r.Step));
         foreach (var src in r.Sources) lines.Add("From " + src + ".");
         if (r.Parts.Count > 0)
         {
-            lines.Add("Parts, one STL each, each laid flat on its best face to print in one colour with no supports (aim: under 4% of its surface past 45°):");
+            lines.Add("Parts, one STL each, each laid flat on its best face to print in one color with no supports (aim: under 4% of its surface past 45°):");
             foreach (var p in r.Parts)
             {
                 var fits = new List<string>();
@@ -2482,20 +2482,20 @@ public static partial class Sculpt
         }
         else if (r.ColorStls.Count > 1)
         {
-            lines.Add("Colours, one STL per filament slot: " + string.Join("; ", r.ColorStls.Select(c => $"slot {c.Color}: {c.Stl}")));
+            lines.Add("Colors, one STL per filament slot: " + string.Join("; ", r.ColorStls.Select(c => $"slot {c.Color}: {c.Stl}")));
         }
         if (r.Parts.Count > 1 || r.ColorStls.Count > 1)
         {
             lines.Add(r.Project != null
                 ? (r.Parts.Count > 0
                     ? $"Project with one object per part (filament slot n prints from filament n): {r.Project}. open_in_slicer this, not the STLs."
-                    : $"Project with the colours as parts of one object (filament slot n prints from filament n): {r.Project}. open_in_slicer this, not the STLs.")
-                : "No project with the colours was made" + (r.ProjectNote != null ? $" ({r.ProjectNote})" : "") + ".");
+                    : $"Project with the colors as parts of one object (filament slot n prints from filament n): {r.Project}. open_in_slicer this, not the STLs.")
+                : "No project with the colors was made" + (r.ProjectNote != null ? $" ({r.ProjectNote})" : "") + ".");
         }
         if (r.Figure != null) lines.Add(r.Figure);
-        if (r.PaintedPng != null) lines.Add($"Coloured preview: {r.PaintedPng} (the figure in its picture's colours, painted again after the sculpt).");
+        if (r.PaintedPng != null) lines.Add($"Colored preview: {r.PaintedPng} (the figure in its picture's colors, painted again after the sculpt).");
         if (r.Painted3mf != null)
-            lines.Add($"Painted again from the picture: {r.Painted3mf} (the figure keeps its picture's colours; filament slot n prints from filament n).");
+            lines.Add($"Painted again from the picture: {r.Painted3mf} (the figure keeps its picture's colors; filament slot n prints from filament n).");
         foreach (var w in r.Warnings) lines.Add("Warning: " + w);
         return string.Join("\n", lines);
     }

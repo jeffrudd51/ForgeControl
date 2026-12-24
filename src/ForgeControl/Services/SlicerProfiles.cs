@@ -311,7 +311,7 @@ public static class SlicerProfiles
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>"Sunlu PETG (Claude 2026-11-02)" → "Sunlu PETG".</summary>
+    /// <summary>"Sunlu PETG (Claude 2026-11-02)" → "Sunlu PETG"; the slicer's "Generic PLA @U1 0.4 nozzle" → "Generic PLA".</summary>
     public static string Pretty(string name) =>
-        System.Text.RegularExpressions.Regex.Replace(name, @"\s*\((Claude|AI)[^)]*\)\s*$", "").Replace(" @System", "").Trim();
+        System.Text.RegularExpressions.Regex.Replace(name, @"\s*\((Claude|AI)[^)]*\)\s*$", "").Replace(" @System", "").Replace(" @U1 0.4 nozzle", "").Trim();
 }

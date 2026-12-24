@@ -12,7 +12,7 @@ namespace ForgeControl.Services;
 /// <item><b>Lit from behind</b> (a colour lithophane): the colours at the back, and a white lithophane on top of them,
 /// thick where the picture is dark, so the white gives the light and dark and the colours tint it. The white is a smooth
 /// surface with the photo's fine detail, as a plain lithophane is, and the colours are smooth and soft-edged: the eye
-/// takes its detail from light and dark, and colour in single 0.6 mm dots is more than a 0.4 mm nozzle can print (Jeff's
+/// takes its detail from light and dark, and colour in single 0.6 mm dots is more than a 0.4 mm nozzle can print (the
 /// first one came out "very pixelated"). See <see cref="Relief"/>.</item>
 /// </list>
 /// The layers are worked out from each filament's real colour and how far light goes through it (its see-through, in
@@ -72,8 +72,8 @@ public static class ColorPhoto
     {
         if (s.Size is < 40 or > 250) throw new InvalidOperationException("The longest side is 40 to 250 mm.");
         if (s.LayerHeight is < 0.04 or > 0.2) throw new InvalidOperationException("The layer height is 0.04 to 0.2 mm.");
-        if (s.Depth < s.LayerHeight || s.Depth > 3) throw new InvalidOperationException("Each colour is at least one layer and at most 3 mm.");
-        if (s.Colors == null || s.Colors.Count != 3) throw new InvalidOperationException("Choose three colours (cyan, magenta and yellow work best).");
+        if (s.Depth < s.LayerHeight || s.Depth > 3) throw new InvalidOperationException("Each color is at least one layer and at most 3 mm.");
+        if (s.Colors == null || s.Colors.Count != 3) throw new InvalidOperationException("Choose three colors (cyan, magenta and yellow work best).");
         foreach (var f in s.Colors.Append(s.White))
             if (f.SeeThrough is <= 0 or > 20) throw new InvalidOperationException("The see-through is more than 0 and at most 20 mm.");
         if (s.WhiteMin < 0.2 || s.WhiteMin > 6) throw new InvalidOperationException("The white is 0.2 to 6 mm.");
@@ -85,7 +85,7 @@ public static class ColorPhoto
     /// How see-through white, cyan, magenta and yellow PLA are with a light behind them, in mm. The colours are fitted to
     /// published back-lit colours of a CMYK set in 0.1 mm layers (PIXEstL's palette): one 0.1 mm layer of magenta takes a
     /// third of the green, of yellow half of the blue. At 1.2 mm each, as it was, the tool thought them two to five times
-    /// weaker and laid too much: Jeff's print came out dark, with red faces.
+    /// weaker and laid too much: a real print came out dark, with red faces.
     /// </summary>
     internal static readonly double[] LitSeeThrough = [0.8, 0.6, 0.45, 0.3];
 

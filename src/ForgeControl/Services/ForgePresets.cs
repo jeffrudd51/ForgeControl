@@ -116,7 +116,7 @@ public static class ForgePresets
     }
 
     /// <summary>Snapmaker's preset bundle version ("02.04.00.2022" → "2.4.0.2022"), as the slicer stamps presets it saves.</summary>
-    static string VendorVersion()
+    internal static string VendorVersion()
     {
         try
         {

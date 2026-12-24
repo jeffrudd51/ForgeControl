@@ -65,7 +65,7 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource FeatureName}" Text="Project conversion and re-slicing"/>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                   Text="Prepare projects made for other printers for your U1, and re-slice saved projects for each of your printers."/>
+                                   Text="Prepare projects made for other printers for yours, and re-slice saved projects for each of your printers."/>
                     </StackPanel>
                 </DockPanel>
             </StackPanel>
@@ -74,11 +74,25 @@
                 <TextBlock TextWrapping="Wrap">
                     <Run Text="Start with a clean setup" FontWeight="SemiBold"/>
                     <LineBreak/>
-                    <Run Text="The existing ForgeControl settings on this PC are set aside, not deleted. Library projects are not affected."/>
+                    <Run Text="The ForgeControl settings, slicer presets and spools already on this PC are set aside, not deleted. Library projects are not affected."/>
                 </TextBlock>
             </CheckBox>
-            <CheckBox x:Name="RemoveSettingsBox" Margin="0,20,0,0" Visibility="Collapsed"
-                      Content="Also remove this PC's ForgeControl settings (printers, paired devices and notifications)"/>
+            <CheckBox x:Name="RemoveSettingsBox" Margin="0,20,0,0" Visibility="Collapsed" Unchecked="RemoveSettings_Unchecked"
+                      AutomationProperties.Name="Also remove the settings">
+                <TextBlock TextWrapping="Wrap">
+                    <Run Text="Also remove the settings" FontWeight="SemiBold"/>
+                    <LineBreak/>
+                    <Run Text="Printers, paired devices and notifications on this PC."/>
+                </TextBlock>
+            </CheckBox>
+            <CheckBox x:Name="RemoveWorkBox" Margin="0,14,0,0" Visibility="Collapsed" Checked="RemoveWork_Checked"
+                      AutomationProperties.Name="Also delete what you made in ForgeControl">
+                <TextBlock TextWrapping="Wrap">
+                    <Run Text="Also delete what you made in ForgeControl" FontWeight="SemiBold"/>
+                    <LineBreak/>
+                    <Run Text="Slicer presets, spools, filament calibrations, print photos waiting to be saved and chats with Claude. This can't be undone."/>
+                </TextBlock>
+            </CheckBox>
 
             <TextBlock x:Name="WhereText" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,22,0,0" LineHeight="18"/>
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,12,0,0"/>

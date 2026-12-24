@@ -45,11 +45,11 @@
                 <StackPanel>
                     <TextBlock x:Name="PaintedTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock x:Name="PaintedText" TextWrapping="Wrap" Margin="0,4,0,0"
-                               Text="Each colour becomes its own part on its own plate, with pegs to join them. Less waste, some gluing."/>
+                               Text="Each color becomes its own part on its own plate, with pegs to join them. Less waste, some gluing."/>
                     <TextBlock x:Name="PaintedReason" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                        <Button x:Name="SplitColourButton" Content="Split by colour" Padding="14,4" Click="SplitColour_Click"
-                                ToolTip="Cut the painted model into one part per colour, each on its own plate, with pegs to join them"/>
+                        <Button x:Name="SplitColourButton" Content="Split by color" Padding="14,4" Click="SplitColour_Click"
+                                ToolTip="Cut the painted model into one part per color, each on its own plate, with pegs to join them"/>
                         <Button x:Name="UsePartsButton" Content="Use the parts" Padding="14,4" Margin="8,0,0,0" Click="UseParts_Click" Visibility="Collapsed"/>
                         <Button x:Name="KeepPaintedButton" Content="Keep it painted" Padding="14,4" Margin="8,0,0,0" Click="KeepPainted_Click" Visibility="Collapsed"/>
                     </StackPanel>

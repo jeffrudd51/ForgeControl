@@ -221,7 +221,7 @@ public class ColorPhotoTests
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
 
-    /// <summary>Jeff: "the color looked very pixelated and the detail was rough compared to the first one".</summary>
+    /// <summary>Seen on a print: "the color looked very pixelated and the detail was rough compared to the first one".</summary>
     [Fact]
     public void A_back_lit_picture_is_smooth_with_the_detail_in_the_white()
     {

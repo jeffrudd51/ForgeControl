@@ -55,7 +55,10 @@ public partial class ProcessWizardWindow : Window
         {
             SummaryText.Text = "";
             SaveButton.IsEnabled = false;
-            Note.Text = $"{SlicerProfiles.SlicerName}'s presets can't be read on this PC: {ex.Message}";
+            Log.Warn($"Print profile wizard: couldn't read {baseName}", ex);
+            Note.Text = SlicerProfiles.Exe == null
+                ? "ForgeControl Slicer isn't set up on this PC, so there is nothing to build a print profile on. Run ForgeControl's setup again to put it back."
+                : $"{SlicerProfiles.SlicerName}'s presets can't be read on this PC: {PlainError.Text(ex)}";
             Note.Foreground = Colors2.Red;
         }
         _suggested = ProcessWizard.SuggestedName(c);
@@ -74,7 +77,7 @@ public partial class ProcessWizardWindow : Window
         }
         catch (Exception ex)
         {
-            Note.Text = ex.Message;
+            Note.Text = PlainError.Text(ex);
             Note.Foreground = Colors2.Red;
         }
     }

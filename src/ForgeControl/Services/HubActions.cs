@@ -186,7 +186,7 @@ public static class HubActions
         {
             if (Project(s, folder) is not { } p || p.Plates.Count == 0) return Fail("No such project.", 404);
             var name = Path.GetFileName(req.Query["name"].ToString());
-            if (!name.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)) return Fail("That isn't a .3mf file.");
+            if (!name.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return Fail("That isn't a .3mf file.");
             var tmp = Path.Combine(Path.GetTempPath(), "ForgeControl-" + Guid.NewGuid().ToString("N") + ".3mf");
             try
             {

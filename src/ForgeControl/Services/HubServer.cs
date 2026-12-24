@@ -171,6 +171,9 @@ public sealed class HubServer : IAsyncDisposable
         // straight after pairing.
         System.Windows.Application.Current?.Dispatcher.Invoke(() =>
         {
+            // A PC that pairs again replaces its old entry. Phones all start out as "Phone" and send no version:
+            // a second one gets a name of its own, or it would unpair the first.
+            if (clientVersion.Length == 0) name = FreeName(name, _settings.Clients.Select(c => c.Name));
             _settings.Clients.RemoveAll(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
             _settings.Clients.Add(new PairedClient { Name = name, KeyHash = Hash(key), Paired = DateTime.Now, LastSeen = DateTime.Now, Version = clientVersion });
             Log.Info($"Server: paired {name} (ForgeControl {clientVersion}); {_settings.Clients.Count} paired PCs");
@@ -178,6 +181,15 @@ public sealed class HubServer : IAsyncDisposable
             Changed?.Invoke();
         });
         return Results.Json(new PairReply(key, HubName));
+    }
+
+    /// <summary>The name, or "name 2", "name 3"… when it's taken.</summary>
+    internal static string FreeName(string name, IEnumerable<string> taken)
+    {
+        var used = taken.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var free = name;
+        for (var n = 2; used.Contains(free); n++) free = $"{name} {n}";
+        return free;
     }
 
     public void Remove(PairedClient c)

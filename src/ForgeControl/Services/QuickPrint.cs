@@ -73,7 +73,7 @@ public static class QuickPrint
         PrintProjectWindow.MoveExtras(p, needed, moves, canMove);
         FilamentInfo On(FilamentInfo f) => PrintProjectWindow.On(f, moves.TryGetValue(f.Tool, out var h) ? h : f.Tool);
         if (needed.FirstOrDefault(f => On(f).Tool >= heads) is { } extra)
-            return new(p, QuickStop.Problem, $"{p.Name} has no toolhead free with {extra.Type} for colour {extra.Tool + 1}. Load it, or use fewer colours, and print again.", moves);
+            return new(p, QuickStop.Problem, $"{p.Name} has no toolhead free with {extra.Type} for color {extra.Tool + 1}. Load it, or use fewer colors, and print again.", moves);
 
         var wrong = new List<string>();
         var notes = new List<string>();

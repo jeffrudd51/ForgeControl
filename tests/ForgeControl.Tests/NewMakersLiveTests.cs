@@ -37,7 +37,7 @@ public class NewMakersLiveTests
     [InlineData("colorlitho-100-phone")]   // 56 x 100 mm, a phone's portrait photo
     [InlineData("colorlitho-140-phone")]
     [InlineData("colorlitho-180-phone")]
-    [InlineData("colorlitho-213-phone")]   // as big as the plain lithophane Jeff liked, 120 x 213 mm
+    [InlineData("colorlitho-213-phone")]   // as big as the plain lithophane that came out well, 120 x 213 mm
     [InlineData("lightframe")]
     [InlineData("lightframe-small")]
     [InlineData("lightframe-full")]

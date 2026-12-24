@@ -88,9 +88,31 @@ public partial class GeneratorWindow : Window, IMakerHost
         _head2.SelectionChanged += (_, _) => { FillPreset(_head2, _preset2); Changed(); };
         foreach (var c in new[] { _preset, _preset2, _process }) c.SelectionChanged += (_, _) => Changed();
         _preset.SelectionChanged += (_, _) => ShowPresetStatus();
+        // A long name that doesn't fit its box shows when you point at it.
+        foreach (var c in Fields.Children.OfType<ComboBox>())
+        {
+            void Tip() => c.ToolTip = (c.SelectedItem as ComboBoxItem)?.Content is string { Length: > 24 } s ? s : null;
+            if (c.ToolTip == null) { c.SelectionChanged += (_, _) => Tip(); Tip(); }
+        }
         _ready = true;
         if (_printers.Count > 0) _printer.SelectedIndex = 0;
         else Show(Note, "Add a printer first (⚙ Settings → Printers).", Colors2.Amber);
+        ShowReady();
+    }
+
+    /// <summary>What's still missing before Make it can work, or null.</summary>
+    string? Blocked() =>
+        Printer == null ? "Add a printer first (⚙ Settings → Printers)."
+        : SlicerProfiles.Exe == null ? "ForgeControl Slicer isn't set up on this PC, so nothing can be sliced here."
+        : !_maker.OwnsHeads && PresetOf(_preset) == null ? "Pick the slicer preset for the spool."
+        : _maker.Missing;
+
+    /// <summary>Make it is lit only when it can work; pointing at it says what's missing.</summary>
+    void ShowReady()
+    {
+        var why = Blocked();
+        MakeButton.IsEnabled = !_busy && why == null;
+        MakeButton.ToolTip = why;
     }
 
     // ---- rows -------------------------------------------------------------------------------------
@@ -130,7 +152,7 @@ public partial class GeneratorWindow : Window, IMakerHost
         _head2.Items.Clear();
         if (Printer is not { } p) return;
         var heads = p.Tools.Count > 0 ? p.Tools.Count : 4;
-        _head2.Items.Add(new ComboBoxItem { Content = "Same as above (one color)", Tag = null });
+        _head2.Items.Add(new ComboBoxItem { Content = "Same as above", Tag = null });
         for (var h = 0; h < heads; h++)
         {
             var l = FilamentCheck.LoadedFor(p, h);
@@ -167,6 +189,13 @@ public partial class GeneratorWindow : Window, IMakerHost
     {
         if (_presetStatus == null || _presetLink == null) return;
         var text = "";
+        if (_preset.Items.Count == 0 && Printer != null)
+        {
+            _presetStatus.Text = SlicerProfiles.Exe == null ? "ForgeControl Slicer isn't set up on this PC." : "No filament presets yet. Make one in the Slicer tab.";
+            _presetStatus.Visibility = Visibility.Visible;
+            _presetLink.Visibility = Visibility.Collapsed;
+            return;
+        }
         if (PresetOf(_preset) is { Length: > 0 } preset)
         {
             try { text = MakeChoices.NotCalibratedText(CalibrationStatus.Done(preset, SlicerProfiles.Flatten("filament", preset))); }
@@ -203,6 +232,7 @@ public partial class GeneratorWindow : Window, IMakerHost
         _redraw.Stop();
         _redraw.Start();
         _maker.OnChanged();
+        ShowReady();
     }
 
     List<Color> PartColors()
@@ -308,6 +338,7 @@ public partial class GeneratorWindow : Window, IMakerHost
         img.EndInit();
         PreviewImage.Source = img;
         PreviewNote.Text = note;
+        PlaceNote();
     }
 
     // ---- make, print, open ----------------------------------------------------------------------
@@ -387,19 +418,19 @@ public partial class GeneratorWindow : Window, IMakerHost
             Show(Note, $"Ready: about {Minutes(_made.Minutes)}, {_made.Grams:0.#} g of filament.{supports}{generatorNote}{pauseNote}{_made.LeftOutNote}", _made.LeftOut.Count > 0 ? Colors2.Amber : Colors2.Green);
             MakeButton.Visibility = Visibility.Collapsed;
             PrintButton.Content = _colourJob ? "Choose spools and print…" : $"Print on {p.Name}";
-            if (_colourJob) ShowPng(Generators.Preview(parts, PartColors()), "The colour parts, in the picture's colours");
+            if (_colourJob) ShowPng(Generators.Preview(parts, PartColors()), "The color parts, in the picture's colors");
             PrintButton.Visibility = SlicerButton.Visibility = Visibility.Visible;
             PrintButton.IsEnabled = true;
         }
         catch (Exception ex)
         {
             Log.Warn($"Generator ({_kind}): couldn't make it", ex);
-            Show(Note, ex.Message, Colors2.Red);
+            Show(Note, PlainError.Text(ex), Colors2.Red);
         }
         finally
         {
             _busy = false;
-            MakeButton.IsEnabled = true;
+            ShowReady();
             Busy(false);
         }
     }
@@ -441,7 +472,7 @@ public partial class GeneratorWindow : Window, IMakerHost
         }
         catch (Exception ex)
         {
-            Show(Note, $"It didn't start: {ex.Message}", Colors2.Red);
+            Show(Note, $"It didn't start: {PlainError.Text(ex)}", Colors2.Red);
             PrintButton.IsEnabled = true;
         }
         finally { UploadProgress.Visibility = Visibility.Collapsed; }
@@ -456,7 +487,7 @@ public partial class GeneratorWindow : Window, IMakerHost
         var root = App.Settings.ProjectsFolder;
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
-            Show(Note, "Colour parts go into your Library first, so you can pick a spool for each colour. Choose a Library folder in the Library tab, then click again.", Colors2.Amber);
+            Show(Note, "Color parts go into your Library first, so you can pick a spool for each color. Choose a Library folder in the Library tab, then click again.", Colors2.Amber);
             return;
         }
         PrintButton.IsEnabled = false;
@@ -465,10 +496,10 @@ public partial class GeneratorWindow : Window, IMakerHost
             var plates = await Task.Run(() => PlateImporter.Read([made.Gcode]));
             if (plates.Count == 0) throw new InvalidOperationException("the sliced plate couldn't be read");
             var name = NameCleaner.Clean(made.Title);
-            if (ProjectStore.SafeName(name).Length == 0) name = "Colour parts";
+            if (ProjectStore.SafeName(name).Length == 0) name = "Color parts";
             var project = await Task.Run(() => ProjectStore.CreateFromPlates(root, name, plates, [made.Project],
-                "Made in Photo to model as colour parts: each colour is its own part, joined with pegs."));
-            Log.Info($"Make: colour parts of {made.Title} into the Library as {project.FolderName}, opening the print window");
+                "Made in Photo to model as color parts: each color is its own part, joined with pegs."));
+            Log.Info($"Make: color parts of {made.Title} into the Library as {project.FolderName}, opening the print window");
             (Application.Current.MainWindow as MainWindow)?.RefreshGalleryIfShown();
             // The print window takes over (owned by the main window, so closing this one leaves it open).
             ((App)Application.Current).OpenPlatePrint(Application.Current.MainWindow ?? this, project, 0);
@@ -477,8 +508,8 @@ public partial class GeneratorWindow : Window, IMakerHost
         }
         catch (Exception ex)
         {
-            Log.Warn("Make: colour parts couldn't go to the print window", ex);
-            Show(Note, $"Couldn't get it ready to print: {ex.Message}", Colors2.Red);
+            Log.Warn("Make: color parts couldn't go to the print window", ex);
+            Show(Note, $"Couldn't get it ready to print: {PlainError.Text(ex)}", Colors2.Red);
         }
         finally { PrintButton.IsEnabled = true; }
     }
@@ -521,8 +552,22 @@ public partial class GeneratorWindow : Window, IMakerHost
     void IMakerHost.Changed() => Changed();
     void IMakerHost.ShowSecondRows(bool on) => ShowSecondRows(on);
     void IMakerHost.ShowPng(byte[] png, string note) => ShowPng(png, note);
-    void IMakerHost.ShowNoPicture(string note) { Hide3D(); PreviewImage.Source = null; PreviewNote.Text = note; }
-    void IMakerHost.ShowNote(string text) => Show(Note, text, Colors2.Amber);
+    void IMakerHost.ShowNoPicture(string note) { Hide3D(); PreviewImage.Source = null; PreviewNote.Text = note; PlaceNote(); }
+    void IMakerHost.ShowNote(string text)
+    {
+        // Nothing to look at yet: say what's needed where the picture will be.
+        if (text.Length > 0 && PreviewImage.Source == null && Preview3D.Visibility != Visibility.Visible)
+        {
+            PreviewNote.Text = text;
+            text = "";
+        }
+        PlaceNote();
+        Show(Note, text, Colors2.Amber);
+    }
+
+    /// <summary>The line under the picture sits in the middle while there is no picture.</summary>
+    void PlaceNote() => PreviewNote.VerticalAlignment =
+        PreviewImage.Source == null && Preview3D.Visibility != Visibility.Visible ? VerticalAlignment.Center : VerticalAlignment.Bottom;
     void IMakerHost.ShowStatus(string text) => Show(Note, text, (Brush)FindResource("TextFillColorSecondaryBrush"));
     void IMakerHost.SetBusy(bool on) => Busy(on);
     List<Color> IMakerHost.PartColors() => PartColors();
@@ -540,9 +585,10 @@ public partial class GeneratorWindow : Window, IMakerHost
             img.EndInit();
             PreviewImage.Source = img;
             PreviewNote.Text = note;
+            PlaceNote();
             return null;
         }
-        catch (Exception ex) { return ex.Message; }
+        catch (Exception ex) { return PlainError.Text(ex); }
     }
 
     IReadOnlyList<int> IMakerHost.OtherHeads(int? except) =>

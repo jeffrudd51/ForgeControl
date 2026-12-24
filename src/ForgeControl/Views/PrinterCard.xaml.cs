@@ -13,18 +13,7 @@ public partial class PrinterCard : UserControl
     public PrinterCard()
     {
         InitializeComponent();
-        // Calibration line: when shown, when the wizard saves something, and every minute (spools come and go).
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-        timer.Tick += (_, _) => ShowCalibration();
-        void Changed() => Dispatcher.BeginInvoke(ShowCalibration);
-        Loaded += (_, _) => { timer.Start(); Calibration.Changed += Changed; ShowCalibration(); };
-        Unloaded += (_, _) => { timer.Stop(); Calibration.Changed -= Changed; };
-        DataContextChanged += (_, _) => ShowCalibration();
-        var normal = CalibRow.Background;
-        var hover = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xE6, 0, 0, 0));
-        CalibRow.MouseEnter += (_, _) => CalibRow.Background = hover;
-        CalibRow.MouseLeave += (_, _) => CalibRow.Background = normal;
-        System.Windows.Automation.AutomationProperties.SetName(CalibRow, "Calibration status");
+        BarFit.Attach(HeaderBar, HeaderButtons, 260);
     }
 
     PrinterViewModel? Vm => DataContext as PrinterViewModel;
@@ -43,30 +32,6 @@ public partial class PrinterCard : UserControl
     void Grip_DragDelta(object sender, DragDeltaEventArgs e) => Host?.ResizeCards(PointerX);
 
     void Grip_DragCompleted(object sender, DragCompletedEventArgs e) => Host?.FinishCardResize();
-    CalibrationSummary? _calib;
-
-    void ShowCalibration()
-    {
-        if (Vm is not { IsOnline: true } p || !p.Features.Calibration) { CalibRow.Visibility = Visibility.Collapsed; return; }
-        try { _calib = CalibrationStatus.For(p, App.Settings.IsClient); }
-        catch (Exception ex) { Log.Warn($"{p.Name}: calibration status", ex); CalibRow.Visibility = Visibility.Collapsed; return; }
-        // Only when something's left, and not over a print: a calibrated or busy printer's camera stays clear.
-        CalibRow.Visibility = _calib.AllGood || p.PrintState is "printing" or "paused" ? Visibility.Collapsed : Visibility.Visible;
-        CalibText.Text = _calib.Text;
-        CalibRow.ToolTip = "Click to carry on in the calibration wizard";
-    }
-
-    // Not the camera's: a click here opens the wizard, a double-click doesn't go full screen.
-    void Calib_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
-
-    void Calib_Click(object sender, MouseButtonEventArgs e)
-    {
-        e.Handled = true;
-        if (Vm is not { } p || !p.Features.Calibration) return;
-        var c = _calib;
-        if (c is { Head: { } h }) CalibrationWizardPane.Open(p, h);
-        else CalibrationWizardPane.Open(p, printerMode: c?.PrinterSide == true);
-    }
 
     void Camera_MouseDown(object sender, MouseButtonEventArgs e)
     {

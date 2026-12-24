@@ -33,21 +33,21 @@
                     <TextBlock x:Name="WelcomeVersion" Style="{StaticResource Caption}" Margin="0,0,0,12"/>
                     <TextBlock Style="{StaticResource Lead}"
                                Text="Let&apos;s get ForgeControl ready. First, choose how this PC will be used."/>
-                    <RadioButton x:Name="StandaloneRadio" GroupName="Role" Style="{StaticResource Choice}" IsChecked="True">
+                    <RadioButton x:Name="StandaloneRadio" AutomationProperties.Name="ForgeControl, a single PC" GroupName="Role" Style="{StaticResource Choice}" IsChecked="True">
                         <StackPanel>
                             <TextBlock Text="ForgeControl" FontWeight="SemiBold"/>
                             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
                                        Text="A single PC. Your printers, Library and settings all live here. You can make it a server later if you add more PCs."/>
                         </StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="HubRadio" GroupName="Role" Style="{StaticResource Choice}">
+                    <RadioButton x:Name="HubRadio" AutomationProperties.Name="ForgeControl Server, the central PC" GroupName="Role" Style="{StaticResource Choice}">
                         <StackPanel>
                             <TextBlock Text="ForgeControl Server" FontWeight="SemiBold"/>
                             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
                                        Text="The central PC. It keeps the Library and queues, slices with ForgeControl Slicer and stays on. Your other PCs and phones connect to it over Tailscale."/>
                         </StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="ClientRadio" GroupName="Role" Style="{StaticResource Choice}">
+                    <RadioButton x:Name="ClientRadio" AutomationProperties.Name="ForgeControl Client, connects to your server" GroupName="Role" Style="{StaticResource Choice}">
                         <StackPanel>
                             <TextBlock Text="ForgeControl Client" FontWeight="SemiBold"/>
                             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
@@ -86,7 +86,7 @@
                 <StackPanel x:Name="PrintersPage" Visibility="Collapsed">
                     <TextBlock Text="Your printers" Style="{StaticResource H}"/>
                     <TextBlock Style="{StaticResource Lead}"
-                               Text="Add each printer with a name and its address on your network. Use Test to confirm ForgeControl can reach it."/>
+                               Text="Add each printer with a name and its address on your network. Use Test to confirm ForgeControl can reach it. No printer at hand? Choose Next: you can add one later in Settings."/>
                     <v:PrintersEditor x:Name="Editor"/>
                 </StackPanel>
 
@@ -111,8 +111,8 @@
                 <!-- Last bits -->
                 <StackPanel x:Name="ExtrasPage" Visibility="Collapsed">
                     <TextBlock Text="Final settings" Style="{StaticResource H}"/>
-                    <CheckBox x:Name="StartupBox" Content="Start ForgeControl with Windows (in the notification area)" Margin="0,4"/>
-                    <CheckBox x:Name="TrayBox" Content="Keep ForgeControl running in the notification area when its window is closed" Margin="0,4" IsChecked="True"/>
+                    <CheckBox x:Name="StartupBox" Content="Start ForgeControl with Windows (in the tray)" Margin="0,4"/>
+                    <CheckBox x:Name="TrayBox" Content="Keep ForgeControl running in the tray when its window is closed" Margin="0,4" IsChecked="True"/>
                     <TextBlock x:Name="HubNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="28,2,0,0" Visibility="Collapsed"
                                Text="As the server, this PC is kept awake while ForgeControl runs, so your other devices can always reach it."/>
                     <TextBlock Text="Phone photos (optional)" FontSize="15" FontWeight="SemiBold" Margin="0,20,0,4"/>

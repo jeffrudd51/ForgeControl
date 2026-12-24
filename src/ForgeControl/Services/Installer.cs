@@ -118,8 +118,11 @@ public static class Installer
     }
 
     /// <summary>Copies this exe into place, adds the Start menu entry and the Settings → Apps entry.</summary>
-    public static void Install()
+    /// <returns>False when the program is in place but its slicer couldn't be unpacked and none is there: ForgeControl
+    /// tries again itself when it starts.</returns>
+    public static bool Install()
     {
+        var slicerOk = true;
         var src = Environment.ProcessPath!;
         Directory.CreateDirectory(InstallDir);
         // ForgeControl is closed by now, so a slicer still running from here was left behind by it.
@@ -130,7 +133,11 @@ public static class Installer
 
         // ForgeControl Slicer, carried at the end of the setup file. If it can't be unpacked, the slicer that's there stays.
         try { SlicerPayload.Install(src, InstallDir); }
-        catch (Exception e) { Log.Warn("Couldn't unpack ForgeControl Slicer", e); }
+        catch (Exception e)
+        {
+            Log.Warn("Couldn't unpack ForgeControl Slicer", e);
+            slicerOk = File.Exists(Path.Combine(SlicerPayload.FolderFor(InstallDir), "orca-slicer.exe"));
+        }
 
         AppIdentity.EnsureShortcut(InstalledExe);
 
@@ -148,6 +155,7 @@ public static class Installer
 
         // A new icon shows on the taskbar pin and in the Start menu straight away, not after the next sign-in.
         try { AppIdentity.RefreshIcons(InstalledExe); } catch (Exception e) { Log.Warn("Couldn't refresh the shortcuts' icons", e); }
+        return slicerOk;
     }
 
     static long FolderSize(string dir)
@@ -157,16 +165,34 @@ public static class Installer
     }
 
     /// <summary>
-    /// Removes the app: Start menu entry, start with Windows, the Settings → Apps entry, and (optionally) its settings.
+    /// The settings files in <see cref="AppSettings.Folder"/>: printers, paired devices, notifications. Everything else in
+    /// it and in <see cref="AppSettings.LocalFolder"/> is the user's work (slicer presets, spools, calibrations, chats).
+    /// </summary>
+    public static void RemoveSettingsFiles(string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        foreach (var f in Directory.EnumerateFiles(folder, "settings*.json*").ToList())
+            try { File.Delete(f); } catch (Exception e) { Log.Warn($"Couldn't remove {Path.GetFileName(f)}", e); }
+    }
+
+    /// <summary>The PowerShell line that deletes the program folder once this process has ended.</summary>
+    public static string RemoveFolderCommand(int pid, string folder) =>
+        $"Wait-Process -Id {pid} -Timeout 120 -ErrorAction SilentlyContinue; Start-Sleep 1; " +
+        $"Remove-Item -LiteralPath '{folder.Replace("'", "''").Replace("\u2019", "\u2019\u2019")}' -Recurse -Force";
+
+    /// <summary>
+    /// Removes the app: Start menu entry, start with Windows, the Settings → Apps entry, and (optionally) its settings,
+    /// or with <paramref name="removeWork"/> everything it kept on this PC.
     /// The program folder is deleted a moment after this process exits. Gallery projects are never touched.
     /// </summary>
-    public static void Uninstall(bool removeSettings)
+    public static void Uninstall(bool removeSettings, bool removeWork)
     {
         try { if (File.Exists(AppIdentity.ShortcutPath)) File.Delete(AppIdentity.ShortcutPath); } catch { }
         try { StartupRegistration.Set(false); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\AppUserModelId\{AppIdentity.Aumid}", throwOnMissingSubKey: false); } catch { }
-        if (removeSettings)
+        if (removeSettings) RemoveSettingsFiles(AppSettings.Folder);
+        if (removeWork)
         {
             foreach (var dir in new[] { AppSettings.Folder, AppSettings.LocalFolder })
                 try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { }
@@ -175,7 +201,7 @@ public static class Installer
         try
         {
             Process.Start(new ProcessStartInfo("powershell.exe",
-                $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"Wait-Process -Id {Environment.ProcessId} -Timeout 120 -ErrorAction SilentlyContinue; Start-Sleep 1; Remove-Item -LiteralPath '{InstallDir}' -Recurse -Force\"")
+                $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{RemoveFolderCommand(Environment.ProcessId, InstallDir)}\"")
             { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
         }
         catch { }

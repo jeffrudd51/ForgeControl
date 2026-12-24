@@ -58,7 +58,7 @@
                         <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE790;" FontSize="30" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Filament swatch" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" Text="A labelled card for a spool, with its settings and see-through steps."/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" Text="A labeled card for a spool, with its settings and see-through steps."/>
                         </StackPanel>
                     </DockPanel>
                 </Button>

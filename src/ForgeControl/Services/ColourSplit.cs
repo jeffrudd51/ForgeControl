@@ -326,14 +326,14 @@ public static class ColourSplit
     public static Plan Create(SMesh mesh, int[] slot, int colours, Settings settings, CancellationToken ct = default)
     {
         if (mesh.Triangles.Count == 0) throw new InvalidOperationException("The model has no triangles.");
-        if (slot.Length != mesh.Triangles.Count) throw new ArgumentException("One colour per triangle.");
-        if (colours < 2) throw new InvalidOperationException("A split needs at least 2 colours.");
+        if (slot.Length != mesh.Triangles.Count) throw new ArgumentException("One color per triangle.");
+        if (colours < 2) throw new InvalidOperationException("A split needs at least 2 colors.");
         var clock = Stopwatch.StartNew();
         var smooth = SmoothSlots(mesh, slot, 2);
         if (!settings.Painted) smooth = DropStrays(mesh, smooth);
         var (triRegion, regions) = Surface(mesh, smooth);
         Trace?.Invoke($"surface {regions.Count} patches {clock.Elapsed.TotalSeconds:0.0} s");
-        if (regions.Count > 600) throw new InvalidOperationException($"The painting has {regions.Count} separate colour patches: it's too finely painted to split. Print it as it is.");
+        if (regions.Count > 600) throw new InvalidOperationException($"The painting has {regions.Count} separate color patches: it's too finely painted to split. Print it as it is.");
 
         var plan = new Plan { Mesh = mesh, Colours = colours, Warnings = [] };
         // A small figure gets a smaller peg: 3 mm with a 1.4 mm wall from 100 mm tall, 2 mm with a 1.0 mm wall below.
@@ -527,7 +527,7 @@ public static class ColourSplit
         Name(plan);
         Trace?.Invoke($"merged {clock.Elapsed.TotalSeconds:0.0} s");
         BuildJoins(plan, triRegion);
-        Log.Info($"Colour split: {plan.Parts.Count(p => p.Alive)} parts in {clock.Elapsed.TotalSeconds:0.0} s, {regions.Count} colour regions, {plan.Step:0.00} mm grid");
+        Log.Info($"Color split: {plan.Parts.Count(p => p.Alive)} parts in {clock.Elapsed.TotalSeconds:0.0} s, {regions.Count} color regions, {plan.Step:0.00} mm grid");
         return plan;
     }
 
@@ -1145,7 +1145,7 @@ public static class ColourSplit
             flat.Add((lay, colour, p));
             Trace?.Invoke($"part {p} {part.Name} {clock.Elapsed.TotalSeconds:0.0} s");
         }
-        if (inPlace.Count == 0) throw new InvalidOperationException("The model cuts into nothing: check its colours.");
+        if (inPlace.Count == 0) throw new InvalidOperationException("The model cuts into nothing: check its colors.");
 
         const int panel = 480;
         var assembled = Path.Combine(folder, safe + "-assembled.png");
@@ -1183,8 +1183,8 @@ public static class ColourSplit
         plan.SkinOverBefore = skinPoints > 0 ? (double)skinOverBefore / skinPoints : 0;
         plan.SkinOverAfter = skinPoints > 0 ? (double)skinOverAfter / skinPoints : 0;
         if (settings.FitSurface)
-            Log.Info($"Colour split {safe}: outer skin {plan.SkinOverBefore:P0} over 0.1 mm before, {plan.SkinOverAfter:P0} after; {skinMoved} of {skinPoints} vertices moved");
-        Log.Info($"Cut {safe} into {made.Count} colour parts in {clock.Elapsed.TotalSeconds:0.0} s");
+            Log.Info($"Color split {safe}: outer skin {plan.SkinOverBefore:P0} over 0.1 mm before, {plan.SkinOverAfter:P0} after; {skinMoved} of {skinPoints} vertices moved");
+        Log.Info($"Cut {safe} into {made.Count} color parts in {clock.Elapsed.TotalSeconds:0.0} s");
         return new Made(folder, made, plates, warnings, assembled, partsPng, platePngs,
             clock.Elapsed.TotalSeconds, plan.TotalVolume, size, plan.PegSizeMm,
             plan.PegHeightMm is { } need ? Math.Ceiling(need / 5) * 5 : null,
@@ -1331,7 +1331,7 @@ public static class ColourSplit
         var inv = CultureInfo.InvariantCulture;
         var lines = new List<string>
         {
-            string.Format(inv, "Cut into {0} colour parts in {1:0} s: each prints in one filament, with no hand painting.", made.Parts.Count, made.Seconds),
+            string.Format(inv, "Cut into {0} color parts in {1:0} s: each prints in one filament, with no hand painting.", made.Parts.Count, made.Seconds),
             string.Format(inv, "Size {0:0.0} × {1:0.0} × {2:0.0} mm.", made.Size.X, made.Size.Y, made.Size.Z),
         };
         foreach (var p in made.Parts.OrderByDescending(p => p.Size.X * p.Size.Y * p.Size.Z))

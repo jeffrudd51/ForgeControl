@@ -24,6 +24,7 @@ public sealed class TerrainMaker : Maker
         _contours = Check("Contour lines, raised 0.4 mm");
     }
 
+    public override string? Missing => _map != null ? null : "Type a place and click Get the map.";
     public override string WindowTitle => "Terrain map";
     public override string Heading => "Terrain map";
     public override string HeaderNote =>
@@ -91,7 +92,7 @@ public sealed class TerrainMaker : Maker
         catch (Exception ex)
         {
             Log.Warn("Terrain map: couldn't get the map", ex);
-            Host.ShowNote(ex.Message);
+            Host.ShowNote(PlainError.Text(ex));
         }
         finally
         {
@@ -109,6 +110,7 @@ public sealed class TerrainMaker : Maker
     public override void Redraw()
     {
         if (_map != null) { RedrawMap(_map); return; }
+        if (Missing is { } first) { Host.ShowNoPicture(first); return; }
         base.Redraw();
     }
 
@@ -125,7 +127,7 @@ public sealed class TerrainMaker : Maker
             Host.ShowPng(png, $"{map.Name}. {Terrain.Credit}");
             Host.ShowNote("");
         }
-        catch (Exception ex) { if (turn == _mapTurn) Host.ShowNote(ex.Message); }
+        catch (Exception ex) { if (turn == _mapTurn) Host.ShowNote(PlainError.Text(ex)); }
     }
 
     public override string TitleFor() =>

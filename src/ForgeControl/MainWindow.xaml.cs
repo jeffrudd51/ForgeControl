@@ -146,12 +146,15 @@ public partial class MainWindow : Window
             _updating = false;
             UpdateButton.IsEnabled = true;
             ShowUpdate();
-            Ask.Show(this, "Couldn't update: " + ex.Message, "ForgeControl update", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ask.Show(this, "Couldn't update: " + PlainError.Text(ex), "ForgeControl update", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
     public MainWindow(ObservableCollection<PrinterViewModel> printers)
     {
         InitializeComponent();
+        TopBar.SizeChanged += (_, e) => { if (e.WidthChanged) FitTopBarSoon(); };
+        TabsBar.SizeChanged += (_, _) => FitTopBarSoon();
+        ActionsBar.SizeChanged += (_, _) => FitTopBarSoon();
         if (SlicerView.SlicerExe != null) SlicerTab.Visibility = Visibility.Visible;   // prototype: only with a slicer set up
         _printers = printers;
         _cardWidth = App.Settings.PrinterCardWidth;
@@ -637,9 +640,54 @@ public partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(QueueTab, n > 0 ? $"Queue view, {n} waiting" : "Queue view");
     }
 
+    // ---- the top bar in a narrow window --------------------------------------------------------
+
+    bool _barQueued;
+    double _tabNames;    // how much the tabs' names add to their icons, as last measured with the names showing
+
+    void FitTopBarSoon()
+    {
+        if (_barQueued) return;
+        _barQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitTopBar);
+    }
+
+    IEnumerable<TextBlock> TabNames() =>
+        TabsBar.Children.OfType<RadioButton>().Append<System.Windows.Controls.Primitives.ToggleButton>(ClaudeToggle)
+            .Select(b => ((StackPanel)b.Content).Children.OfType<TextBlock>().ElementAt(1));
+
+    /// <summary>Everything in one row with the tabs' names; else the counts go, then the names; else the buttons get their own row.</summary>
+    void FitTopBar()
+    {
+        _barQueued = false;
+        var room = TopBar.ActualWidth;
+        if (room <= 0) return;
+        var shown = ClaudeToggle.Visibility == Visibility.Visible;
+        var named = TabNames().First().Visibility == Visibility.Visible;
+        if (named) _tabNames = TabNames().Where((_, i) => i < TabsBar.Children.Count ? TabsBar.Children[i].Visibility == Visibility.Visible : shown).Sum(n => n.DesiredSize.Width + 8);
+        var summary = SummaryText.Visibility == Visibility.Visible ? SummaryText.DesiredSize.Width : 0;
+        if (summary > 0) _summaryWidth = summary;
+        var icons = BarFit.Width(TabsBar) + BarFit.Width(ActionsBar) - summary - (named ? _tabNames : 0);
+        var names = icons + _tabNames + 12 <= room;
+        var counts = names && icons + _tabNames + _summaryWidth + 24 <= room;
+        foreach (var n in TabNames())
+        {
+            n.Visibility = names ? Visibility.Visible : Visibility.Collapsed;
+            if (((StackPanel)n.Parent).Children[0] is TextBlock icon) icon.Margin = new Thickness(0, 2, names ? 8 : 0, 0);
+        }
+        SummaryText.Visibility = counts ? Visibility.Visible : Visibility.Collapsed;
+        var below = !names && icons > room;
+        DockPanel.SetDock(ActionsBar, below ? Dock.Bottom : Dock.Right);
+        ActionsBar.Margin = below ? new Thickness(-8, 6, 0, 0) : default;
+    }
+
+    double _summaryWidth;
+
     void UpdateCameraVisibility()
     {
-        var visible = IsVisible && WindowState != WindowState.Minimized && !GalleryShown && !StatsShown && !QueueShown;
+        // Only the Printers tab shows cameras: on any other their video isn't decoded (a pop-out keeps its own going).
+        var visible = IsVisible && WindowState != WindowState.Minimized
+                      && !GalleryShown && !StatsShown && !QueueShown && !ToolsShown && !SpoolsShown && !SlicerShown;
         foreach (var p in _printers) p.SetMainVisible(visible);
     }
 

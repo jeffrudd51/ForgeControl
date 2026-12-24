@@ -32,6 +32,8 @@ public partial class PrinterWindow : Window
     PrinterWindow(PrinterViewModel p)
     {
         InitializeComponent();
+        BarFit.Attach(HeaderBar, HeaderButtons, 330);
+        BarFit.Attach(FilesBar, FilesBarButtons, 240);
         WindowHelper.KeepOwnerInFront(this);
         _p = p;
         DataContext = p;
@@ -61,7 +63,7 @@ public partial class PrinterWindow : Window
             await PrinterReport.SaveAsync(_p, dlg.FileName);
             Status($"Saved the printer report to {dlg.FileName}");
         }
-        catch (Exception ex) { Status("Couldn't save the report: " + ex.Message, true); }
+        catch (Exception ex) { Status("Couldn't save the report: " + PlainError.Text(ex), true); }
     }
 
     void OpenPage(string path, string what)
@@ -71,7 +73,7 @@ public partial class PrinterWindow : Window
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_p.WebUrl(path)) { UseShellExecute = true });
             Status($"Opened {_p.Name}'s {what} page in your browser.");
         }
-        catch (Exception ex) { Status($"Couldn't open {what}: {ex.Message}", error: true); }
+        catch (Exception ex) { Status($"Couldn't open {what}: {PlainError.Text(ex)}", error: true); }
     }
 
     string CurrentFile => _p.PrintState is "printing" or "paused" ? J.Str(_p.Status("print_stats")?["filename"]) ?? "" : "";
@@ -181,7 +183,7 @@ public partial class PrinterWindow : Window
     public static readonly (string Key, string Title, string What)[] AceOptionList =
     [
         ("airprint", "Air print detection", "Pauses the print when a lane stops feeding, before the nozzle prints air or grinds the filament. You can resume it."),
-        ("quad", "Quad Replenish", "When a spool runs out, reloads the toolhead from another slot with the same filament and colour, and carries on."),
+        ("quad", "Quad Replenish", "When a spool runs out, reloads the toolhead from another slot with the same filament and color, and carries on."),
         ("replenish", "Stock replenish", "The printer's own refill: when a spool runs out, it switches to another toolhead holding the same filament."),
         ("noodle", "Spaghetti detection", "The camera watches for a print that has come loose and pauses it."),
         ("clean_bed", "Objects on the bed", "The camera checks that the bed is clear before a print starts."),
@@ -196,7 +198,7 @@ public partial class PrinterWindow : Window
         _aceLoading = true;
         AceOptionsStatus.Text = "Reading the settings…";
         try { ShowAceOptions(await _p.MultiAce.OptionsAsync()); AceOptionsStatus.Text = ""; }
-        catch (Exception ex) { AceOptionsStatus.Text = $"Couldn't read MultiACE's settings: {ex.Message}"; }
+        catch (Exception ex) { AceOptionsStatus.Text = $"Couldn't read MultiACE's settings: {PlainError.Text(ex)}"; }
         finally { _aceLoading = false; }
     }
 
@@ -247,7 +249,7 @@ public partial class PrinterWindow : Window
         }
         catch (Exception ex)
         {
-            AceOptionsStatus.Text = $"Couldn't save {title}: {ex.Message}";
+            AceOptionsStatus.Text = $"Couldn't save {title}: {PlainError.Text(ex)}";
             try { ShowAceOptions(await _p.MultiAce.OptionsAsync()); } catch { }
         }
         finally { AceOptions.IsEnabled = true; }
@@ -303,7 +305,7 @@ public partial class PrinterWindow : Window
             Log.Info($"{_p.Name}: print preference {pref.Param} = {(on ? 1 : 0)}");
             PrefsStatus.Text = $"Saved: {pref.Title} is {(on ? "on" : "off")}.";
         }
-        catch (Exception ex) { PrefsStatus.Text = $"Couldn't save {pref.Title}: {ex.Message}"; }
+        catch (Exception ex) { PrefsStatus.Text = $"Couldn't save {pref.Title}: {PlainError.Text(ex)}"; }
         finally
         {
             _prefsSending = false;
@@ -370,7 +372,7 @@ public partial class PrinterWindow : Window
                 catch { /* the row keeps its size and date */ }
             }
         }
-        catch (Exception ex) { Status($"Couldn't read the files: {ex.Message}", true); }
+        catch (Exception ex) { Status($"Couldn't read the files: {PlainError.Text(ex)}", true); }
     }
 
     async Task ShowDiskAsync()
@@ -415,7 +417,7 @@ public partial class PrinterWindow : Window
             _ = ShowDiskAsync();
             Status($"Deleted {row.Title}.");
         }
-        catch (Exception ex) { Status($"Couldn't delete it: {ex.Message}", true); }
+        catch (Exception ex) { Status($"Couldn't delete it: {PlainError.Text(ex)}", true); }
     }
 
     async void Cleanup_Click(object sender, RoutedEventArgs e)
@@ -435,7 +437,7 @@ public partial class PrinterWindow : Window
         {
             Status($"Deleting {++done} of {ours.Count}…");
             try { await PrinterFiles.DeleteAsync(_p.Moonraker, f.File.Path); _files.Remove(f); }
-            catch (Exception ex) { Status($"Stopped at {f.Title}: {ex.Message}", true); ShowFiles(); return; }
+            catch (Exception ex) { Status($"Stopped at {f.Title}: {PlainError.Text(ex)}", true); ShowFiles(); return; }
         }
         ShowFiles();
         _ = ShowDiskAsync();
@@ -471,7 +473,7 @@ public partial class PrinterWindow : Window
                 r.Picture = await PrinterFiles.PictureAsync(_p.Moonraker, r.Job.ThumbnailPath);
             }
         }
-        catch (Exception ex) { Status($"Couldn't read the history: {ex.Message}", true); }
+        catch (Exception ex) { Status($"Couldn't read the history: {PlainError.Text(ex)}", true); }
     }
 
     async void Reprint_Click(object sender, RoutedEventArgs e)
@@ -495,7 +497,7 @@ public partial class PrinterWindow : Window
             if (!App.Settings.IsClient) JobOrigins.Set(_p.Name, JobOrigins.Server, started);
             Status($"Started {title} on {_p.Name}.");
         }
-        catch (Exception ex) { Status($"Couldn't start it: {ex.Message}", true); }
+        catch (Exception ex) { Status($"Couldn't start it: {PlainError.Text(ex)}", true); }
     }
 
     // ---- heaters ----------------------------------------------------------------------------
@@ -523,13 +525,13 @@ public partial class PrinterWindow : Window
             await PrinterFiles.SetTargetAsync(_p, h.Object, t);
             Status(t > 0 ? $"{h.Label} heating to {t:0}°." : $"{h.Label} off.");
         }
-        catch (Exception ex) { Status($"Couldn't set {h.Label}: {ex.Message}", true); }
+        catch (Exception ex) { Status($"Couldn't set {h.Label}: {PlainError.Text(ex)}", true); }
     }
 
     async void CoolDown_Click(object sender, RoutedEventArgs e)
     {
         try { await PrinterFiles.AllOffAsync(_p); Status("All heaters off."); }
-        catch (Exception ex) { Status($"Couldn't turn the heaters off: {ex.Message}", true); }
+        catch (Exception ex) { Status($"Couldn't turn the heaters off: {PlainError.Text(ex)}", true); }
     }
 
     // ---- console and macros -----------------------------------------------------------------
@@ -555,13 +557,13 @@ public partial class PrinterWindow : Window
                 AddLine(command ? "> " + text : text, command, time);
             AddLine($"— {_p.Name}'s recent console above · live from here —", false, DateTime.Now, Colors2.Gray);
         }
-        catch (Exception ex) { AddLine($"!! Couldn't read the console: {ex.Message}", false, DateTime.Now); }
+        catch (Exception ex) { AddLine($"!! Couldn't read the console: {PlainError.Text(ex)}", false, DateTime.Now); }
         try
         {
             _macros = (await PrinterFiles.MacrosAsync(_p.Moonraker)).Select(m => new MacroRow(m.Name, m.Description)).ToList();
             ShowMacros();
         }
-        catch (Exception ex) { MacrosNote.Text = $"Couldn't read the macros: {ex.Message}"; }
+        catch (Exception ex) { MacrosNote.Text = $"Couldn't read the macros: {PlainError.Text(ex)}"; }
     }
 
     void OnGcodeResponse(string line) => AddLine(line, false, DateTime.Now);
@@ -647,7 +649,7 @@ public partial class PrinterWindow : Window
             // Replies arrive as console lines; this only waits for Klipper to finish (macros may take minutes).
             await _p.GcodeAsync(cmd, timeoutSeconds: 600);
         }
-        catch (Exception ex) { AddLine("!! " + ex.Message, false, DateTime.Now); }
+        catch (Exception ex) { AddLine("!! " + PlainError.Text(ex), false, DateTime.Now); }
     }
 
     void MacroSearch_Changed(object sender, TextChangedEventArgs e) => ShowMacros();

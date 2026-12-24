@@ -274,7 +274,9 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     public string StatusText { get => _status; private set => Set(ref _status, value); }
     public Brush StatusBrush { get => _statusBrush; private set => Set(ref _statusBrush, value); }
-    public bool IsOnline { get => _online; private set => Set(ref _online, value); }
+    public bool IsOnline { get => _online; private set { Set(ref _online, value); OnPropertyChanged(nameof(CameraWaitText)); } }
+    /// <summary>What the camera's place says while there is no picture.</summary>
+    public string CameraWaitText => IsOnline ? "Camera connecting…" : "The printer is offline. ForgeControl keeps trying.";
     public string JobTitle { get => _jobTitle; private set => Set(ref _jobTitle, value); }
     public string JobSubtitle { get => _jobSubtitle; private set => Set(ref _jobSubtitle, value); }
     public string TimeLeftText { get => _timeLeft; private set => Set(ref _timeLeft, value); }
@@ -500,7 +502,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     }
 
     // ---- MultiACE updates ----------------------------------------------------------------------
-    // The update goes the way Jeff does it by hand: a firmware image's link put into the printer's Firmware Config page,
+    // The update goes the way it's done by hand: a firmware image's link put into the printer's Firmware Config page,
     // which downloads, installs and restarts. The images (paxx Extended Firmware with MultiACE built in) are listed newest
     // first on MultiACE's download page, so the button takes the newest from there. MultiACE's own check (it asks GitHub)
     // only counts when the page can't be read. MultiACE's own install (with "persistent updates") is not used.
@@ -664,7 +666,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         catch (Exception e)
         {
             Log.Warn($"{Name}: firmware update failed", e);
-            _aceUpdateNote = $"Firmware update failed: {e.Message}";
+            _aceUpdateNote = $"Firmware update failed: {PlainError.Text(e)}";
         }
         finally { _aceUpdating = false; NotifyAceUpdate(); }
     }
@@ -1286,7 +1288,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         {
             bool actual;
             try { actual = await plug.GetStateAsync(); PlugNote = ""; }
-            catch (Exception e) { PlugNote = e.Message; PlugOn = null; return; }
+            catch (Exception e) { PlugNote = PlainError.Text(e); PlugOn = null; return; }
             if (IsOnline && HasLight && actual != LightOn)
             {
                 try { await plug.SetAsync(LightOn); actual = LightOn; PlugNote = ""; }
@@ -1336,7 +1338,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         }
         catch (Exception e)
         {
-            ErrorText = $"Light failed: {e.Message}";
+            ErrorText = $"Light failed: {PlainError.Text(e)}";
             _ = Task.Delay(10_000).ContinueWith(_ => ErrorText = "", TaskScheduler.FromCurrentSynchronizationContext());
         }
         finally { LightPending = ""; }
@@ -1515,7 +1517,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         material = material.ToUpperInvariant();
         brand = brand.Trim() is { Length: > 0 } b ? b : "Generic";
         if (material.Length == 0) throw new ArgumentException("Pick a material.");
-        if (!System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$")) throw new ArgumentException("That isn't a colour.");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$")) throw new ArgumentException("That isn't a color.");
         static string Q(string s) => s.Replace("\"", "");
         var another = LooksLikeAnotherSpool(ace, slot, material, brand, subtype, color);
         await MultiAce.SaveSlotAsync(ace, slot, material, brand, subtype, color);
@@ -1877,7 +1879,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         try { await action(); }
         catch (Exception e)
         {
-            ErrorText = $"{what} failed: {e.Message}";
+            ErrorText = $"{what} failed: {PlainError.Text(e)}";
             _ = Task.Delay(10_000).ContinueWith(_ => ErrorText = "", TaskScheduler.FromCurrentSynchronizationContext());
         }
         finally { Busy = false; }

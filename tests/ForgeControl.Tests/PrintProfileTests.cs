@@ -21,7 +21,7 @@ public class PrintProfileTests
     public void A_second_Print_right_after_the_first_is_ignored()
     {
         var done = new DateTime(2026, 12, 13, 11, 56, 12);
-        // Seen 2026-12-13: Print sent straight to Wadsworth at 11:56:12, then a second Print arrived the same second,
+        // Seen 2026-12-13: Print sent straight to Upstairs at 11:56:12, then a second Print arrived the same second,
         // made project #117 and opened the print window over the print just sent.
         Assert.True(SlicerView.PrintIsRepeat(true, DateTime.MinValue, done));
         Assert.True(SlicerView.PrintIsRepeat(false, done, done.AddSeconds(1)));
@@ -34,7 +34,7 @@ public class PrintProfileTests
     {
         // RunPlate is what the queue saves (run.json): the profile must survive the round trip, or a queued Draft print
         // would start as sliced.
-        var rp = new RunPlate { Plate = 2, For = "Codsworth", Process = "0.28 Draft" };
+        var rp = new RunPlate { Plate = 2, For = "Garage", Process = "0.28 Draft" };
         var back = System.Text.Json.JsonSerializer.Deserialize<RunPlate>(System.Text.Json.JsonSerializer.Serialize(rp))!;
         Assert.Equal("0.28 Draft", back.Process);
         // A queue saved before this change has no Process: it prints as sliced.

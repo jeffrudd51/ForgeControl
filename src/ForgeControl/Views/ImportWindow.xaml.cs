@@ -141,7 +141,7 @@ public partial class ImportWindow : Window
         try { plates = await Task.Run(() => PlateImporter.Read(_files)); }
         catch (Exception e)
         {
-            Summary.Text = "Couldn't read those files: " + e.Message;
+            Summary.Text = "Couldn't read those files: " + PlainError.Text(e);
             return;
         }
         var start = _addTo?.Plates.Count ?? 0;
@@ -176,7 +176,7 @@ public partial class ImportWindow : Window
                     string.Join(", ", p.Filaments.Select(f => $"T{f.Tool} {f.Label} {f.Color}")),
                 }.Where(s => !string.IsNullOrEmpty(s))),
                 Warning = PlateImporter.LooksForeign(p) ? $"⚠ Sliced for a {p.PrinterModel}, not a Snapmaker U1. Re-slice it for the U1 before printing."
-                        : p.Filaments.Count > 4 ? $"⚠ Uses {p.Filaments.Count} colours: a U1 prints up to 4 on one plate. Split it in {SlicerProfiles.SlicerName} (Open in {SlicerProfiles.SlicerName}) before printing."
+                        : p.Filaments.Count > 4 ? $"⚠ Uses {p.Filaments.Count} colors: a U1 prints up to 4 on one plate. Split it in {SlicerProfiles.SlicerName} (Open in {SlicerProfiles.SlicerName}) before printing."
                         : "",
             });
         }
@@ -262,7 +262,7 @@ public partial class ImportWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Couldn't save: " + ex.Message;
+            StatusText.Text = "Couldn't save: " + PlainError.Text(ex);
             CreateButton.IsEnabled = true;
         }
         finally { _busy = false; }
@@ -288,7 +288,7 @@ public partial class ImportWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Couldn't save: " + ex.Message;
+            StatusText.Text = "Couldn't save: " + PlainError.Text(ex);
             CreateButton.IsEnabled = true;
         }
         finally { _busy = false; }

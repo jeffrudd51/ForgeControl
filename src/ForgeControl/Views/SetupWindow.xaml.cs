@@ -82,7 +82,7 @@ public partial class SetupWindow : Window
                     Directory.CreateDirectory(folder);
                     App.Settings.ProjectsFolder = folder;
                 }
-                catch (Exception ex) { error = "Can't use that Projects folder: " + ex.Message; }
+                catch (Exception ex) { error = "Can't use that Projects folder: " + PlainError.Text(ex); }
             }
         }
         if (error != null) { ErrorText.Text = error; return; }

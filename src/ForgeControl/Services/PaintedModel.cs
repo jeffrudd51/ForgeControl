@@ -22,9 +22,9 @@ public static class PaintedModel
     /// <summary>How deep a paint code may split a triangle before it is treated as unreadable.</summary>
     public const int MaxDepth = 24;
 
-    public const string NotPaintedSentence = "The model isn't painted in more than one colour.";
+    public const string NotPaintedSentence = "The model isn't painted in more than one color.";
     public const string HolesSentence = "The model has holes; repair it in the slicer first.";
-    public const string SeveralPartsSentence = "The object is made of several parts: its colours are already separate parts.";
+    public const string SeveralPartsSentence = "The object is made of several parts: its colors are already separate parts.";
     public const string TooManySentence = "The painted model has over 2 million triangles after splitting the paint: too many to split here.";
 
     /// <summary>A painted object read in place: the mesh, one 1-based filament number per triangle (renumbered to the
@@ -369,7 +369,7 @@ public static class PaintedModel
         var name = objects == 1 ? SplitToFit.NameOf(settings, main.Items[0].Id) : $"{objects} objects";
         if (!anyPaint) return new Summary(objects, false, objects == 1 ? main.Items[0].Id : null, name, 0, null);
         if (objects != 1)
-            return new Summary(objects, true, null, name, 0, $"The project has {objects} objects: splitting by colour works on one object at a time.");
+            return new Summary(objects, true, null, name, 0, $"The project has {objects} objects: splitting by color works on one object at a time.");
         var id = main.Items[0].Id;
         var top = main.Objects.GetValueOrDefault(id);
         if (top != null && (top.Comps.Count > 1 || MeshObjects(loader, "/3D/3dmodel.model", id) > 1 || PartsInSettings(settings, id) > 1))

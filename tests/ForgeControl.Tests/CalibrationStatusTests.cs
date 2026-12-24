@@ -6,64 +6,10 @@ namespace ForgeControl.Tests;
 
 public class CalibrationStatusTests
 {
-    static HashSet<WizardStep> All => CalibrationWizard.Steps.Where(s => !CalibrationWizard.Optional(s)).ToHashSet();
-
-    [Fact]
-    public void Everything_done_reads_calibrated()
-    {
-        var s = CalibrationStatus.Summarize(new[] { (0, "Biqu PLA Go", (string?)"Biqu PLA", All, 0) }, true, true);
-        Assert.True(s.AllGood);
-        Assert.StartsWith("Calibrated", s.Text);
-        Assert.Null(s.Head);
-    }
-
-    [Fact]
-    public void A_spool_still_to_tune_comes_first_and_says_how_far()
-    {
-        var two = new HashSet<WizardStep> { WizardStep.Temperature, WizardStep.Flow };
-        var s = CalibrationStatus.Summarize(new[]
-        {
-            (0, "Biqu PLA Go", (string?)"Biqu PLA", All, 0),
-            (2, "Sunlu PETG", (string?)"Sunlu PETG", two, 0),
-            (3, "Mystery", (string?)null, new HashSet<WizardStep>(), 0),
-        }, false, true);
-        Assert.False(s.AllGood);
-        Assert.Equal(2, s.Head);
-        Assert.Equal("To calibrate: 2 spools (T2, T3) · first layer", s.Text);
-        Assert.False(s.PrinterSide);
-
-        var one = CalibrationStatus.Summarize(new[] { (2, "Sunlu PETG", (string?)"Sunlu PETG", two, 0) }, true, true);
-        Assert.Equal("To calibrate: T2 Sunlu PETG (2 of 7 tested)", one.Text);
-    }
-
-    [Fact]
-    public void A_kept_value_is_not_a_test_on_the_card()
-    {
-        // Every step is done, but two of them were kept: with nothing printed, the card must not say calibrated.
-        var s = CalibrationStatus.Summarize(new[] { (2, "Sunlu PETG", (string?)"Sunlu PETG", All, 2) }, true, true);
-        Assert.False(s.AllGood);
-        Assert.Equal(2, s.Head);
-        Assert.Equal("To calibrate: T2 Sunlu PETG (5 of 7 tested, 2 kept)", s.Text);
-
-        // Every step tested: nothing is left to say.
-        var tested = CalibrationStatus.Summarize(new[] { (2, "Sunlu PETG", (string?)"Sunlu PETG", All, 0) }, true, true);
-        Assert.True(tested.AllGood);
-        Assert.StartsWith("Calibrated", tested.Text);
-    }
-
-    [Fact]
-    public void Only_the_printer_left_opens_printer_mode_and_a_client_leaves_it_out()
-    {
-        var s = CalibrationStatus.Summarize(new[] { (0, "PLA", (string?)"PLA", All, 0) }, true, false);
-        Assert.True(s.PrinterSide);
-        Assert.Equal("To calibrate: toolheads", s.Text);
-        Assert.True(CalibrationStatus.Summarize(new[] { (0, "PLA", (string?)"PLA", All, 0) }, null, null).AllGood);
-    }
-
     [Fact]
     public void A_note_in_the_preset_counts_as_done()
     {
-        var flat = new JsonObject { ["filament_notes"] = new JsonArray("nozzle_temperature: 215 (temperature test, on Codsworth T0)\npressure_advance: 0.032 (measured)") };
+        var flat = new JsonObject { ["filament_notes"] = new JsonArray("nozzle_temperature: 215 (temperature test, on Garage T0)\npressure_advance: 0.032 (measured)") };
         var done = CalibrationStatus.Done("No such preset " + Guid.NewGuid(), flat);
         Assert.Contains(WizardStep.Temperature, done);
         Assert.Contains(WizardStep.PressureAdvance, done);
@@ -102,7 +48,7 @@ public class CalibrationStatusTests
     public void Fine_flow_counts_on_its_own_and_not_on_the_flows_note()
     {
         // Saving Flow leaves its note under the setting's key: that must not tick Fine flow, which is still to do.
-        var flowNote = new JsonObject { ["filament_notes"] = new JsonArray("filament_flow_ratio: 0.98 (flow test, on Codsworth T0)") };
+        var flowNote = new JsonObject { ["filament_notes"] = new JsonArray("filament_flow_ratio: 0.98 (flow test, on Garage T0)") };
         var afterFlow = CalibrationStatus.Done("No such preset " + Guid.NewGuid(), flowNote);
         Assert.Contains(WizardStep.Flow, afterFlow);
         Assert.DoesNotContain(WizardStep.FlowFine, afterFlow);
@@ -126,9 +72,9 @@ public class CalibrationStatusTests
         var flat = new JsonObject
         {
             ["filament_notes"] = new JsonArray(
-                "filament_flow_ratio: 0.98 (flow test, on Codsworth T0)\nfilament_flow_ratio (fine): 0.97 (fine flow, patch 5)"),
+                "filament_flow_ratio: 0.98 (flow test, on Garage T0)\nfilament_flow_ratio (fine): 0.97 (fine flow, patch 5)"),
         };
-        Assert.Equal("filament_flow_ratio: 0.98 (flow test, on Codsworth T0)", CalibrationStatus.NoteOf(WizardStep.Flow, flat));
+        Assert.Equal("filament_flow_ratio: 0.98 (flow test, on Garage T0)", CalibrationStatus.NoteOf(WizardStep.Flow, flat));
         Assert.Equal("filament_flow_ratio (fine): 0.97 (fine flow, patch 5)", CalibrationStatus.NoteOf(WizardStep.FlowFine, flat));
         Assert.Null(CalibrationStatus.NoteOf(WizardStep.Ironing, flat));
     }

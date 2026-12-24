@@ -34,6 +34,13 @@ public static class BackupRunner
         return now - last >= every;
     }
 
+    /// <summary>The Library folder is there and has no project in it.</summary>
+    static bool IsEmpty(string folder)
+    {
+        try { return Directory.Exists(folder) && !Directory.EnumerateFiles(folder, "project.json", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1 }).Any(); }
+        catch { return false; }
+    }
+
     /// <summary>One short line for "needs attention", or null when all is well.</summary>
     public static string? Attention(AppSettings s, DateTime now)
     {
@@ -42,7 +49,8 @@ public static class BackupRunner
             return "The last Library backup failed";
         var last = s.BackupLastAt;
         // With the daily backup off and none ever made, there is nothing to put right: say nothing.
-        if (last == null) return IsOn(s) ? "No Library backup yet" : null;
+        // The same on a new PC with nothing saved yet.
+        if (last == null) return IsOn(s) && !IsEmpty(s.ProjectsFolder) ? "No Library backup yet" : null;
         var days = (int)(now - last.Value).TotalDays;
         if (!IsOn(s)) return days >= 14 ? $"The last Library backup is {days} days old" : null;
         var every = s.BackupEvery == "week" ? 7 : 1;

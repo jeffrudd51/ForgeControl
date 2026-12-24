@@ -9,7 +9,7 @@ namespace ForgeControl.Services;
 /// </summary>
 public static class KobraCheck
 {
-    public const string OneColour = "This printer gets single-colour prints only for now: colour changes aren't set up yet.";
+    public const string OneColour = "This printer gets single-color prints only for now: color changes aren't set up yet.";
 
     /// <summary>Why a gcode sliced for <paramref name="slicedFor"/> can't print on this Kobra, or null when it's the same model.</summary>
     public static string? ModelProblem(string? slicedFor, string? kobraModel)

@@ -69,12 +69,12 @@ public partial class StatsView : UserControl
                 for (var i = 0; i < 4 && !p.IsOnline; i++) await Task.Delay(500);
             if (!p.IsOnline) { lock (problems) problems.Add($"{p.Name} is offline"); WatchForOnline(p); return new List<StatJob>(); }
             try { return await PrintStats.JobsAsync(p, _since); }
-            catch (Exception ex) { lock (problems) problems.Add($"{p.Name}: {ex.Message}"); return new List<StatJob>(); }
+            catch (Exception ex) { lock (problems) problems.Add($"{p.Name}: {PlainError.Text(ex)}"); return new List<StatJob>(); }
         }));
         await Costing.EnsureAsync();   // a client: the server's spool prices
         List<StatProject> projects;
         try { projects = await PrintStats.ProjectsAsync(_since); }
-        catch (Exception ex) { problems.Add($"Library: {ex.Message}"); projects = new(); }
+        catch (Exception ex) { problems.Add($"Library: {PlainError.Text(ex)}"); projects = new(); }
         if (ticket != _loading) return;   // a newer reload started meanwhile
 
         _printers = printers.Select(p => p.Name).ToList();
@@ -124,7 +124,7 @@ public partial class StatsView : UserControl
         {
             _humidity = App.Settings.IsClient ? await HubClient.HumidityAsync(HumidityDays) : App.Humidity.Since(DateTime.Now.AddDays(-HumidityDays));
         }
-        catch (Exception ex) { _humidity = new(); HumidityNote.Text = "Couldn't get the readings from the server: " + ex.Message; return; }
+        catch (Exception ex) { _humidity = new(); HumidityNote.Text = "Couldn't get the readings from the server: " + PlainError.Text(ex); return; }
         RenderHumidity();
     }
 

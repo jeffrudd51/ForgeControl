@@ -28,7 +28,7 @@ public sealed class WordsMaker : Maker
         _place.Items.Add(new ComboBoxItem { Content = "On the top", Tag = false });
         _place.Items.Add(new ComboBoxItem { Content = "On the front", Tag = true });
         _place.SelectedIndex = 0;
-        _separate = new CheckBox { Content = "Words in their own colour", ToolTip = "Make the words a part of their own on filament 2, so they print in the second head's colour." };
+        _separate = new CheckBox { Content = "Words in their own color", ToolTip = "Make the words a part of their own on filament 2, so they print in the second head's color." };
         _separate.Click += (_, _) =>
         {
             if (_separate.IsChecked == true && Host.SecondHead is null)

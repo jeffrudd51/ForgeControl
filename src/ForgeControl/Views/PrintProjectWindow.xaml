@@ -57,7 +57,7 @@
                         Click="Queue_Click" ToolTip="Wait for this printer: it starts when you clear the bed and click Start next on the printer's card. Then pick another plate to add."/>
                 <Button x:Name="MultiAceSendButton" DockPanel.Dock="Right" Content="Send to MultiACE" Padding="16,6" Margin="8,0,0,0" IsEnabled="False"
                         Click="SendToMultiAce_Click" Visibility="Collapsed"
-                        ToolTip="Nothing prints yet: MultiACE's page opens with this file, plans which spool goes on which toolhead (swapping spools when there are more colours than heads) and you print from there."/>
+                        ToolTip="Nothing prints yet: MultiACE's page opens with this file, plans which spool goes on which toolhead (swapping spools when there are more colors than heads) and you print from there."/>
                 <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="Close" Padding="16,6" Click="Close_Click" IsCancel="True"/>
                 <Button x:Name="OpenFolderButton" DockPanel.Dock="Left" Content="Open folder" Padding="14,6" Click="OpenFolder_Click"/>
                 <Button x:Name="ExportButton" DockPanel.Dock="Left" Content="Export…" Padding="14,6" Margin="8,0,0,0" Click="Export_Click"
@@ -106,7 +106,7 @@
             <TextBlock TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,10"
                        Text="The toolheads this plate prints on and what's loaded in their slots. The material has to match; the color is up to you. Another toolhead with the same material can print it instead: pick it under Print with."/>
             <TextBlock x:Name="KobraNote" TextWrapping="Wrap" Foreground="#FFF2A900" Margin="0,0,0,10" Visibility="Collapsed"
-                       Text="This printer gets single-colour prints only for now: colour changes aren't set up yet."/>
+                       Text="This printer gets single-color prints only for now: color changes aren't set up yet."/>
             <StackPanel x:Name="FilamentRows"/>
 
             <!-- Sliced for this printer, or re-sliced / Z-shifted for it -->

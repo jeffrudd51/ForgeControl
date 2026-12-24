@@ -30,26 +30,12 @@
             </Grid.RowDefinitions>
 
             <!-- Header -->
-            <DockPanel Margin="0,0,0,10">
-                <Border DockPanel.Dock="Right" Background="{Binding StatusBrush}" CornerRadius="11" Padding="10,3" VerticalAlignment="Center">
+            <DockPanel x:Name="HeaderBar" Margin="0,0,0,10">
+                <Border DockPanel.Dock="Right" Background="{Binding StatusBrush}" CornerRadius="11" Padding="10,3" Margin="10,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding StatusText}" Foreground="White" FontWeight="SemiBold" FontSize="12"/>
                 </Border>
-                <Button DockPanel.Dock="Right" Command="{Binding AceUpdateCommand}" Padding="10,3" Margin="0,0,10,0" VerticalAlignment="Center"
-                        Visibility="{Binding HasAceUpdate, Converter={StaticResource BoolToVis}}" ToolTip="{Binding AceUpdateTip}"
-                        AutomationProperties.Name="MultiACE update">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE896;" Margin="0,2,6,0" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="{Binding AceUpdateText}" FontSize="12"/>
-                    </StackPanel>
-                </Button>
-                <Button DockPanel.Dock="Right" Click="Details_Click" Padding="10,3" Margin="0,0,10,0" VerticalAlignment="Center"
-                        ToolTip="Files, print history and temperatures" AutomationProperties.Name="Printer details">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE946;" Margin="0,2,6,0"/>
-                        <TextBlock Text="Details"/>
-                    </StackPanel>
-                </Button>
-                <Button DockPanel.Dock="Right" Click="Screen_Click" Padding="10,3" Margin="0,0,10,0" VerticalAlignment="Center"
+                <WrapPanel x:Name="HeaderButtons" DockPanel.Dock="Right">
+                <Button Click="Screen_Click" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center"
                         Visibility="{Binding IsU1, Converter={StaticResource BoolToVis}}"
                         ToolTip="The printer's touch screen, live in your browser" AutomationProperties.Name="Printer screen">
                     <StackPanel Orientation="Horizontal">
@@ -57,7 +43,23 @@
                         <TextBlock Text="Screen"/>
                     </StackPanel>
                 </Button>
-                <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Button Click="Details_Click" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center"
+                        ToolTip="Files, print history and temperatures" AutomationProperties.Name="Printer details">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE946;" Margin="0,2,6,0"/>
+                        <TextBlock Text="Details"/>
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding AceUpdateCommand}" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center"
+                        Visibility="{Binding HasAceUpdate, Converter={StaticResource BoolToVis}}" ToolTip="{Binding AceUpdateTip}"
+                        AutomationProperties.Name="MultiACE update">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE896;" Margin="0,2,6,0" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                        <TextBlock Text="{Binding AceUpdateText}" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+                </WrapPanel>
+                <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Text="{Binding Host}" Style="{StaticResource Caption}" Margin="10,4,10,0" VerticalAlignment="Center"/>
             </DockPanel>
 
@@ -67,7 +69,7 @@
                         MouseLeftButtonDown="Camera_MouseDown" ToolTip="Double-click for full screen">
                     <Grid>
                         <Image Source="{Binding CameraFrame}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                        <TextBlock Text="Camera connecting…" Foreground="#AAFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        <TextBlock Text="{Binding CameraWaitText}" Foreground="#AAFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Visibility="{Binding CameraLive, Converter={StaticResource NotBoolToVis}}"/>
                         <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" Background="#99000000" CornerRadius="4" Padding="6,2"
                                 Visibility="{Binding CameraLive, Converter={StaticResource BoolToVis}}" ToolTip="{Binding CameraDetail}">
@@ -127,17 +129,6 @@
                                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE740;" FontSize="14"/>
                             </Button>
                         </StackPanel>
-                        <!-- Calibration still to do: a status pill like LIVE; click to carry on in the wizard -->
-                        <Border x:Name="CalibRow" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="8,3"
-                                CornerRadius="4" Background="#B3000000" Cursor="Hand" Visibility="Collapsed"
-                                MouseLeftButtonDown="Calib_MouseDown" MouseLeftButtonUp="Calib_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="CalibIcon" FontFamily="{StaticResource Icons}" Text="&#xE7BA;" FontSize="12"
-                                           Foreground="#FFF2A900" Margin="0,1,6,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="CalibText" Foreground="White" FontSize="11" FontWeight="SemiBold"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </Border>
                     </Grid>
                 </Border>
             </v:AspectBox>

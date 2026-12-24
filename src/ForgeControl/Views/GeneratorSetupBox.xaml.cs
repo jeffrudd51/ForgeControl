@@ -123,7 +123,7 @@ public partial class GeneratorSetupBox : UserControl
                  : "\nThe token is right: it's ready to make models.");
             Log.Info($"3D generator server test: {ServerTestText.Text}");
         }
-        catch (Exception ex) { ServerTestText.Text = ex.Message; }
+        catch (Exception ex) { ServerTestText.Text = PlainError.Text(ex); }
         finally { TestServerButton.IsEnabled = true; }
     }
 
@@ -151,7 +151,7 @@ public partial class GeneratorSetupBox : UserControl
             Show("", Colors2.Amber, "The 3D generator isn't set up on this PC",
                  last + $"Set up downloads about 15 GB onto this PC (Python, PyTorch and the AI models, from PyTorch, Python's package " +
                  $"index, GitHub and Hugging Face) and needs about {Generator3D.DiskGb:0} GB free. It takes 20–60 minutes. The 3D model is " +
-                 "Tencent's Hunyuan3D-2 mini, whose licence allows personal use outside the EU, UK and South Korea.");
+                 "Tencent's Hunyuan3D-2 mini, whose license allows personal use outside the EU, UK and South Korea.");
         }
     }
 
@@ -182,7 +182,7 @@ public partial class GeneratorSetupBox : UserControl
         catch (Exception ex)
         {
             Refresh();
-            Detail.Text = "Couldn't remove it all: " + ex.Message + "\n" + Detail.Text;
+            Detail.Text = "Couldn't remove it all: " + PlainError.Text(ex) + "\n" + Detail.Text;
         }
     }
 }

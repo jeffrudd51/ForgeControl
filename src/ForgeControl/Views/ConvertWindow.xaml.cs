@@ -20,7 +20,7 @@ public partial class ConvertWindow : Window
     public sealed class ColourRow : ObservableObject
     {
         public required ConvertColour Colour { get; init; }
-        public string Label => $"Colour {Colour.Index + 1}";
+        public string Label => $"Color {Colour.Index + 1}";
         public string Type => Colour.Type;
         public Brush Swatch => Colors2.FromHex(Colour.Colour) ?? Brushes.Gray;
         public string Was => Colour.OriginalPreset.Length > 0 ? $"Was: {SlicerProfiles.Pretty(Colour.OriginalPreset)}" : "";
@@ -74,7 +74,7 @@ public partial class ConvertWindow : Window
             Plates.ItemsSource = thumbs;
             var from = src.PrinterModel.Length > 0 ? src.PrinterModel : src.Printer.Length > 0 ? src.Printer : "another printer";
             SourceText.Text = $"From {from} · {src.PlateNames.Count} plate{(src.PlateNames.Count == 1 ? "" : "s")} · {src.Colours.Count} " +
-                              $"colour{(src.Colours.Count == 1 ? "" : "s")}" + (src.LayerHeight > 0 ? $" · {src.LayerHeight:0.##} mm layers" : "") +
+                              $"color{(src.Colours.Count == 1 ? "" : "s")}" + (src.LayerHeight > 0 ? $" · {src.LayerHeight:0.##} mm layers" : "") +
                               (src.IsU1 ? ". It's already for a U1: converting puts your own presets on it." : "");
             if (printers.Count == 0) throw new InvalidOperationException($"No U1 printer profile in {SlicerProfiles.SlicerName} to convert for.");
 
@@ -95,7 +95,7 @@ public partial class ConvertWindow : Window
             Colours.ItemsSource = _rows;
             ConvertButton.IsEnabled = true;
             StatusText.Text = src.Colours.Count > 4
-                ? $"{src.Colours.Count} colours: a U1 prints up to 4 on a plate, so plates that use more than 4 will be marked."
+                ? $"{src.Colours.Count} colors: a U1 prints up to 4 on a plate, so plates that use more than 4 will be marked."
                 : "";
             await CheckSizeAsync();
             await CheckPaintedAsync();
@@ -103,7 +103,7 @@ public partial class ConvertWindow : Window
         catch (Exception e)
         {
             SourceText.Text = "";
-            StatusText.Text = "Couldn't read this project: " + e.Message;
+            StatusText.Text = "Couldn't read this project: " + PlainError.Text(e);
             StatusText.Foreground = Colors2.Red;
         }
     }
@@ -127,7 +127,7 @@ public partial class ConvertWindow : Window
             UsePartsButton.Visibility = KeepPaintedButton.Visibility = Visibility.Collapsed;
             if (look.CanSplit)
             {
-                PaintedTitle.Text = $"Painted in {look.Colours} colours";
+                PaintedTitle.Text = $"Painted in {look.Colours} colors";
                 SplitColourButton.Visibility = Visibility.Visible;
                 SplitColourButton.IsEnabled = true;
             }
@@ -156,7 +156,7 @@ public partial class ConvertWindow : Window
         Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
         StatusText.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
-        StatusText.Text = "Splitting the colours into parts… a big model can take several minutes.";
+        StatusText.Text = "Splitting the colors into parts… a big model can take several minutes.";
         PaintedReason.Visibility = Visibility.Collapsed;
         var file = _src.File;
         var name = NameFor(file);
@@ -184,25 +184,25 @@ public partial class ConvertWindow : Window
             UsePartsButton.IsEnabled = KeepPaintedButton.IsEnabled = true;
             var notes = ColourSplit.JoinedLines(made.Warnings);
             if (painted.Unreadable > 0)
-                notes.Add($"{painted.Unreadable} painted spot{(painted.Unreadable == 1 ? "" : "s")} couldn't be read and print{(painted.Unreadable == 1 ? "s" : "")} in the model's main colour.");
+                notes.Add($"{painted.Unreadable} painted spot{(painted.Unreadable == 1 ? "" : "s")} couldn't be read and print{(painted.Unreadable == 1 ? "s" : "")} in the model's main color.");
             if (notes.Count > 0)
             {
                 PaintedReason.Text = string.Join(" ", notes);
                 PaintedReason.Visibility = Visibility.Visible;
             }
             StatusText.Text = "Look at the pictures: use the parts, or keep it painted.";
-            Log.Info($"Colour split for {Path.GetFileName(file)}: {made.Parts.Count} parts on {made.Plates.Count} plates in {made.Seconds:0} s, outer skin over 0.1 mm {made.SkinOverBefore:P0} before and {made.SkinOverAfter:P0} after, {made.SkinMoved} vertices moved");
+            Log.Info($"Color split for {Path.GetFileName(file)}: {made.Parts.Count} parts on {made.Plates.Count} plates in {made.Seconds:0} s, outer skin over 0.1 mm {made.SkinOverBefore:P0} before and {made.SkinOverAfter:P0} after, {made.SkinMoved} vertices moved");
         }
         catch (OperationCanceledException) { StatusText.Text = "Stopped."; }
         catch (Exception ex)
         {
-            PaintedTitle.Text = "Can't split by colour";
+            PaintedTitle.Text = "Can't split by color";
             PaintedText.Visibility = Visibility.Collapsed;
-            PaintedReason.Text = ex.Message;
+            PaintedReason.Text = PlainError.Text(ex);
             PaintedReason.Visibility = Visibility.Visible;
             SplitColourButton.Visibility = Visibility.Collapsed;
-            StatusText.Text = "Can't split by colour: " + ex.Message;
-            Log.Warn($"Splitting the colours of {Path.GetFileName(file)} failed", ex);
+            StatusText.Text = "Can't split by color: " + PlainError.Text(ex);
+            Log.Warn($"Splitting the colors of {Path.GetFileName(file)} failed", ex);
         }
         finally
         {
@@ -223,7 +223,7 @@ public partial class ConvertWindow : Window
         Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
         StatusText.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
-        StatusText.Text = "Making the project with one plate per colour…";
+        StatusText.Text = "Making the project with one plate per color…";
         var oldRows = _rows.ToList();
         var dir = _paintedFolder ?? Path.Combine(ProjectConverter.WorkRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-colour");
         var name = NameFor(_src.File);
@@ -261,7 +261,7 @@ public partial class ConvertWindow : Window
             _src = info;
             Plates.ItemsSource = Thumbs(project, info.PlateNames);
             var joined = ColourSplit.JoinedLines(made.Warnings);
-            StatusText.Text = "Each colour is its own part on its own plate. Check the pieces before printing." +
+            StatusText.Text = "Each color is its own part on its own plate. Check the pieces before printing." +
                               (joined.Count > 0 ? " " + string.Join(" ", joined) : "");
             PaintedPanel.Visibility = Visibility.Collapsed;
             _paintedLook = null;
@@ -272,9 +272,9 @@ public partial class ConvertWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Couldn't make the colour project: " + ex.Message;
+            StatusText.Text = "Couldn't make the color project: " + PlainError.Text(ex);
             StatusText.Foreground = Colors2.Red;
-            Log.Warn($"Making the colour plates of {Path.GetFileName(_src.File)} failed", ex);
+            Log.Warn($"Making the color plates of {Path.GetFileName(_src.File)} failed", ex);
             UsePartsButton.IsEnabled = KeepPaintedButton.IsEnabled = SplitColourButton.IsEnabled = true;
         }
         finally
@@ -380,7 +380,7 @@ public partial class ConvertWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Couldn't split it: " + ex.Message;
+            StatusText.Text = "Couldn't split it: " + PlainError.Text(ex);
             StatusText.Foreground = Colors2.Red;
             Log.Warn($"Splitting {Path.GetFileName(_file)} failed", ex);
         }
@@ -400,7 +400,7 @@ public partial class ConvertWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Couldn't open {SlicerProfiles.SlicerName}: " + ex.Message;
+            StatusText.Text = $"Couldn't open {SlicerProfiles.SlicerName}: " + PlainError.Text(ex);
             StatusText.Foreground = Colors2.Red;
         }
     }
@@ -482,7 +482,7 @@ public partial class ConvertWindow : Window
         catch (OperationCanceledException) { StatusText.Text = "Stopped."; }
         catch (Exception ex)
         {
-            StatusText.Text = "Couldn't convert it: " + ex.Message;
+            StatusText.Text = "Couldn't convert it: " + PlainError.Text(ex);
             StatusText.Foreground = Colors2.Red;
             Log.Warn($"Converting {Path.GetFileName(_file)} failed", ex);
         }

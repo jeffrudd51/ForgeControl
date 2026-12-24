@@ -15,7 +15,7 @@
             <CheckBox x:Name="PrinterTick" Content="Printer" Margin="0,0,18,6" IsChecked="True" Click="Tick_Changed" AutomationProperties.Name="Include printer"/>
             <CheckBox x:Name="PrintTimeTick" Content="Print time" Margin="0,0,18,6" IsChecked="True" Click="Tick_Changed" AutomationProperties.Name="Include print time"/>
             <CheckBox x:Name="FilamentTick" Content="Filament used" Margin="0,0,18,6" IsChecked="True" Click="Tick_Changed" AutomationProperties.Name="Include filament used"/>
-            <CheckBox x:Name="ColoursTick" Content="Colours" Margin="0,0,18,6" IsChecked="True" Click="Tick_Changed" AutomationProperties.Name="Include colours"/>
+            <CheckBox x:Name="ColoursTick" Content="Colors" Margin="0,0,18,6" IsChecked="True" Click="Tick_Changed" AutomationProperties.Name="Include colors"/>
         </WrapPanel>
         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,6,0,0"
                    Text="One PNG, 1080 × 1350. Nothing is uploaded. Only what's ticked is drawn: no PC name, address, cost or file path."/>

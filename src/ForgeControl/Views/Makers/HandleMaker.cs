@@ -25,7 +25,7 @@ public sealed class HandleMaker : Maker
     public override string WindowTitle => "Drawer handle";
     public override string Heading => "Drawer handle";
     public override string HeaderNote =>
-        "A pull or a knob, in many styles. For a pull, measure between the centres of your drawer's holes (handles are " +
+        "A pull or a knob, in many styles. For a pull, measure between the centers of your drawer's holes (handles are " +
         "sold at 64, 96 and 128 mm). None needs supports: most pulls print on their side, so they're strong where you " +
         "pull. Each leg has a pilot hole: drive the screw through the drawer front into it, and it cuts its own thread. " +
         "The bolted-through bar on blocks takes screws from the front instead, with nuts inside the drawer.";
@@ -60,7 +60,7 @@ public sealed class HandleMaker : Maker
             Host.ShowPng(Generators.PreviewOf([(fitted, Host.PartColors()[0], 0), (Mechanical.DrawerBoard(fitted), board, 0)]), MakeNote());
             Host.ShowNote("");
         }
-        catch (Exception ex) { Host.ShowNote(ex.Message); }
+        catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
     }
 
     public override string MakeNote()

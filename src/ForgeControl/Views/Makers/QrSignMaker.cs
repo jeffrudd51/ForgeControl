@@ -26,6 +26,14 @@ public sealed class QrSignMaker : Maker
         _font = FontBox();
     }
 
+    public override string? Missing
+    {
+        get
+        {
+            try { _ = QrText; } catch (Exception ex) { return ex.Message; }
+            return TwoColors ? null : "Pick a second toolhead for the code: in one color a phone can't read it.";
+        }
+    }
     public override string WindowTitle => "QR code sign";
     public override string Heading => "QR code sign";
     public override string HeaderNote =>
@@ -76,7 +84,7 @@ public sealed class QrSignMaker : Maker
             var bad = TwoColors ? QrSigns.ColorNote(colors[0], colors[1]) : "Pick a second toolhead for the code: in one color a phone can't read it.";
             Host.ShowNote(bad);
         }
-        catch (Exception ex) { Host.ShowNote(ex.Message); }
+        catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
     }
 
     public override string TitleFor() => $"QR sign {_label.Text.Trim()}".Trim();

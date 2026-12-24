@@ -23,7 +23,7 @@
                 <TextBlock x:Name="FolderText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
             <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,10" TextWrapping="Wrap"
-                       Text="Each ticked file becomes its own Library project, one after another. Projects made for other printers are converted for the U1 (each colour gets one of your filaments with the same material and finish); sliced files are added as they are. Tick the ones you want (All new ticks everything not in the Library yet); files already in the Library are hidden unless you show them."/>
+                       Text="Each ticked file becomes its own Library project, one after another. Projects made for other printers are converted for the U1 (each color gets one of your filaments with the same material and finish); sliced files are added as they are. Tick the ones you want (All new ticks everything not in the Library yet); files already in the Library are hidden unless you show them."/>
             <Grid Margin="0,0,0,6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="110"/>

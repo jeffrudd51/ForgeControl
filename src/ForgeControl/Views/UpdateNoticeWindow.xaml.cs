@@ -42,7 +42,7 @@ public partial class UpdateNoticeWindow : Window
         _later = later;
         _left = seconds;
         Quip.Text = Quips[Random.Shared.Next(Quips.Length)];
-        Detail.Text = $"The server runs ForgeControl {version}, so this PC is updating too. It closes and opens again by itself " +
+        Detail.Text = $"The server runs ForgeControl {(Services.AppVersion.TryParse(version, out var v) ? v.Display : version)}, so this PC is updating too. It closes and opens again by itself " +
                       "in a few seconds, and prints keep going.";
         ShowLeft();
         _tick.Tick += (_, _) =>

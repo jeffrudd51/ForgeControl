@@ -56,16 +56,37 @@
             </DockPanel>
         </Border>
 
-        <DockPanel Margin="0,0,0,12">
-            <Button DockPanel.Dock="Right" Click="NewProject_Click" Padding="12,5" Margin="8,0,0,0"
-                    Style="{DynamicResource AccentButtonStyle}" ToolTip="Make a project from sliced files (one or many plates)"
-                    AutomationProperties.Name="New project">
+        <DockPanel x:Name="ToolBar" Margin="0,0,0,12">
+            <WrapPanel x:Name="ToolBarButtons" DockPanel.Dock="Right">
+            <Button Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
+                    AutomationProperties.Name="Refresh library">
+                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;"/>
+            </Button>
+            <ToggleButton x:Name="SelectToggle" Padding="12,5" Margin="8,0,0,0"
+                          Checked="Select_Changed" Unchecked="Select_Changed"
+                          ToolTip="Tick several projects, then put them in a collection at once (Ctrl+click a card also ticks it)"
+                          AutomationProperties.Name="Select several">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE710;" Margin="0,2,6,0"/>
-                    <TextBlock Text="New project"/>
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE762;" Margin="0,2,6,0"/>
+                    <TextBlock Text="Select"/>
+                </StackPanel>
+            </ToggleButton>
+            <Button x:Name="FolderButton" Click="OpenFolder_Click" Padding="12,5" Margin="8,0,0,0" ToolTip="Open the Library folder"
+                    AutomationProperties.Name="Open the Library folder">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE838;" Margin="0,2,6,0"/>
+                    <TextBlock Text="Folder"/>
                 </StackPanel>
             </Button>
-            <Button x:Name="FindButton" DockPanel.Dock="Right" Click="FindModels_Click" Padding="12,5" Margin="8,0,0,0"
+            <Button Click="ImportFolder_Click" Padding="12,5" Margin="8,0,0,0"
+                    ToolTip="Import a folder and its subfolders: pick which projects to add; ones already in the Library are skipped"
+                    AutomationProperties.Name="Import folder">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B7;" Margin="0,2,6,0"/>
+                    <TextBlock Text="Import folder…"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="FindButton" Click="FindModels_Click" Padding="12,5" Margin="8,0,0,0"
                     ToolTip="Open a model site in your browser. Models you download show up here, ready to add."
                     AutomationProperties.Name="Find models">
                 <Button.ContextMenu>
@@ -82,34 +103,15 @@
                     <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE70D;" FontSize="10" Margin="6,3,0,0"/>
                 </StackPanel>
             </Button>
-            <Button DockPanel.Dock="Right" Click="ImportFolder_Click" Padding="12,5" Margin="8,0,0,0"
-                    ToolTip="Import a folder and its subfolders: pick which projects to add; ones already in the Library are skipped"
-                    AutomationProperties.Name="Import folder">
+            <Button Click="NewProject_Click" Padding="12,5" Margin="8,0,0,0"
+                    Style="{DynamicResource AccentButtonStyle}" ToolTip="Make a project from sliced files (one or many plates)"
+                    AutomationProperties.Name="New project">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B7;" Margin="0,2,6,0"/>
-                    <TextBlock Text="Import folder…"/>
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE710;" Margin="0,2,6,0"/>
+                    <TextBlock Text="New project"/>
                 </StackPanel>
             </Button>
-            <Button x:Name="FolderButton" DockPanel.Dock="Right" Click="OpenFolder_Click" Padding="12,5" Margin="8,0,0,0" ToolTip="Open the Library folder"
-                    AutomationProperties.Name="Open the Library folder">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE838;" Margin="0,2,6,0"/>
-                    <TextBlock Text="Folder"/>
-                </StackPanel>
-            </Button>
-            <ToggleButton x:Name="SelectToggle" DockPanel.Dock="Right" Padding="12,5" Margin="8,0,0,0"
-                          Checked="Select_Changed" Unchecked="Select_Changed"
-                          ToolTip="Tick several projects, then put them in a collection at once (Ctrl+click a card also ticks it)"
-                          AutomationProperties.Name="Select several">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE762;" Margin="0,2,6,0"/>
-                    <TextBlock Text="Select"/>
-                </StackPanel>
-            </ToggleButton>
-            <Button DockPanel.Dock="Right" Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
-                    AutomationProperties.Name="Refresh library">
-                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;"/>
-            </Button>
+            </WrapPanel>
             <Button x:Name="BackButton" DockPanel.Dock="Left" Click="Back_Click" Padding="10,5" Margin="0,0,8,0" Visibility="Collapsed"
                     ToolTip="Back to all projects" AutomationProperties.Name="Back to all projects">
                 <StackPanel Orientation="Horizontal">

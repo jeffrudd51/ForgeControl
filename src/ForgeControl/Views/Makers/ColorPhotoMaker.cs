@@ -39,6 +39,7 @@ public sealed class ColorPhotoMaker : Maker
                                : "A stand to slide it into, to show it on a shelf", true);
     }
 
+    public override string? Missing => _photo is { Length: > 0 } p && File.Exists(p) ? null : "Choose a photo first.";
     public override string WindowTitle => _backlit ? "Color lithophane" : "Color photo";
     public override string Heading => WindowTitle;
     public override string HeaderNote => _backlit
@@ -205,7 +206,7 @@ public sealed class ColorPhotoMaker : Maker
                 $"Your photo, and how it should look {(_backlit ? "with a light behind it" : "in ordinary light")}: {plan.Width:0} × {plan.Height:0} mm, {shape}."
                 + (spec.Stand ? $" With its stand it prints {Lithophane.SlotFor(plan.Height).ToString("0.#", Inv)} mm taller: a plain white strip at the bottom that sits in the stand." : ""));
         }
-        catch (Exception ex) { Host.ShowNote(ex.Message); }
+        catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
     }
 
     static void Set(JsonObject o, string key, string value) =>

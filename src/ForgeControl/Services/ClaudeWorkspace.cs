@@ -129,7 +129,7 @@ public static class ClaudeWorkspace
                 **Not a U1:** {string.Join(", ", kobras)} {(kobras.Count == 1 ? "is an Anycubic Kobra" : "are Anycubic Kobras")} with the Rinkhals firmware: one toolhead,
                 Anycubic's own Klipper (GoKlipper) behind Moonraker, and its ACE slots in the `mmu` object. The U1's macros and
                 MultiACE commands don't exist there. It can't start a gcode file that's in a folder ("Unable to open file"):
-                files go straight into gcodes. Print with `print_plate` or `print_file` like on the others (one colour).
+                files go straight into gcodes. Print with `print_plate` or `print_file` like on the others (one color).
                 """);
 
         sb.AppendLine($"""
@@ -181,19 +181,19 @@ public static class ClaudeWorkspace
             - **Realistic figures** (realistic, lifelike, detailed, "like a real fox", a statue, a bust, a mini with a
               real face) → the 3D generator: `generate_picture`, read the picture and redo it until it's right, then
               `model_from_picture` at the height asked, read its preview, then `open_in_slicer` the project it made. It
-              colours the model from the picture (up to 4 filaments, matched to the loaded spools): tell the person
-              which colours go on which toolhead and any spool to change; `colors: 1` for a plain one-colour print.
-              For a coloured model, draw the back too (`generate_picture` with `view: "back"`, the same description) and
-              give it as `back_picture`: without it the back takes the nearest front colour, so details and colours
+              colors the model from the picture (up to 4 filaments, matched to the loaded spools): tell the person
+              which colors go on which toolhead and any spool to change; `colors: 1` for a plain one-color print.
+              For a colored model, draw the back too (`generate_picture` with `view: "back"`, the same description) and
+              give it as `back_picture`: without it the back takes the nearest front color, so details and colors
               there are lost. It
               runs only on this PC with its own graphics card and needs setting up once per PC (⚙ Settings → Claude →
               3D generator); if it isn't set up, say so and offer to sculpt instead. A picture the person gives can go
               straight to `model_from_picture`. For a hard shape, `tries: 2` or `3` makes that many models from
               different seeds and keeps the one that matches the picture's outline best (each try takes 1–3 minutes).
               Another size of the same model is `resize_model`, never a second `model_from_picture`: it scales in a
-              moment and keeps the shape and the flat base. To print it in colour, plate by plate with no hand painting,
-              use `split_by_color`: it cuts the picture's colours into parts that peg together, lays each flat and puts
-              each colour on its own plate.
+              moment and keeps the shape and the flat base. To print it in color, plate by plate with no hand painting,
+              use `split_by_color`: it cuts the picture's colors into parts that peg together, lays each flat and puts
+              each color on its own plate.
             - **Stylised or cute figures, toys, multi-colour minis, anything rounded and organic** → `sculpt`. Never the
               Design tab: its revolves and extrudes make stacked, ridged blobs, not a creature.
             - **Mechanical parts** (brackets, boxes, lids, clips, mounts, hinges, anything with exact flat faces and
@@ -218,7 +218,7 @@ public static class ClaudeWorkspace
 
             **Sculpting a figure** (`sculpt`):
             1. Plan it at the size asked (3 inches = 76 mm tall). Real proportions first: look at what makes the animal
-               recognisable (a raccoon: pointed snout, black mask band across the eyes, rounded ears, a thick ringed
+               recognizable (a raccoon: pointed snout, black mask band across the eyes, rounded ears, a thick ringed
                bushy tail, a stocky pear-shaped body sitting on its haunches). Build big forms first (body, head), then
                the limbs as tapered capsules, then features (snout, ears, eyes carved or added, cheeks).
             2. Overlap parts well into each other with a generous blend (2–4 mm) so it reads as one body; small sharp
@@ -228,7 +228,7 @@ public static class ClaudeWorkspace
                rounds is normal. Only show it to the person when it looks right.
             4. Moving parts are separate pieces: e.g. a wagging tail sculpted as its own part with a pin hole, and a
                peg on the body (a `cylinder`), with 0.4 mm clearance; or ask whether they'd rather glue it.
-            5. `open_in_slicer` the STL, or with colours the project the sculpt made (one object, a part per colour).
+            5. `open_in_slicer` the STL, or with colors the project the sculpt made (one object, a part per color).
 
             **Minis and fine detail** (figures 25–60 mm tall):
             - The figure faces -Y; X = 0 is its middle. Build one side and `mirror` it: eyes, ears, arms, legs, cheeks
@@ -240,11 +240,11 @@ public static class ClaudeWorkspace
               big eyes, stubby limbs no thinner than 2 mm across), with features slightly exaggerated.
             - `texture` (fur on a body or tail, scales on a dragon, stone on a base, grooves for hair or bark): depth
               0.3–0.6 mm and size 1–2 mm show at mini size; smaller vanishes in print. Keep faces smooth.
-            - Colours: `color` 1–4 is the filament (1 = the first toolhead). Later shapes paint over earlier ones, so add
-              the body first, then the belly, muzzle, eyes, pupils and highlights in that order. A colour patch needs to
+            - Colors: `color` 1–4 is the filament (1 = the first toolhead). Later shapes paint over earlier ones, so add
+              the body first, then the belly, muzzle, eyes, pupils and highlights in that order. A color patch needs to
               be at least 1 mm across and 0.6 mm deep to print cleanly; eyes are a dark sphere set into the head with a
-              small white highlight sphere on top. The pictures show the colours of the spools loaded on the printer.
-              Say which colour goes on which toolhead.
+              small white highlight sphere on top. The pictures show the colors of the spools loaded on the printer.
+              Say which color goes on which toolhead.
             - Ask for `close_ups` of the face, hands and any texture every round (e.g. the face, 20 mm across): the
               whole-figure preview is too small to judge eyes or a nose. Read the close-ups as carefully as the preview.
             - Detail is chosen from the size and textures (0.12 mm for a mini); leave `detail_mm` alone unless asked.
@@ -271,7 +271,7 @@ public static class ClaudeWorkspace
             - `sculpt`: figures and other organic parts, as a smooth STL with a preview picture.
             - `generate_picture`, `model_from_picture`, `resize_model`: realistic models from this PC's own 3D generator
               (when set up here), and another size of one already made.
-            - `split_by_color`: a model cut into colour parts that peg together, each plate one filament (no painting).
+            - `split_by_color`: a model cut into color parts that peg together, each plate one filament (no painting).
             - `design_commands`, `design`, `design_picture`, `design_new`, `design_to_prepare`: mechanical parts in the Design tab, sent to Prepare.
             - `photo_zoom`, `measure_photo`: look closer at a photo, and work out real sizes from it.
             - `print_plate` (a Library plate), `print_file` (gcode from `slice_model`), `queue_plate`, `start_next` ("bed is clear").

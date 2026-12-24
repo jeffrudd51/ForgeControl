@@ -236,7 +236,7 @@ public partial class SlotWindow : Window
             catch (Exception ex) { Log.Warn("Slot: couldn't note the spool size", ex); }
             Log.Info($"Slot: {_p.Name} ACE {_ace + 1} slot {_slot + 1} spool at {grams} g");
         }
-        catch (Exception ex) { GramsNote.Text = ex.Message; }
+        catch (Exception ex) { GramsNote.Text = PlainError.Text(ex); }
         finally { _tracking = false; await _p.RefreshAceAsync(); RefreshTracking(); }
     }
 
@@ -306,9 +306,9 @@ public partial class SlotWindow : Window
             FillBrands();
             PresetNote.Text = l.Color != null
                 ? "Filled in from the preset. Save to tell the printer."
-                : "Filled in from the preset; it has no colour, so pick the spool's colour below. Then Save to tell the printer.";
+                : "Filled in from the preset; it has no color, so pick the spool's color below. Then Save to tell the printer.";
         }
-        catch (Exception ex) { PresetNote.Text = "Couldn't read that preset: " + ex.Message; }
+        catch (Exception ex) { PresetNote.Text = "Couldn't read that preset: " + PlainError.Text(ex); }
     }
 
     async Task LoadListsAsync()
@@ -363,7 +363,7 @@ public partial class SlotWindow : Window
         if (material == MaterialBox.Text.Trim()) return;
         MaterialBox.Text = material;
         SubtypeBox.Text = sub;
-        Status(InfoStatus, $"The printer calls this PLA, so it's kept as PLA with the type {sub}. Pick the colour, then Save.");
+        Status(InfoStatus, $"The printer calls this PLA, so it's kept as PLA with the type {sub}. Pick the color, then Save.");
     }
 
     void Brand_Changed(object sender, RoutedEventArgs e) { if (IsLoaded) Dispatcher.BeginInvoke(FillSubtypes); }
@@ -415,7 +415,7 @@ public partial class SlotWindow : Window
         // Writing turns the spool the same way.
         WriteTagButton.IsEnabled = RfidButton.IsEnabled;
         WriteTagButton.ToolTip = !gate ? "No spool in this slot" : printing || _moving ? "Wait until the printer and MultiACE are idle"
-                               : "Writes the material, brand and colour above onto the spool's tag (OpenSpool NTAG tags; Bambu and Snapmaker tags can't be written)";
+                               : "Writes the material, brand and color above onto the spool's tag (OpenSpool NTAG tags; Bambu and Snapmaker tags can't be written)";
 
         LoadButton.Content = _head is { } lh ? $"Load into T{lh}" : "Load";
         UnloadButton.Content = _head is { } uh ? $"Unload T{uh}" : "Unload";
@@ -531,7 +531,7 @@ public partial class SlotWindow : Window
             Status(InfoStatus, "Saved. The printer now knows this slot holds " + $"{brand} {material} {sub}".Trim() + "." +
                                (sameSpool ? "" : " The last spool's record was left as it was."));
         }
-        catch (Exception ex) { Status(InfoStatus, "Couldn't save: " + ex.Message, true); }
+        catch (Exception ex) { Status(InfoStatus, "Couldn't save: " + PlainError.Text(ex), true); }
         finally { _busy = false; Refresh(); }
     }
 
@@ -596,7 +596,7 @@ public partial class SlotWindow : Window
                 ? "Tag read (shown above). A hand-set entry is hiding it: \"Use tag instead\" removes that, or Save keeps what's above."
                 : "Tag read. The slot is using it.");
         }
-        catch (Exception ex) { Status(InfoStatus, "Couldn't read the tag: " + ex.Message, true); }
+        catch (Exception ex) { Status(InfoStatus, "Couldn't read the tag: " + PlainError.Text(ex), true); }
         finally { _p.Moonraker.GcodeResponse -= heard.Line; _readingTag = false; Refresh(); _ = _p.RefreshAceAsync(); }
     }
 
@@ -654,7 +654,7 @@ public partial class SlotWindow : Window
             }
             Status(InfoStatus, written);
         }
-        catch (Exception ex) { Status(InfoStatus, "Couldn't write the tag: " + ex.Message, true); }
+        catch (Exception ex) { Status(InfoStatus, "Couldn't write the tag: " + PlainError.Text(ex), true); }
         finally { _readingTag = false; Refresh(); _ = _p.RefreshAceAsync(); }
     }
 
@@ -688,7 +688,7 @@ public partial class SlotWindow : Window
             FillCurrent();
             Status(InfoStatus, "Done: the slot follows its RFID tag again.");
         }
-        catch (Exception ex) { Status(InfoStatus, "Couldn't clear it: " + ex.Message, true); }
+        catch (Exception ex) { Status(InfoStatus, "Couldn't clear it: " + PlainError.Text(ex), true); }
         finally { _busy = false; Refresh(); }
     }
 
@@ -708,7 +708,7 @@ public partial class SlotWindow : Window
         var on = LockBox.IsChecked == true;
         _busy = true; Refresh();
         try { await _p.SetEjectLockAsync(_ace, _slot, on); (_lockWanted, _lockAt) = (on, DateTime.Now); InfoStatus.Text = on ? "Locked: Eject all leaves this spool in." : "Unlocked."; }
-        catch (Exception ex) { InfoStatus.Text = "Couldn't change the lock: " + ex.Message; }
+        catch (Exception ex) { InfoStatus.Text = "Couldn't change the lock: " + PlainError.Text(ex); }
         finally { _busy = false; Refresh(); }
     }
 

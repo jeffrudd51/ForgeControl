@@ -83,9 +83,7 @@ public partial class FirstRunWindow : Window
         }
         if (page == PrintersPage)
         {
-            var (printers, error) = Editor.Result();
-            if (error != null) return error;
-            if (printers.Count == 0) return "Add at least one printer to continue.";
+            if (Editor.Result().Error is { } error) return error;
         }
         return null;
     }
@@ -114,7 +112,7 @@ public partial class FirstRunWindow : Window
             CodeBox.IsEnabled = AddressBox.IsEnabled = false;
         }
         catch (HubClient.HubException ex) { ConnectStatus.Text = ex.Message; ConnectButton.IsEnabled = true; }
-        catch (Exception ex) { ConnectStatus.Text = "Couldn't connect to the server: " + ex.Message; ConnectButton.IsEnabled = true; }
+        catch (Exception ex) { ConnectStatus.Text = "Couldn't connect to the server: " + PlainError.Text(ex); ConnectButton.IsEnabled = true; }
     }
 
     // ---- Gallery folder ----------------------------------------------------------------------
@@ -147,8 +145,9 @@ public partial class FirstRunWindow : Window
             : $"{SlicerProfiles.SlicerName} isn't set up on this PC yet. Sliced files can still be printed; converting and re-slicing projects need it.";
         ProfileList.Children.Clear();
         if (exe == null) return;
-        var machines = SlicerProfiles.MachineProfiles();
         var (printers, _) = Editor.Result();
+        U1Printers.Ensure(printers);   // a printer with no preset gets one, ready to slice for
+        var machines = SlicerProfiles.MachineProfiles();
         foreach (var p in printers)
         {
             var m = machines.FirstOrDefault(x => string.Equals(x.Host, p.Host, StringComparison.OrdinalIgnoreCase));
@@ -210,12 +209,13 @@ public partial class FirstRunWindow : Window
             }
             foreach (var p in _s.Printers)
                 p.PhotoFolder = _photos.FirstOrDefault(kv => kv.Key.Name == p.Name).Value;
+            _s.SetupDone = true;
             _s.CloseToTray = TrayBox.IsChecked == true;
             _s.TrashPhotosAfterSuccess = false;
             _s.Save();
             try { StartupRegistration.Set(StartupBox.IsChecked == true); } catch { }
             DialogResult = true;
         }
-        catch (Exception ex) { ErrorText.Text = "Setup couldn't be completed: " + ex.Message; }
+        catch (Exception ex) { ErrorText.Text = "Setup couldn't be completed: " + PlainError.Text(ex); }
     }
 }

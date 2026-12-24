@@ -88,7 +88,7 @@ public partial class SpoolsView : UserControl
             look.Click += (_, _) =>
             {
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
-                catch (Exception ex) { StatusText.Text = "Couldn't open Amazon: " + ex.Message; return; }
+                catch (Exception ex) { StatusText.Text = "Couldn't open Amazon: " + PlainError.Text(ex); return; }
                 StatusText.Text = $"Opened Amazon. Type what it costs with {(s.Price > 0 ? "Change" : "Set price")}: every later spool of {s.Name} gets that price too.";
             };
             DockPanel.SetDock(look, Dock.Right);
@@ -129,7 +129,7 @@ public partial class SpoolsView : UserControl
             if (App.Settings.IsClient) Costing.Note(_spools);
             if (StatusText.Text.StartsWith("Couldn't")) StatusText.Text = "";
         }
-        catch (Exception e) { StatusText.Text = "Couldn't get the spools from the server: " + e.Message; }
+        catch (Exception e) { StatusText.Text = "Couldn't get the spools from the server: " + PlainError.Text(e); }
         Show();
     }
 
@@ -289,7 +289,7 @@ public partial class SpoolsView : UserControl
                 else await App.Spools.EditAsync(new SpoolEdit(s.Code, "measure_pa"), ((App)Application.Current).Printers);
                 started++;
             }
-            catch (Exception ex) { notes.Add($"{s.Name}: {ex.Message}"); }
+            catch (Exception ex) { notes.Add($"{s.Name}: {PlainError.Text(ex)}"); }
         }
         StatusText.Text = (started > 0 ? $"Measuring {started} spool{(started == 1 ? "" : "s")}, one at a time per printer (a few minutes each). " : "") +
                           string.Join(" ", notes);
@@ -306,7 +306,7 @@ public partial class SpoolsView : UserControl
                 : await App.Spools.EditAsync(e, ((App)Application.Current).Printers);
             StatusText.Text = reply;
         }
-        catch (Exception ex) { StatusText.Text = "It wasn't changed: " + ex.Message; }
+        catch (Exception ex) { StatusText.Text = "It wasn't changed: " + PlainError.Text(ex); }
         await LoadAsync();
         Show(force: true);
     }

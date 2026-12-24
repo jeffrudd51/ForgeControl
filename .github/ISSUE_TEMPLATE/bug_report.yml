@@ -1,0 +1,36 @@
+name: Something doesn't work
+description: Tell us what went wrong in ForgeControl.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out addresses, Wi-Fi passwords and pairing codes. A printer report or the diagnostics from
+        Settings → Diagnostics helps a lot; look it through before you attach it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: 1. Open the Library…
+  - type: input
+    id: version
+    attributes:
+      label: ForgeControl version
+      description: At the bottom of the Settings window.
+    validations:
+      required: true
+  - type: dropdown
+    id: printer
+    attributes:
+      label: Printer
+      options: [Snapmaker U1, Snapmaker U1 with an ACE (MultiACE), Anycubic Kobra on Rinkhals, Not about a printer]
+  - type: textarea
+    id: extra
+    attributes:
+      label: Pictures or the diagnostics text
