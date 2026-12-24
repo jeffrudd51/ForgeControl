@@ -757,8 +757,9 @@ public partial class MainWindow : Window
         var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
         // The window itself, then each child window but the slicer's: erasing that one blanks the whole slicer for a
-        // moment (it repaints itself fine).
-        RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_UPDATENOW);
+        // moment (it repaints itself fine). NOCHILDREN: without it Windows also waits for the slicer to repaint, and
+        // while that was busy (loading a model) every printer status change froze ForgeControl until it was done.
+        RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_NOCHILDREN | RDW_UPDATENOW);
         var slicer = Slicer.Container;
         for (var child = GetWindow(hwnd, GW_CHILD); child != IntPtr.Zero; child = GetWindow(child, GW_HWNDNEXT))
             if (child != slicer)
@@ -769,7 +770,7 @@ public partial class MainWindow : Window
     static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
-    const uint RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_UPDATENOW = 0x100, RDW_FRAME = 0x400;
+    const uint RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_NOCHILDREN = 0x40, RDW_ALLCHILDREN = 0x80, RDW_UPDATENOW = 0x100, RDW_FRAME = 0x400;
     const uint GW_HWNDNEXT = 2, GW_CHILD = 5;
 
     void Relayout()

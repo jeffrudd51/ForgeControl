@@ -52,6 +52,42 @@ public class QuickPrintTests : IDisposable
         Assert.Same(p, v.Printer);
     }
 
+    string Sliced(string name, double first, double height, double grams, string infill, string types = "") => Write(name,
+        $"; max_z_height: {height.ToString(System.Globalization.CultureInfo.InvariantCulture)}\nT0\n;TYPE:Internal solid infill\n{types}G1 X1\n; total filament used [g] = {grams}\n" +
+        $"; printer_settings_id = Forge One\n; initial_layer_print_height = {first.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n; nozzle_diameter = 0.4,0.4,0.4,0.4\n; sparse_infill_density = {infill}\n");
+
+    string Write(string name, string text) { var f = Path.Combine(_dir, name); File.WriteAllText(f, text); return f; }
+
+    [Fact]
+    public void A_plate_that_looks_right_gets_no_note()
+    {
+        Assert.Empty(PrintAdvice.For(Sliced("fine.gcode", 0.2, 40, 200, "15%")));
+        Assert.Empty(PrintAdvice.For(Sliced("lithophane.gcode", 0.2, 2.92, 64, "100%")));               // flat: solid on purpose
+        Assert.Empty(PrintAdvice.For(Sliced("small.gcode", 0.2, 30, 20, "100%")));
+        Assert.Empty(PrintAdvice.For(Sliced("stand.gcode", 0.2, 13.48, 92, "100%", ";TYPE:Sparse infill\n")));   // its stand isn't solid
+        Assert.Empty(PrintAdvice.For(Path.Combine(_dir, "missing.gcode")));
+    }
+
+    [Fact]
+    public void A_thin_first_layer_and_a_big_solid_part_are_mentioned_and_it_still_prints()
+    {
+        var g = Sliced("both.gcode", 0.08, 13.48, 114, "100%");
+        Assert.Equal(["the first layer is only 0.08 mm, so it may not stick", "it prints solid (100% infill), which takes much longer"], PrintAdvice.For(g));
+        var v = QuickPrint.ForSlicer(g, [Needs(0, "PLA")], [U1("standby", ("PLA", "FF0000FF"))], _ => "Forge One");
+        Assert.Equal(QuickStop.None, v.Stop);
+        Assert.Equal("Note: the first layer is only 0.08 mm, so it may not stick; it prints solid (100% infill), which takes much longer.", v.Text);
+    }
+
+    [Fact]
+    public void Text_across_two_reads_of_a_big_file_is_found()
+    {
+        // The sparse line sits right across the 1 MB read.
+        var head = "; max_z_height: 20\n;";
+        var g = Write("big.gcode", head + new string('x', (1 << 20) - head.Length - 9) + "\n;TYPE:Sparse infill\n" + new string('y', 200) +
+            "\n; total filament used [g] = 100\n; initial_layer_print_height = 0.2\n; nozzle_diameter = 0.4\n; sparse_infill_density = 100%\n");
+        Assert.Empty(PrintAdvice.For(g));
+    }
+
     [Fact]
     public void Another_colour_of_the_right_material_still_prints_from_the_slicer()
     {

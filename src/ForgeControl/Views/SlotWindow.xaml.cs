@@ -551,6 +551,8 @@ public partial class SlotWindow : Window
     {
         _readingTag = true; Refresh();
         Status(InfoStatus, "Reading the tag… the ACE turns the spool to find it (this can take a minute or two).");
+        var heard = new TagRead();
+        _p.Moonraker.GcodeResponse += heard.Line;
         try
         {
             var before = J.Num((_p.Ace?["tag_op"] as JsonObject)?["result"]?["seq"]) ?? 0;
@@ -558,7 +560,15 @@ public partial class SlotWindow : Window
             catch (TaskCanceledException) { /* the macro can outlast the request; tag_op is the real answer */ }
 
             var result = await WaitTagOpAsync(before) ?? throw new MoonrakerException("the ACE gave no answer within 3 minutes");
-            if (!J.Bool(result["ok"])) throw new MoonrakerException(J.Str(result["msg"]) ?? "no tag found");
+            var ok = J.Bool(result["ok"]);
+            if (!ok)
+            {
+                // MultiACE can say "no tag read" about a read that worked: look for ourselves.
+                await _p.RefreshAceAsync();
+                ok = heard.IsOn(_p.Ace, _ace, _slot);
+                Log.Info($"Tag read: {_p.Name} ACE {_ace + 1} slot {_slot + 1}: MultiACE says \"{J.Str(result["msg"])}\"" + (ok ? ", but the tag was read and is on the slot" : ""));
+            }
+            if (!ok) throw new MoonrakerException(J.Str(result["msg"]) ?? "no tag found");
 
             // What's on the tag, from MultiACE's own state.
             var st = await _p.MultiAce.StateAsync();
@@ -567,7 +577,7 @@ public partial class SlotWindow : Window
             var tag = (int)(J.Num(sl?["rfid"]) ?? 0) == 2 ? sl?["rfid_data"] as JsonObject : null;
             if (tag == null)
             {
-                Status(InfoStatus, J.Str(result["msg"]) ?? "Tag read, but it carries no filament info.");
+                Status(InfoStatus, J.Bool(result["ok"]) && J.Str(result["msg"]) is { } said ? said : "Tag read, but it carries no filament info.");
                 return;
             }
             var mat = (J.Str(tag["material"]) ?? "PLA").ToUpperInvariant();
@@ -587,7 +597,7 @@ public partial class SlotWindow : Window
                 : "Tag read. The slot is using it.");
         }
         catch (Exception ex) { Status(InfoStatus, "Couldn't read the tag: " + ex.Message, true); }
-        finally { _readingTag = false; Refresh(); _ = _p.RefreshAceAsync(); }
+        finally { _p.Moonraker.GcodeResponse -= heard.Line; _readingTag = false; Refresh(); _ = _p.RefreshAceAsync(); }
     }
 
     /// <summary>

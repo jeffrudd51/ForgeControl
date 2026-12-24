@@ -257,6 +257,7 @@ public partial class App : Application
                           $" ({Settings.Printers.Count} printer{(Settings.Printers.Count == 1 ? "" : "s")}" +
                           (Settings.IsClient ? $", server {Settings.HubName} at {Settings.HubAddress}" : Settings.IsHub ? $", {Settings.Clients.Count} paired PCs" : "") + ")");
         Staging.CleanupOld();
+        Priority.RaiseOwn();
         UiWatch.Start(Dispatcher);
         Reslicer.CleanupOld();
         Slicers.ImportForcaOnce();   // your Forca presets, copied into our slicer's folder the first time only

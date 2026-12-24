@@ -267,6 +267,9 @@ public partial class PrintProjectWindow : Window
                 : _mismatches > 0 ? $"{_mismatches} slot{(_mismatches == 1 ? "" : "s")} don't match what this print was made with. You can still print."
                 : ShortSpools(_printer, Needed(), _moves) is { Count: > 0 } sh
                     ? $"{string.Join(", ", sh.Keys.Order().Select(h => $"T{h}"))} may run out before the print ends. You can still print."
+                // Only as sliced: another print profile changes both things it looks at.
+                : _plan?.Action != ReslicePlan.Mode.Reslice && PrintAdvice.For(LocalGcode) is { Count: > 0 } advice
+                    ? $"Ready to print. Note: {string.Join("; ", advice)}."
                 : "Ready to print.";
             StatusText.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
         }

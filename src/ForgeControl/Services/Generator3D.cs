@@ -246,6 +246,7 @@ public static class Generator3D
             if (e.Data.Length is > 0 and < 200 && Setup is { IsCompleted: false }) SetupProgress?.Invoke(SetupStatus + "\n" + e.Data.Trim());
         };
         p.Start();
+        Priority.Lower(p);
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);

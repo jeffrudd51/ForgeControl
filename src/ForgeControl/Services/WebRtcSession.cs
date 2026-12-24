@@ -153,14 +153,26 @@ sealed class WebRtcSession : IDisposable
             ? "this printer has no WebRTC camera" : e.Message); }
     }
 
+    /// <summary>How long this PC held up the half-second look at the video (ms), 0 when it was about on time.</summary>
+    internal static long HeldUp(long sinceLastLook) => sinceLastLook > 1500 ? sinceLastLook - 500 : 0;
+
     /// <summary>Asks for a keyframe until the first picture shows, and notices when video stops.</summary>
     async Task WatchAsync(CancellationToken ct)
     {
         var started = Environment.TickCount64;
+        var looked = started;
         while (!ct.IsCancellationRequested)
         {
             await Task.Delay(500, ct);
             var now = Environment.TickCount64;
+            var held = HeldUp(now - looked);
+            looked = now;
+            if (held > 0)
+            {
+                // The whole PC stood still, not the camera: give the video that long again before calling it gone.
+                started += held;
+                Interlocked.Add(ref _lastFrameTicks, Math.Min(held, Math.Max(0, now - Interlocked.Read(ref _lastFrameTicks))));
+            }
             if (!_gotPicture)
             {
                 if (now - started > FirstPictureTimeout.TotalMilliseconds) { Fail("no picture"); return; }

@@ -3,6 +3,20 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.76: Fewer Freezes
+
+### Highlights
+
+- **A busy slicer no longer freezes ForgeControl.** With the slicer in its tab, ForgeControl's window stopped answering whenever the slicer did. Resizing and switching tabs now carry on without waiting for it.
+- **Notes before a print.** ForgeControl tells you when a first layer is very thin for the nozzle, which may not stick, and when a big part is set to print without infill.
+
+### Changes and fixes
+
+- Slicing and 3D generation started by ForgeControl run at a lower priority, so its window and the cameras stay smooth.
+- When the window does stop answering for a moment, the log says why.
+- **Fixed:** "Couldn't read the tag: no tag read" after a read that worked. MultiACE can report a good read as failed, so ForgeControl now checks whether the tag it read is on the slot.
+- **Fixed:** A camera reconnected for no reason after the PC had been busy.
+
 ## 0.1.0-alpha.75: Faster Color Pictures
 
 ### Highlights

@@ -244,7 +244,9 @@ public static class Slicers
         // supported by current cli version 2.5.3".
         psi.ArgumentList.Add("--allow-newer-file");
         foreach (var a in args) psi.ArgumentList.Add(a);
-        return System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException($"{SlicerProfiles.SlicerName} didn't start.");
+        var p = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException($"{SlicerProfiles.SlicerName} didn't start.");
+        Priority.Lower(p);
+        return p;
     }
 
     /// <summary>Forca's settings folder, read only by <see cref="ImportForcaOnce"/>.</summary>

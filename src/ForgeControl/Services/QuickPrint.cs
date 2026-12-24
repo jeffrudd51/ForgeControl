@@ -48,7 +48,15 @@ public static class QuickPrint
                 : $"{string.Join(" and ", mine.Select(p => p.Name))} share the profile {SlicerProfiles.Pretty(machine)}, so it can't tell which one you mean. Give each its own in the slicer.",
                 none);
         var nozzles = GcodeNozzles.Read(gcode);
-        return Check(mine[0], filaments, (tool, head) => nozzles.CanMove(tool, mine[0], head));
+        return WithAdvice(Check(mine[0], filaments, (tool, head) => nozzles.CanMove(tool, mine[0], head)), PrintAdvice.For(gcode));
+    }
+
+    /// <summary>Adds what's worth knowing about the plate itself to a print that can start.</summary>
+    static QuickVerdict WithAdvice(QuickVerdict v, IReadOnlyList<string> advice)
+    {
+        if (v.Stop != QuickStop.None || advice.Count == 0) return v;
+        var more = string.Join("; ", advice);
+        return v with { Text = v.Text.Length > 0 ? $"{v.Text.TrimEnd('.')}; {more}." : $"Note: {more}." };
     }
 
     /// <summary>Whether these filaments can print on this printer as they are.</summary>
