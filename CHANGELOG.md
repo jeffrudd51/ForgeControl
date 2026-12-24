@@ -3,6 +3,12 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.79: The Same Speed on Every Toolhead
+
+### Changes and fixes
+
+- **Fixed:** If you changed a speed for one nozzle only in the slicer, prints sliced by ForgeControl could run the other toolheads at the printer's top speed, for example top surfaces at 500 mm/s. They now keep the profile's normal speed.
+
 ## 0.1.0-alpha.78: The Right Base Settings
 
 ### Changes and fixes

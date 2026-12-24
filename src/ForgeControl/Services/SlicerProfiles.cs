@@ -155,7 +155,7 @@ public static class SlicerProfiles
                 // An empty list (the slicer's own window can save "default_filament_colour": []) crashes its command line:
                 // keep the parent's value, or leave it out so the slicer uses its default.
                 if (v is JsonArray { Count: 0 }) continue;
-                full[k] = v?.DeepClone();
+                full[k] = type == "filament" ? v?.DeepClone() : FillNil(v, full[k]);
             }
         full.Remove("inherits");
         full["name"] = name;
@@ -164,6 +164,19 @@ public static class SlicerProfiles
         // and one broken preset anywhere then stops the whole job.
         full["type"] = type;
         return full;
+    }
+
+    /// <summary>
+    /// A value changed for one nozzle in the slicer's window is saved with "nil" for the others: theirs is still the
+    /// parent's. The command-line slicer doesn't look that up and prints them at the machine's top speed, so it's filled
+    /// in here. Not for filaments, where "nil" is a value: use the printer's own.
+    /// </summary>
+    static JsonNode? FillNil(JsonNode? value, JsonNode? parent)
+    {
+        if (value is not JsonArray list || !list.Any(x => x?.ToString() == "nil")) return value?.DeepClone();
+        var from = parent switch { JsonArray a => a.Select(x => x?.ToString()).ToList(), null => [], _ => [parent.ToString()] };
+        return new JsonArray(list.Select((x, i) => x?.ToString() != "nil" ? x?.DeepClone()
+            : JsonValue.Create(i < from.Count ? from[i] : from.FirstOrDefault() ?? "nil")).ToArray());
     }
 
     static string Str(JsonNode? n) => n switch
