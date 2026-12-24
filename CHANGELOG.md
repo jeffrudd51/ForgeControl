@@ -3,6 +3,13 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.82: The Right Size
+
+### Changes and fixes
+
+- **Fixed:** the slicer could be drawn far too big or too small after the screen's scale changed, for example on another monitor or in a remote session. It now follows the screen ForgeControl is on.
+- **Fixed:** the slicer's top bar, nozzle boxes and nozzle material kept their old size when the scale changed.
+
 ## 0.1.0-alpha.81: Closes Cleanly
 
 ### Changes and fixes
