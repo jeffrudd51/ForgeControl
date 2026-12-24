@@ -3,6 +3,12 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.81: Closes Cleanly
+
+### Changes and fixes
+
+- **Fixed:** ForgeControl Slicer could crash while it was closing. A timer that checks your presets and spools kept running after its panel was gone.
+
 ## 0.1.0-alpha.80: Ready for Everyone
 
 ### Highlights
