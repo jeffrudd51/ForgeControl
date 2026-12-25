@@ -31,7 +31,7 @@ One PC can run it on its own. It can also keep the Library for a few PCs, with t
 - **One PC for the whole room.** A server keeps the Library, history, queues and presets; the other PCs and phones
   connect to it. Live status and cameras come straight from the printers, so they work even with the server off.
 
-Every tab, with personal details taken out:
+Every tab, shown with example printer names:
 
 | | |
 |---|---|
@@ -177,8 +177,8 @@ any PC.
 ## Anycubic Kobra printers (experimental)
 
 ForgeControl can also show and print to an Anycubic Kobra when the printer runs the
-[Rinkhals](https://github.com/rinkhals-community/Rinkhals) custom firmware. **This is new**: in a first test on a real Kobra S1 (December 2026) prints wouldn't start. That has been
-fixed since, but not tried again on the printer.
+[Rinkhals](https://github.com/rinkhals-community/Rinkhals) custom firmware. **This is new**: in a first test on a
+real Kobra S1 (December 2026) prints wouldn't start. That has been fixed since, but not tried again on the printer.
 
 - **Printers:** the models Rinkhals supports: Kobra 2 Pro, Kobra 3, 3 Max, 3 V2, S1 and S1 Max, each on the stock
   Anycubic firmware that Rinkhals lists for it. The Kobra X can't run Rinkhals, so it doesn't work. Installing Rinkhals
@@ -201,20 +201,20 @@ fixed since, but not tried again on the printer.
 
 ## The Slicer tab
 
-It opens on **Prepare**. **Bed type:** ForgeControl uses the one selected in the slicer for that printer, and Textured PEI
-when none is. A downloaded project's own bed type is never used.
-
 ForgeControl Slicer runs inside the tab, next to your printers, so you can save and print without another window. It is
 based on **OrcaSlicer 2.5.4**, the newest stable release of OrcaSlicer when this version was built, with
-ForgeControl's own name, colors and U1 presets. It comes with ForgeControl, so there is nothing else to install, and it is
-already set up for your printers. Its updates come with ForgeControl's, so it never asks you to download another slicer.
-It starts
-by itself when ForgeControl starts, hidden; the tab shows it after a few seconds. A bar above the slicer says where
-the file went. **Add to Library** makes it a Library project (later saves of it go there too). **Print in the slicer**
-keeps the plate in your Library, then prints it straight away on the printer picked in the slicer. There is nothing to
-confirm, so clear the bed before you click. If the printer is busy, or a toolhead is empty or holds another material,
-the bar says so and gives you one button: **Add to queue** or **Print anyway**. The calibration wizard opens in the pane on the
-right, with this tab beside it, and prints a test as soon as its checks pass.
+ForgeControl's own name, colors and U1 presets. It comes with ForgeControl and is already set up for your printers, and
+its updates come with ForgeControl's.
+
+- **Ready when you are:** it starts hidden with ForgeControl, and the tab opens on **Prepare**. A bar above the slicer
+  says where each file went.
+- **Add to Library** makes the plate a Library project. Later saves of it go there too.
+- **Print in the slicer** keeps the plate in your Library, then prints it straight away on the printer picked in the
+  slicer. There is nothing to confirm, so clear the bed before you click. If the printer is busy, or a toolhead is empty
+  or holds another material, the bar says so and gives you one button: **Add to queue** or **Print anyway**.
+- **Bed type:** ForgeControl uses the one selected in the slicer for that printer, and Textured PEI when none is. A
+  downloaded project's own bed type is never used.
+- **Calibrating:** the wizard opens on the right, beside this tab, and prints a test as soon as its checks pass.
 
 ## The Library
 
@@ -427,7 +427,8 @@ The list is kept on the server; paired PCs show the same.
 
 ## Tools
 
-**Tools** in the top bar is a set of tiles: the tools across the top, and the things you can make below them. Click one to open it.
+**Tools** in the top bar is a set of tiles: the tools across the top, and the things you
+can make below them. Click one to open it.
 
 - **Filament calibration**: the wizard, every filament test in order, for one spool. See
   [Calibrating a filament](#calibrating-a-filament).
@@ -446,19 +447,28 @@ The list is kept on the server; paired PCs show the same.
   Klipper when all are done. Needs the newer MultiACE firmware.
 - **Filament swatch**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
   ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.
-- **Make something**: under the tool tiles, a tile for each thing it makes (click one to open it): a name plate, a box with a lid (drop-in or
-  hinged), a keyring, a cookie cutter, words on one of your own models, a lithophane, landscape or portrait (with a holder made to its size that leans it back a little, with room for a tea light behind it; a big one can have its holder on a plate of its own), a color photo or a color lithophane in full color from white, cyan, magenta and yellow (each with a stand if you want one), a light frame for either lithophane with room for a USB LED board, or a model made from a photo.
-  Each opens its own window with the sizes and a preview. Also:
+- **Make something**: a tile for each thing it can make. Each opens its own window with the sizes and a preview.
+  - **Name plate, keyring and cookie cutter**, and **words on a model** of your own.
+  - **Box with lid**: a drop-in lid or a hinged one.
+  - **Lithophane**: your photo, landscape or portrait, to hold up to a light. Its holder leans it back a little, with room
+    for a tea light behind it.
+  - **Color photo and color lithophane**: full color from white, cyan, magenta and yellow, each with a stand if you want
+    one.
+  - **Light frame**: for either lithophane, with room for a USB LED board.
+  - **Model from a photo**: a 3D model made from one picture.
   - **Gridfinity**: bins and baseplates on the open Gridfinity grid, with compartments, a label shelf, a curved front and
     magnet holes. They fit other people's Gridfinity prints.
   - **Drawer tray**: type the drawer's size; a big drawer is filled with equal trays, and it says how many to print.
   - **QR code sign**: for your Wi-Fi or a link, in two colors. Try the picture with your phone before you print it.
-  - **Jigsaw puzzle**: your photo cut into pieces, in full color or in black and white (a lithophane to hold up to a light), landscape or portrait, printed put together with a tray. Or a plain one with words on top.
+  - **Jigsaw puzzle**: your photo cut into pieces, in full color or in black and white (a lithophane to hold up to a
+    light), landscape or portrait, printed put together with a tray. Or a plain one with words on top.
   - **Gears**: straight, helical or herringbone, with a second gear that meshes.
   - **Screw-top jar**: a round jar with a lid that screws on.
   - **Bolts, nuts and washers**: metric, M3 to M20, with play so printed parts turn.
   - **Spool helps**: a clip for the filament's end, and an adapter for a spool's hole (rod or 608 bearing).
-  - **Drawer handle**: 28 styles with rounded edges, for M3 or M4 screws, none needing supports. Pulls at your drawer's hole spacing: staple, modern slanted legs, arched, bar on blocks (also bolted through from the front, with nuts inside the drawer), finger grip, tapered, dotted, wave, ribbed, bamboo, a label pull that holds a card, a 1930s cup pull, and round, square, bow or hexagon bars. Knobs: domed, ridged, T-bar, paw print, brick, hexagon, square, star, flower, heart and teardrop. Most pulls print on their side, so they're strong where you pull.
+  - **Drawer handle**: 28 pulls and knobs with rounded edges, for M3 or M4 screws, none needing supports. Pulls are made
+    to your drawer's hole spacing: staple, arched, tapered, ribbed, a cup pull, one that holds a label, and more. Most
+    print on their side, so they're strong where you pull.
   - **City map**: buildings, streets and water round any address, from OpenStreetMap (© OpenStreetMap contributors). The
     place you type is sent to OpenStreetMap when you click **Get the map**.
   - **Terrain map**: real hills and valleys from Mapzen Terrain Tiles (USGS, SRTM and others). Type a place (or a
