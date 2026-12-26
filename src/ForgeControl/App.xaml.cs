@@ -66,6 +66,8 @@ public partial class App : Application
     public static SpoolBook Spools { get; private set; } = null!;
     /// <summary>Each ACE's humidity over time (kept on the server).</summary>
     public static HumidityLog Humidity { get; private set; } = null!;
+    public static PrintJournal Journal { get; private set; } = null!;
+    public static PrinterCare Care { get; private set; } = null!;
 
     /// <summary>Set by the installer to ask a running copy to quit (update / uninstall).</summary>
     public static string ExitEventName => @"Local\ForgeControl.Exit" + Suffix;
@@ -135,6 +137,8 @@ public partial class App : Application
             Runs = new PlateRuns(printers);
             Spools = new SpoolBook(printers);
             Humidity = new HumidityLog(printers);
+            Journal = new PrintJournal(printers);
+            Care = new PrinterCare(printers);
             var w = new MainWindow(printers)
             {
                 // Normal, not the saved maximized state: with no saved placement it opens maximized. Opacity 0 and no
@@ -290,6 +294,8 @@ public partial class App : Application
         Runs = new PlateRuns(_printers);
         Spools = new SpoolBook(_printers);
         Humidity = new HumidityLog(_printers);
+        Journal = new PrintJournal(_printers);
+        Care = new PrinterCare(_printers);
         BackupRunner.Start();   // daily or weekly Library backups, when Settings says so
         // The Queue tab's count: this PC's queue (a client takes the server's from its status).
         Runs.Changed += _ => { if (!Settings.IsClient) SetQueueCount(Runs.TotalWaiting); };
@@ -501,6 +507,8 @@ public partial class App : Application
             _ = _notifier!.ShowAsync(a, silent: !PopsUpHere(a));
             _ = PhoneAlerts.SendAsync(a, Settings);   // only the server or a single PC sends these
         };
+        // The server (or a single PC) looks, once per print; its alert goes to the phones too.
+        vm.FirstLayerDone += (p, file) => { if (!Settings.IsClient && Journal != null) _ = FirstLayerCheck.RunAsync(p, file, Settings.Notifications, Journal); };
         vm.SaveRequested += OpenSave;
         vm.RemoteSaveRequested += (p, job) => { ShowMain(); RemoteSaveWindow.Open(_main!, p, job); };
         return vm;
@@ -786,6 +794,8 @@ public partial class App : Application
         Runs?.RenamePrinter(from, to);
         Spools?.RenamePrinter(from, to);
         HumidityLog.RenamePrinter(from, to);
+        Journal?.RenamePrinter(from, to);
+        Care?.RenamePrinter(from, to);
     }
 
     /// <summary>

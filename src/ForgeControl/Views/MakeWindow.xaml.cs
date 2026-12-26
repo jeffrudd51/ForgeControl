@@ -1,4 +1,5 @@
 using System.Windows;
+using ForgeControl.Services;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -18,19 +19,26 @@ public partial class MakeWindow : Window
     internal static readonly Group[] Groups =
     [
         new("Signs and gifts", [
-            new(GeneratorKind.NamePlate, "Name plate", "Raised words on a plate, with a border, in one or two colors.", "make-nameplate.jpg"),
-            new(GeneratorKind.Keyring, "Keyring", "A rounded tag with a loop, and raised words.", "make-keyring.jpg"),
+            new(GeneratorKind.NamePlate, "Name plate", "Raised words on a plate, with a logo beside them if you like.", "make-nameplate.jpg"),
+            new(GeneratorKind.NameSign, "Name sign", "A name in thick letters with colored outlines, for a wall or a desk.", "make-namesign.jpg"),
+            new(GeneratorKind.Logo, "Logo sign", "Your logo or drawing in up to four colors: a sign, a coaster or a magnet.", "make-logo.jpg"),
+            new(GeneratorKind.Keyring, "Keyring", "Words, a logo or both on a tag with a loop.", "make-keyring.jpg"),
             new(GeneratorKind.QrSign, "QR code sign", "Guests scan it to join your Wi-Fi or open a link.", "make-qr.jpg"),
-            new(GeneratorKind.CookieCutter, "Cookie cutter", "Round, heart or star, with a wide lip to press.", "make-cutter.jpg"),
+            new(GeneratorKind.CookieCutter, "Cookie cutter", "The outline of any drawing, with a stamp for its lines. Or a heart, star or round.", "make-cutter.jpg"),
             new(GeneratorKind.Puzzle, "Jigsaw puzzle", "Your photo as a jigsaw, in color or black and white.", "make-puzzle.jpg"),
             new(GeneratorKind.Words, "Words on a model", "Raised words on the top or the front of your own STL.", "make-words.jpg"),
         ]),
         new("Organizing", [
             new(GeneratorKind.Gridfinity, "Gridfinity", "Bins that stack and stand in a baseplate, in any size.", "make-gridfinity.jpg"),
-            new(GeneratorKind.Drawer, "Drawer tray", "Trays cut to fill your drawer, with compartments.", "make-drawer.jpg"),
-            new(GeneratorKind.Box, "Box with lid", "A box and its lid, with a hinge if you want one.", "make-box.jpg"),
+            new(GeneratorKind.ToolTray, "Tool holder", "A bin with a pocket in your tool's shape, from a photo of it on paper.", "make-tool.jpg"),
+            new(GeneratorKind.Drawer, "Drawer tray", "Trays cut to fill your drawer, with compartments of any size.", "make-drawer.jpg"),
+            new(GeneratorKind.Box, "Box with lid", "With compartments, and a lid that drops in, slides, or snaps shut.", "make-box.jpg"),
             new(GeneratorKind.Jar, "Screw-top jar", "A round jar with a lid that screws on.", "make-jar.jpg"),
             new(GeneratorKind.Spool, "Spool helps", "A clip for the filament's end, or an adapter for a spool's hole.", "make-spool.jpg"),
+        ]),
+        new("Around the house", [
+            new(GeneratorKind.Vase, "Vase or planter", "Ribs, facets or waves. Planters drain into a tray of their own.", "make-vase.jpg"),
+            new(GeneratorKind.Hook, "Hook or bracket", "Wall hooks and shelf brackets, printed on their side to be strong.", "make-hook.jpg"),
             new(GeneratorKind.Handle, "Drawer handle", "28 pulls and knobs that screw on, at your holes' spacing.", "make-handle.jpg"),
         ]),
         new("Parts", [
@@ -38,15 +46,15 @@ public partial class MakeWindow : Window
             new(GeneratorKind.Gear, "Gears", "Straight, helical or herringbone teeth, and a gear that meshes.", "make-gear.jpg"),
         ]),
         new("Maps", [
-            new(GeneratorKind.City, "City map", "The buildings and streets round any address.", "make-city.jpg"),
-            new(GeneratorKind.Terrain, "Terrain map", "Hills and valleys from real elevation data, with contours or snow in a second color.", "make-terrain.jpg"),
+            new(GeneratorKind.City, "City map", "Any address in up to four colors: buildings, streets, water and green.", "make-city.jpg"),
+            new(GeneratorKind.Terrain, "Terrain map", "Real hills and valleys, with grass and trees, water and snow in their own colors.", "make-terrain.jpg"),
         ]),
         new("Photos", [
             new(GeneratorKind.Painting, "Filament painting", "A photo in thin layers of color, printed flat from 2 to 4 filaments.", "make-painting.jpg"),
             new(GeneratorKind.Lithophane, "Lithophane", "A photo as a thin panel that glows when you hold it to a lamp.", "make-light.jpg"),
             new(GeneratorKind.ColorPhoto, "Color photo", "A photo in full color on a flat panel, from white, cyan, magenta and yellow.", "make-colorphoto.jpg"),
             new(GeneratorKind.ColorLithophane, "Color lithophane", "A lithophane in full color that glows with a light behind it.", "make-colorlitho.jpg"),
-            new(GeneratorKind.Photo, "Photo to model", "A model of a photo, changed the way you ask.", "make-photo.jpg"),
+            .. FeatureSwitch.PhotoToModel ? new Make[] { new(GeneratorKind.Photo, "Photo to model", "A model of a photo, changed the way you ask.", "make-photo.jpg") } : [],
         ]),
     ];
 

@@ -295,9 +295,12 @@ public static class Generators
     /// <summary>
     /// A box and its lid, side by side: inside size given, 2 mm walls and floor. The lid either has a lip that drops
     /// inside the walls, or (<paramref name="hinged"/>) a hinge along the back: knuckles on the box and the lid take
-    /// turns, and a piece of 1.75 mm filament pushed through them is the pin.
+    /// turns, and a piece of 1.75 mm filament pushed through them is the pin. <paramref name="latch"/> adds a tongue on
+    /// the hinged lid that snaps under a ridge on the front. <paramref name="across"/> and <paramref name="back"/> are the
+    /// compartments inside. A lid that slides is <see cref="SlidingBox"/>.
     /// </summary>
-    public static List<GeneratedPart> Box(double w, double d, double h, string label, string font, bool twoColors, bool hinged = false)
+    public static List<GeneratedPart> Box(double w, double d, double h, string label, string font, bool twoColors, bool hinged = false,
+                                          bool latch = false, int across = 1, int back = 1)
     {
         const double wall = 2, floor = 2, fit = 0.25, lidTop = 2.4, lip = 5;
         double W = w + 2 * wall, D = d + 2 * wall, top = floor + h;
@@ -305,6 +308,10 @@ public static class Generators
         var box = new Mesh().Box(0, 0, 0, W, D, floor)
             .Box(0, 0, 0, W, wall, top).Box(0, D - wall, 0, W, D, top)
             .Box(0, 0, 0, wall, D, top).Box(W - wall, 0, 0, W, D, top);
+        // A lid with a lip needs the dividers to stop under it.
+        BoxDividers(box, wall, wall, w, d, across, back, floor, hinged ? top - 0.4 : top - lip - 0.4);
+        latch &= hinged;
+        if (latch && h < LatchLeast) throw new InvalidOperationException($"A latch needs a box at least {LatchLeast:0} mm deep inside. Make it higher, or untick the latch.");
         Mesh lid;
         if (!hinged)
         {
@@ -322,8 +329,19 @@ public static class Generators
             // line, so it swings up and back freely.
             const double r = HingeOuter, hole = HingeHole, gap = HingeGap;
             double yc = D + 0.3 + r, zc = top - r - 0.5;
-            var closed = new Mesh().Box(0, 0, top, W, yc + r * 0.5, top + lidTop)
-                .Box(W / 2 - 10, -4, top, W / 2 + 10, 0.5, top + lidTop);   // a tab to lift it by
+            var closed = new Mesh().Box(0, 0, top, W, yc + r * 0.5, top + lidTop);
+            var tab = Math.Min(10, W / 2 - 3);
+            if (!latch) closed.Box(W / 2 - tab, -4, top, W / 2 + tab, 0.5, top + lidTop);   // a tab to lift it by
+            else
+            {
+                // A tongue down the front, 0.9 mm clear of it, thin and long enough to bend; the hook at its end goes
+                // 0.5 mm behind the ridge. Slopes on both, so it snaps shut, pulls open, and prints without supports.
+                closed.Box(W / 2 - tab, -2.3, top - 11.5, W / 2 + tab, -0.9, top + lidTop)
+                      .Box(W / 2 - tab, -2.3, top, W / 2 + tab, 0.5, top + lidTop)
+                      .AlongX(W / 2 - tab, W / 2 + tab, (-1, top - 11.5), (-0.8, top - 11.5), (-0.2, top - 10.6), (-0.2, top - 10.2), (-0.9, top - 9.5), (-1, top - 9.5))
+                      .AlongX(W / 2 - tab, W / 2 + tab, (-4.3, top - 13), (-0.9, top - 13), (-0.9, top - 11.3), (-2.3, top - 11.3));   // a lip for a fingernail
+                box.AlongX(W / 2 - tab - 1, W / 2 + tab + 1, (0.2, top - 9.9), (0, top - 9.9), (-0.7, top - 9.2), (-0.7, top - 8.8), (0, top - 7.6), (0.2, top - 7.6));
+            }
             var n = W >= 80 ? 7 : 5;
             const double margin = 3;
             var seg = (W - 2 * margin - (n - 1) * gap) / n;
@@ -343,6 +361,62 @@ public static class Generators
         {
             // Printed upside down, so the label is cut into the lid's top face, mirrored to read right way up: here it
             // simply stands on the box's front instead (always readable, no supports).
+            // Under a latch there is less room.
+            var room = latch ? h - 13 : h;
+            var cap = Math.Min(10, room * (latch ? 0.7 : 0.4));
+            var (lw, _) = TextMesh.Measure(label, cap, font);
+            if (lw > W - 6) cap *= (W - 6) / lw;
+            var (tw, _) = TextMesh.Measure(label, cap, font);
+            var text = new Mesh();
+            text.AddTextFront(label, (W - tw) / 2, floor + (room - cap) / 2, cap, font);
+            if (twoColors) parts.Add(new("label", text, 2, "box")); else parts[0] = new("box", box.Merge(text), 1, "box");
+        }
+        parts.Add(new("lid", lid, 1, "lid"));
+        return parts;
+    }
+
+    /// <summary>The least height inside for a lid with a latch.</summary>
+    public const double LatchLeast = 18;
+
+    static void BoxDividers(Mesh box, double x, double y, double w, double d, int across, int back, double z0, double z1)
+    {
+        const double thick = 1.2;
+        if (across < 1 || back < 1 || (w - (across - 1) * thick) / across < 8 || (d - (back - 1) * thick) / back < 8)
+            throw new InvalidOperationException("Those compartments are under 8 mm wide; use fewer.");
+        // Into the walls and the floor a little, so it is all one piece.
+        for (var i = 1; i < across; i++) { var at = x + w * i / across; box.Box(at - thick / 2, y - 0.2, z0 - 0.2, at + thick / 2, y + d + 0.2, z1); }
+        for (var i = 1; i < back; i++) { var at = y + d * i / back; box.Box(x - 0.2, at - thick / 2, z0 - 0.2, x + w + 0.2, at + thick / 2, z1); }
+    }
+
+    /// <summary>
+    /// A box whose lid slides in from the front, held down by the sloped sides of its groove. Nothing needs supports:
+    /// the slopes are 45°. The lid prints beside it, wide side down.
+    /// </summary>
+    public static List<GeneratedPart> SlidingBox(double w, double d, double h, string label, string font, bool twoColors, int across = 1, int back = 1)
+    {
+        // The groove is 1.8 mm into 3.4 mm walls; the lid is 0.25 mm smaller all round.
+        const double wall = 3.4, floor = 2, into = 1.8, high = 2.6, play = 0.25;
+        double W = w + 2 * wall, D = d + 2 * wall, sill = floor + h, top = sill + high;
+        var box = new Mesh().Box(0, 0, 0, W, D, floor).Box(0, 0, 0, W, wall, sill).Box(0, D - wall, 0, W, D, top);
+        // Left side: up the outside, over the top, down the groove's slope, and out again to the inside. In (z, x), along y.
+        List<(double Z, double X)> side = [(0, 0), (top, 0), (top, wall + 0.2), (sill + 0.6, wall - into), (sill, wall - into), (sill, wall), (0, wall)];
+        Mesh Side(bool right)
+        {
+            var flat = new Mesh().Upright(side.Select(p => (p.Z, right ? W - p.X : p.X)).ToList(), [], 0, D);
+            return flat.Turned((z, x, y) => (x, y, z));
+        }
+        box.Merge(Side(false)).Merge(Side(true));
+        BoxDividers(box, wall, wall, w, d, across, back, floor, sill - 0.3);
+
+        // The lid: as long as from the front to the back wall, wide side down, with ridges for a thumb.
+        double L = D - wall - play, x0 = wall - into + play, x1 = wall + 0.2 + play * 1.4;
+        List<(double Z, double X)> section = [(0, x0), (0, W - x0), (0.6 - play, W - x0), (high - play, W - x1), (high - play, x1), (0.6 - play, x0)];
+        var lid = new Mesh().Upright(section, [], 0, L).Turned((z, x, y) => (x, y, z));
+        var grip = Math.Min(14, (W - 2 * x1) / 2 - 3);
+        for (var i = 0; i < 3; i++) lid.AlongX(W / 2 - grip, W / 2 + grip, (5 + i * 3, high - play - 0.2), (6.6 + i * 3, high - play - 0.2), (6.6 + i * 3, high - play + 0.2), (5.8 + i * 3, high - play + 1), (5 + i * 3, high - play + 0.2));
+        var parts = new List<GeneratedPart> { new("box", box, 1, "box") };
+        if (label.Trim().Length > 0)
+        {
             var cap = Math.Min(10, h * 0.4);
             var (lw, _) = TextMesh.Measure(label, cap, font);
             if (lw > W - 6) cap *= (W - 6) / lw;

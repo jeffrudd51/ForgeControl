@@ -225,7 +225,7 @@ public static class PhoneSlicer
     /// <summary>Starts the slice (it runs on). Null, or why it can't start.</summary>
     public static string? Start(PhoneSliceStart r, string? who)
     {
-        if (_state is "empty") return "Choose a model first.";
+        if (_state is "empty" || _kind == "make") return "Choose a model first.";
         if (Busy) return "It's slicing already.";
         if (TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer) is not { } printer) return $"There's no printer called {r.Printer}.";
         if (SlicerProfiles.Exe is null) return $"{SlicerProfiles.SlicerName} isn't set up on the server.";
@@ -249,6 +249,42 @@ public static class PhoneSlicer
         Changed();
         _ = RunAsync(printer, r, cts);
         return null;
+    }
+
+    /// <summary>Something made on the phone (<see cref="PhoneMaker"/>): sliced by <paramref name="slice"/>, then shown and saved like any slice.</summary>
+    public static string? StartMade(string title, string printer, string process, string? who, Func<IProgress<string>, CancellationToken, Task<GeneratedPrint>> slice)
+    {
+        if (Busy) return "A slice is running. Stop it or wait for it first.";
+        Reset();
+        var cts = _cts = new CancellationTokenSource();
+        (_kind, _name, _file, _printer, _process, _state, _status) = ("make", title, title, printer, process, "slicing", "Making the model…");
+        Log.Info($"Phone ({who}): making \"{title}\" for {printer}, \"{process}\"");
+        Changed();
+        _ = RunMadeAsync(title, slice, cts);
+        return null;
+    }
+
+    static async Task RunMadeAsync(string title, Func<IProgress<string>, CancellationToken, Task<GeneratedPrint>> slice, CancellationTokenSource cts)
+    {
+        try
+        {
+            var made = await slice(new Progress<string>(s => { if (_cts == cts) { _status = s; Changed(); } }), cts.Token);
+            var plates = await Task.Run(() => PlateImporter.Read([made.Gcode]), cts.Token);
+            if (plates.Count == 0) throw new InvalidOperationException("The slicer made no plates.");
+            if (_cts != cts) return;
+            (_plates, _project, _state, _status) = (plates, made.Project, "sliced", "");
+        }
+        catch (Exception e)
+        {
+            if (_cts != cts) return;
+            if (e is not OperationCanceledException) Log.Warn($"Phone: couldn't make \"{title}\"", e);
+            (_state, _status, _error) = ("failed", "", e is OperationCanceledException ? "Stopped." : e.Message);
+        }
+        finally
+        {
+            if (_cts == cts) { _cts = null; Changed(); }
+            cts.Dispose();
+        }
     }
 
     /// <summary>A project sliced for the phone, with each known head's real nozzle (Job 13's per-head path).</summary>
@@ -362,7 +398,7 @@ public static class PhoneSlicer
         if (_state != "sliced" || _plates.Count == 0) throw new InvalidOperationException("There's nothing sliced to save.");
         if (_saved != null) throw new InvalidOperationException("It's in the Library already.");
         var plates = _plates;
-        var notes = $"Sliced on the server from the phone: {_printer}, \"{_process}\".";
+        var notes = $"{(_kind == "make" ? "Made" : "Sliced")} on the server from the phone: {_printer}, \"{_process}\".";
         ProjectInfo project;
         if (r.AddToSource && _source != null)
         {

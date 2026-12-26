@@ -59,7 +59,8 @@ public class GeneratorWindowLayoutTests
                             if (right > fields.ActualWidth + 0.5) wrong.Add($"{kind} at {w}: \"{t.Text}\" ends at {right:0} of {fields.ActualWidth:0}");
                         }
                         if (Environment.GetEnvironmentVariable("FORGECONTROL_UI_SHOTS") is { Length: > 0 }
-                            && (kind is GeneratorKind.ColorLithophane or GeneratorKind.Lithophane))
+                            && (kind is GeneratorKind.ColorLithophane or GeneratorKind.Lithophane or GeneratorKind.City or GeneratorKind.Terrain or GeneratorKind.Logo or
+                                GeneratorKind.NameSign or GeneratorKind.ToolTray or GeneratorKind.CookieCutter or GeneratorKind.Drawer or GeneratorKind.Box or GeneratorKind.Hook))
                         {
                             var bmp = new RenderTargetBitmap((int)w, (int)h, 96, 96, PixelFormats.Pbgra32);
                             bmp.Render(host);

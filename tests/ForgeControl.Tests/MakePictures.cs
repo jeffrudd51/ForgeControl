@@ -20,17 +20,38 @@ public class MakePictures
                        Func<double, double, double, (double R, double G, double B)?>? Paint = null);
 
     static readonly (double, double, double) Orange = (0.93, 0.36, 0.13), White = (0.92, 0.92, 0.90), Blue = (0.16, 0.42, 0.78),
-        Teal = (0.10, 0.58, 0.55), Pink = (0.90, 0.36, 0.52), Grey = (0.40, 0.43, 0.48), Yellow = (0.96, 0.72, 0.12);
+        Teal = (0.10, 0.58, 0.55), Pink = (0.90, 0.36, 0.52), Grey = (0.40, 0.43, 0.48), Yellow = (0.96, 0.72, 0.12), Green = (0.30, 0.62, 0.28), Rock = (0.60, 0.50, 0.40);
 
     [Fact]
-    public void Draw_the_pictures_from_the_real_models()
+    public async Task Draw_the_pictures_from_the_real_models()
     {
         var folder = Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_PICTURES");
         if (string.IsNullOrEmpty(folder)) return;
         const string font = "Segoe UI";
 
+        // The badge drawn in the tests stands in for a logo; each part in the color it was drawn in.
+        var badge = PictureShapes.Read(NewToolsTests.Badge(1200), 4, true);
+        static List<Part> InColor(Signs.Made made, params (double, double, double)[] colors)
+        {
+            var used = made.Parts.Select(p => p.Filament).Distinct().Order().ToList();
+            return made.Parts.Select(p => new Part(p.Mesh, colors.Length > 0 ? colors[used.IndexOf(p.Filament)]
+                : (made.Look[used.IndexOf(p.Filament)].R / 255.0, made.Look[used.IndexOf(p.Filament)].G / 255.0, made.Look[used.IndexOf(p.Filament)].B / 255.0))).ToList();
+        }
         var plate = Generators.NamePlate("FORGE", "CONTROL", font, 14, true, true);
         Save(folder, "make-nameplate.jpg", Scene([new(plate[0].Mesh, Blue), new(plate[1].Mesh, White)], yaw: -8, pitch: 56));
+        Save(folder, "make-logo.jpg", Scene(InColor(Signs.Make(new(badge, 90, Shape: "follow", Margin: 3, Thick: 4, Raise: 1.2, Colors: 4))), yaw: -12, pitch: 52));
+        Save(folder, "make-namesign.jpg", Scene(InColor(Signs.Make(new(null, 0, "Forge", "", "Segoe Script", 40, "follow", 7, Thick: 5, Raise: 6, Middle: true, MiddleHigh: 2.5, Colors: 3)), (0.13, 0.17, 0.25), White, Orange), yaw: -10, pitch: 56));
+        {
+            var tool = ToolTray.Make(ToolTray.Read(NewToolsTests.ToolPhoto(), "letter", 50), new()).Parts[0].Mesh;
+            Save(folder, "make-tool.jpg", Scene([new(tool, Teal)], yaw: -28, pitch: 46));
+            var vase = Vases.Make(new("twist", "belly", 90, 150))[0].Mesh;
+            var facets = Vases.Make(new("crystal", "tulip", 70, 95))[0].Mesh;
+            Save(folder, "make-vase.jpg", Scene([new(vase, Teal, Smooth: true), new(Map(facets, (x, y, z) => (x + 88, y - 22, z)), Orange)], yaw: -14, pitch: 20));
+            // As they hang: the print's height is the width along the wall.
+            static Mesh Hung(Mesh m, double at) => Map(m, (x, y, z) => (at + z, -x, y));
+            Save(folder, "make-hook.jpg", Scene([new(Hung(WallHooks.Make(new("hook", 50, 20))[0].Mesh, 0), Orange), new(Hung(WallHooks.Make(new("coat", 60, 20))[0].Mesh, 48), Teal),
+                new(Hung(WallHooks.Make(new("bracket", 110, 25))[0].Mesh, 100), Grey)], yaw: 42, pitch: 18));
+        }
 
         // The lid is made upside down: turned over here, and set down leaning half off the box.
         var box = Generators.Box(60, 40, 30, "FORGE", font, true);
@@ -38,11 +59,11 @@ public class MakePictures
         lid = Map(lid, (x, y, z) => (x + 12, y + 9, z + 36));
         Save(folder, "make-box.jpg", Scene([new(box[0].Mesh, Teal), new(box[1].Mesh, White), new(lid, Teal)], yaw: -30, pitch: 28));
 
-        var key = Makers.Keyring("FORGE", font, 10);
-        Save(folder, "make-keyring.jpg", Scene([new(key[0].Mesh, Orange)], yaw: -24, pitch: 46));
+        Save(folder, "make-keyring.jpg", Scene(InColor(Signs.Make(new(badge, 26, "FORGE", "", font, 11, "pill", 5, Loop: true, Thick: 2.4, Colors: 4))), yaw: -20, pitch: 50));
 
-        var cutter = Makers.CookieCutter("heart", 80, 1.2, 20);
-        Save(folder, "make-cutter.jpg", Scene([new(cutter[0].Mesh, Pink)], yaw: -20, pitch: 44));
+        // The cutter behind, the stamp in front of it.
+        var cutter = CookieCutters.Make(PictureShapes.Read(NewToolsTests.Bear(), 4, true), new(80)).Parts;
+        Save(folder, "make-cutter.jpg", Scene([new(Map(cutter[0].Mesh, (x, y, z) => (x, y + 34, z)), Pink), new(Map(cutter[1].Mesh, (x, y, z) => (x - 38, y - 44, z)), White)], yaw: -14, pitch: 46));
 
         var words = TextOnModel.Place(Cup(), "FORGE", font, 11.5, true, -TextMesh.Measure("FORGE", 11.5, font).Width / 2, 42, 1.6, true);
         Save(folder, "make-words.jpg", Scene(words.Select(p => new Part(p.Mesh, p.Filament == 1 ? Grey : Yellow)).ToList(), yaw: -16, pitch: 24));
@@ -55,7 +76,7 @@ public class MakePictures
             new(Moved(Organizers.Bin(new(1, 1, 6, Label: true))[0].Mesh, 84.25, 42.25, 0.2), Blue)], yaw: -28, pitch: 38));
 
         var tray = Organizers.Plan(380, 250);
-        var trays = new[] { 0, 1 }.Select(i => new Part(Moved(Organizers.Tray(tray, 45, i == 0 ? 3 : 2, i == 0 ? 2 : 3)[0].Mesh, i * (tray.TrayWide + 0.6), 0, 0), i == 0 ? Teal : Yellow));
+        var trays = new[] { 0, 1 }.Select(i => new Part(Moved(Organizers.Tray(tray, 45, Organizers.Rows(i == 0 ? "1, 4" : "1x2, 2, 3"), i == 0)[0].Mesh, i * (tray.TrayWide + 0.6), 0, 0), i == 0 ? Teal : Yellow));
         Save(folder, "make-drawer.jpg", Scene(trays.ToList(), yaw: -18, pitch: 48));
 
         var sign = QrSigns.QrSign("https://github.com/jeffrudd51/ForgeControl", "FORGE CONTROL", font, 90, true);
@@ -116,10 +137,10 @@ public class MakePictures
             var at = Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_AT")!.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             var area = CityMap.Parse(File.ReadAllText(map), "", at[0], at[1], at[2]);
             var took = System.Diagnostics.Stopwatch.StartNew();
-            var city = CityMap.Make(area, new(150, at[2], 1, false, "", font, true));
+            var city = CityMap.Make(area, new(150, at[2], 1, false, "", font, false, true));
             Console.WriteLine($"{area.Buildings.Count} buildings, {area.Streets.Count} streets, {city.Sum(p => p.Mesh.Triangles)} triangles, {took.ElapsedMilliseconds} ms");
             foreach (var p in city) p.Mesh.WriteStl(Path.Combine(Path.GetDirectoryName(map)!, p.Name + ".stl"));
-            Save(folder, "make-city.jpg", Scene([new(city[0].Mesh, White), new(city[1].Mesh, Blue)], yaw: -32, pitch: 36));
+            Save(folder, "make-city.jpg", Scene(city.Select(p => new Part(p.Mesh, p.Name switch { "map" => White, "streets" => Grey, "water" => Blue, _ => Green })).ToList(), yaw: -32, pitch: 36));
         }
 
         // Filament painting: the anvil photo (or our own anvil scene when no photo is given) with the layered model.
@@ -198,10 +219,17 @@ public class MakePictures
             var at = where.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             landArea = Terrain.FromSavedTiles(tiles, at[0], at[1], at[2], "Terrain");
         }
-        var landHeights = landArea.Elevations.Cast<double>().ToList();
-        var land = Terrain.Make(landArea, new Terrain.Spec(110, landArea.Km, 1.4, false, "", font, Terrain.SecondColor.Snow,
-            ContourEvery: 100, SnowAbove: (landHeights.Min() + landHeights.Max()) * 0.62));
-        Save(folder, "make-terrain.jpg", Scene(land.Select(p => new Part(p.Mesh, p.Filament == 2 ? White : (0.44, 0.54, 0.40))).ToList(), yaw: -22, pitch: 38));
+        // FORGECONTROL_MAKE_LAND ("latitude,longitude,km") gets a real place from the map servers, with its colours.
+        if (Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_LAND") is { Length: > 0 } place)
+        {
+            var at = place.Split(',');
+            landArea = await Terrain.FetchAsync(at[0] + "," + at[1], double.Parse(at[2], System.Globalization.CultureInfo.InvariantCulture), null, CancellationToken.None);
+        }
+        var landSpec = new Terrain.Spec(150, landArea.Km, 1.3, false, "", font, Terrain.SecondColor.Land);
+        var ground = Terrain.Make(landArea, landSpec)[0].Mesh;
+        var landPaint = Terrain.Paint(ground, landArea, landSpec, out var covers);
+        Save(folder, "make-terrain.jpg", Scene(Terrain.ByFilament(ground, landPaint).Select(x => new Part(x.Mesh, covers[x.Filament - 1] switch
+            { Terrain.Cover.Green => Green, Terrain.Cover.Water => Blue, Terrain.Cover.Snow => White, _ => Rock })).ToList(), yaw: -22, pitch: 38));
 
         var photo = Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_PHOTO");
         var stl = Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_STL");
@@ -244,7 +272,9 @@ public class MakePictures
                           + 60 * Math.Sin(u * 11) * Math.Cos(v * 8) + 45 * Math.Sin((u + v) * 17);
                 e[r, c] = 280 + Math.Max(0, hills);
             }
-        return new Terrain.Area("Forge hills", 45, 0, 12, e);
+        var covers = new Terrain.Cover[n, n];
+        for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) covers[r, c] = e[r, c] > 460 ? Terrain.Cover.Snow : e[r, c] > 281 ? Terrain.Cover.Green : Terrain.Cover.Water;
+        return new Terrain.Area("Forge hills", 45, 0, 12, e) { Covers = covers };
     }
 
     static List<Part> Anvil()

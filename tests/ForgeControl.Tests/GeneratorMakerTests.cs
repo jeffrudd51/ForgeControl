@@ -19,6 +19,8 @@ public class GeneratorMakerTests
         GeneratorKind.Photo => "Choose a photo first.",
         GeneratorKind.Lithophane => "Choose a photo first.",
         GeneratorKind.Words => "Choose a model first.",
+        GeneratorKind.Logo => "Choose a picture first.",
+        GeneratorKind.ToolTray => "Choose a photo first.",
         GeneratorKind.QrSign => "Type the network's name.",
         GeneratorKind.City => "Type a place and click Get the map.",
         GeneratorKind.Terrain => "Type a place and click Get the map.",

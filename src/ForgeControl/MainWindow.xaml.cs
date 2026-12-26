@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -249,6 +249,12 @@ public partial class MainWindow : Window
         {
             var low = App.Spools?.All.Where(s => s.Low).ToList().Count(s => Show("spool:" + s.Code)) ?? 0;
             if (low > 0) items.Add(($"{low} spool{(low == 1 ? "" : "s")} running low", "spools"));
+            if (App.Care?.View(now) is { } care)
+                foreach (var c in care)
+                {
+                    var due = c.Rows.Where(r => r.Due).ToList().Count(r => Show($"care:{c.Name}:{r.Key}"));
+                    if (due > 0) items.Add(($"{c.Name}: {due} care job{(due == 1 ? "" : "s")} due", "care"));
+                }
             if (BackupRunner.Attention(App.Settings, now) is { } backup && Show(AttentionDismissals.BackupKey(backup))) items.Add((backup, "backup"));
             if (FreeSpace() is { } free and < 5 && Show("disk")) items.Add(($"The Library disk has {free:0.#} GB free", "settings"));
         }
@@ -267,6 +273,7 @@ public partial class MainWindow : Window
                 ToolTip = go switch
                 {
                     "spools" => "Open the Spools tab",
+                    "care" => "Open Printer care in the Stats tab",
                     "backup" or "settings" => "Open Settings",
                     _ => "Show the printers",
                 },
@@ -274,6 +281,7 @@ public partial class MainWindow : Window
             button.Click += (_, _) =>
             {
                 if (go == "spools") SpoolsTab.IsChecked = true;
+                else if (go == "care") { StatsTab.IsChecked = true; Stats.ShowCare(); }
                 else if (go is "backup" or "settings") SettingsRequested?.Invoke();
                 else ShowPrinters();
             };
@@ -282,6 +290,9 @@ public partial class MainWindow : Window
         // Not over the slicer: it needs the room, and the Printers tab shows the same.
         AttentionBar.Visibility = items.Count > 0 && !SlicerShown ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>A care job was marked done: its item leaves the bar straight away.</summary>
+    public void CareChanged() => ShowAttention();
 
     /// <summary>The items on the bar now, by key.</summary>
     readonly List<string> _attentionShown = new();
@@ -919,10 +930,11 @@ public partial class MainWindow : Window
         }
         // The generator windows that are offered: built, laid out and closed (no photo or model is loaded).
         foreach (var kind in FeatureSwitch.MakeSomething
-                     ? new[] { GeneratorKind.Swatch, GeneratorKind.Photo, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter,
+                     ? new[] { GeneratorKind.Swatch, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter,
                              GeneratorKind.Gridfinity, GeneratorKind.Drawer, GeneratorKind.QrSign, GeneratorKind.City, GeneratorKind.Terrain,
               GeneratorKind.Spool, GeneratorKind.Fasteners, GeneratorKind.Jar, GeneratorKind.Gear, GeneratorKind.Puzzle, GeneratorKind.Painting, GeneratorKind.Handle,
-                             GeneratorKind.ColorLithophane, GeneratorKind.ColorPhoto }
+                             GeneratorKind.ColorLithophane, GeneratorKind.ColorPhoto, GeneratorKind.NamePlate, GeneratorKind.Box, GeneratorKind.Logo,
+                             GeneratorKind.NameSign, GeneratorKind.ToolTray, GeneratorKind.Vase, GeneratorKind.Hook }
                      : new[] { GeneratorKind.Swatch })
         {
             var g = new GeneratorWindow(kind)

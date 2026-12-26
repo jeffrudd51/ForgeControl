@@ -154,6 +154,51 @@ public static class Slicer3mf
         Save(zip, "Metadata/model_settings.config", doc);
     }
 
+    /// <summary>
+    /// Paints the project's copy of a mesh as the slicer's colour painting does: <paramref name="paint"/> has a filament
+    /// for each of its triangles. The slicer may have moved the mesh and put its triangles in another order, so each
+    /// one is found by where it is.
+    /// </summary>
+    public static void Paint(string file, Mesh mesh, IReadOnlyList<int> paint)
+    {
+        static (long, long, long) Key(double x, double y, double z) => ((long)Math.Round(x * 100), (long)Math.Round(y * 100), (long)Math.Round(z * 100));
+        double Low(Func<(float X, float Y, float Z), float> of) => mesh.Faces.Min(t => Math.Min(of(t[0]), Math.Min(of(t[1]), of(t[2]))));
+        var (mx, my, mz) = (Low(v => v.X), Low(v => v.Y), Low(v => v.Z));
+        var colors = new Dictionary<(long, long, long), int>();
+        for (var i = 0; i < paint.Count; i++)
+        {
+            var t = mesh.Faces[i];
+            if (paint[i] > 1) colors[Key((t[0].X + t[1].X + t[2].X) / 3.0 - mx, (t[0].Y + t[1].Y + t[2].Y) / 3.0 - my, (t[0].Z + t[1].Z + t[2].Z) / 3.0 - mz)] = paint[i];
+        }
+        if (colors.Count == 0) return;
+        using var zip = ZipFile.Open(file, ZipArchiveMode.Update);
+        foreach (var entry in zip.Entries.Where(e => e.FullName.EndsWith(".model", StringComparison.OrdinalIgnoreCase)).Select(e => e.FullName).ToList())
+        {
+            var doc = Load(zip, entry);
+            var found = doc.Descendants(Core + "mesh").FirstOrDefault(m => Math.Abs(m.Element(Core + "triangles")!.Elements().Count() - mesh.Triangles) <= mesh.Triangles / 50);
+            if (found == null) continue;
+            double N(XElement e, string a) => double.Parse(e.Attribute(a)!.Value, CultureInfo.InvariantCulture);
+            var v = found.Element(Core + "vertices")!.Elements().Select(e => (X: N(e, "x"), Y: N(e, "y"), Z: N(e, "z"))).ToList();
+            var (x0, y0, z0) = (v.Min(p => p.X), v.Min(p => p.Y), v.Min(p => p.Z));
+            var painted = 0;
+            foreach (var t in found.Element(Core + "triangles")!.Elements())
+            {
+                var (a, b, c) = (v[(int)N(t, "v1")], v[(int)N(t, "v2")], v[(int)N(t, "v3")]);
+                var (kx, ky, kz) = Key((a.X + b.X + c.X) / 3 - x0, (a.Y + b.Y + c.Y) / 3 - y0, (a.Z + b.Z + c.Z) / 3 - z0);
+                // Rounded in the file: it may be a hundredth off.
+                var color = 0;
+                for (var i = 0; i < 27 && color == 0; i++) colors.TryGetValue((kx + (i + 1) % 3 - 1, ky + (i / 3 + 1) % 3 - 1, kz + (i / 9 + 1) % 3 - 1), out color);
+                if (color <= 1) continue;
+                t.SetAttributeValue("paint_color", PictureColors.PaintCode(color));
+                painted++;
+            }
+            if (painted < colors.Count * 0.95) throw new InvalidDataException($"Only {painted} of {colors.Count} painted triangles were found in the project.");
+            Save(zip, entry, doc);
+            return;
+        }
+        throw new InvalidDataException("The model to paint isn't in the project.");
+    }
+
     static void SetMeta(XElement e, string key, string value)
     {
         var md = e.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == key);

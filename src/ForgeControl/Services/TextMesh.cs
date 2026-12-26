@@ -95,6 +95,20 @@ public static class TextMesh
         return boxes;
     }
 
+    /// <summary>
+    /// The text filled in on a grid of <paramref name="cell"/> mm squares, row 0 at the bottom, trimmed to the ink: for
+    /// shapes that follow the letters (<see cref="Field"/>).
+    /// </summary>
+    public static (bool[] On, int W, int H) Mask(string text, double capHeightMm, string font, double cell, bool bold = true)
+    {
+        var (rows, w, h) = OnSta(() => Rasterize(text, capHeightMm / (cell * CellsPerMm), font, bold));
+        var on = new bool[w * h];
+        for (var r = 0; r < h; r++)
+            foreach (var (s, e) in rows[r])
+                for (var c = s; c < e; c++) on[(h - 1 - r) * w + c] = true;
+        return (on, w, h);
+    }
+
     internal static Geometry Geometry(string text, double capHeightMm, string font, bool bold)
     {
         var typeface = new Typeface(new FontFamily(font), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);

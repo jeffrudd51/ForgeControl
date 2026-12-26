@@ -104,6 +104,9 @@
                             <CheckBox Content="The printer or ACE reports a problem" IsChecked="{Binding Problems}"/>
                             <CheckBox Content="A printer goes offline mid-print (and comes back)" IsChecked="{Binding Offline}"/>
                             <CheckBox Content="The first layer is done (with a camera snapshot)" IsChecked="{Binding FirstLayer}"/>
+                            <CheckBox Content="Claude sees something wrong with the first layer" IsChecked="{Binding CheckFirstLayer}"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="28,0,0,0"
+                                       Text="Sends the camera's pictures of each finished first layer to Claude, through Claude Code on the PC that runs ForgeControl. It never stops a print, and stays quiet when the camera can't show it."/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

@@ -49,12 +49,27 @@ public partial class StatsView : UserControl
     Brush Baseline => Frozen(IsDark ? "#4a4a47" : "#c3c2b7");
     static Brush Frozen(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
 
+    void Page_Changed(object sender, RoutedEventArgs e)
+    {
+        if (Journal == null || Care == null || Numbers == null) return;   // still being built
+        Numbers.Visibility = NumbersPage.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        Journal.Visibility = JournalPage.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        Care.Visibility = CarePage.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (IsLoaded || sender != NumbersPage) Reload();
+    }
+
+    /// <summary>Opens on printer care (the "Needs attention" bar) or the journal.</summary>
+    public void ShowCare() => CarePage.IsChecked = true;
+    public void ShowJournal() => JournalPage.IsChecked = true;
+
     void Range_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) Reload(); }
     void Refresh_Click(object sender, RoutedEventArgs e) => Reload();
 
     /// <summary>Reads every printer's history and the Gallery for the chosen range, then draws everything.</summary>
     public async void Reload()
     {
+        if (JournalPage.IsChecked == true) { Journal.Reload(); return; }
+        if (CarePage.IsChecked == true) { Care.Reload(); return; }
         var days = int.Parse((string)((ComboBoxItem)RangeBox.SelectedItem).Tag);
         _since = days > 0 ? DateTime.Today.AddDays(-days + 1) : null;
         var ticket = ++_loading;

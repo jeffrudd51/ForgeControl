@@ -174,6 +174,17 @@ public static class HubClient
 
     // ---- spools ---------------------------------------------------------------------------------
     public static Task<List<HumiditySeries>> HumidityAsync(int days) => SendAsync<List<HumiditySeries>>(HttpMethod.Get, $"/api/humidity?days={days}");
+    public static Task<JournalPage> JournalAsync(string? filament, string? show, int skip, int take) =>
+        SendAsync<JournalPage>(HttpMethod.Get, $"/api/journal?skip={skip}&take={take}{(filament != null ? "&filament=" + Seg(filament) : "")}{(show != null ? "&show=" + Seg(show) : "")}");
+    public static async Task<byte[]?> JournalPictureAsync(string id, bool first)
+    {
+        var r = await GetAsync($"/api/journal/picture?id={Seg(id)}&first={(first ? "true" : "false")}");
+        return r.IsSuccessStatusCode ? await r.Content.ReadAsByteArrayAsync() : null;
+    }
+    public static Task<SaveReply> EditJournalAsync(JournalEdit e) => PostAsync<SaveReply>("/api/journal/edit", e);
+    public static Task<List<CarePrinter>> CareAsync() => SendAsync<List<CarePrinter>>(HttpMethod.Get, "/api/care");
+    public static Task<SaveReply> EditCareAsync(CareEdit e) => PostAsync<SaveReply>("/api/care/edit", e);
+    public static Task<ShopList> ShoppingAsync() => SendAsync<ShopList>(HttpMethod.Get, "/api/shopping");
     public static Task<List<SpoolRecord>> SpoolsAsync() => SendAsync<List<SpoolRecord>>(HttpMethod.Get, "/api/spools");
     public static Task<SaveReply> EditSpoolAsync(SpoolEdit e) => PostAsync<SaveReply>("/api/spools/edit", e);
     public static Task SpoolSizeAsync(string code, int size) => PostAsync<SaveReply>("/api/spools/size", new SpoolEdit(code, "size", Size: size));

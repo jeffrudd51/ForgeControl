@@ -60,6 +60,7 @@ public static class PhoneServer
     public static void Map(WebApplication app, AppSettings s)
     {
         app.MapGet(PagePath, () => Results.Content(PhonePage.Html, "text/html; charset=utf-8"));
+        app.MapGet(WallPage.Path, () => Results.Content(WallPage.Html, "text/html; charset=utf-8"));
         app.MapGet("/phone/icon.png", () => Results.File(Icon.Value, "image/png"));
         // Made on the UI thread (WPF drawing), once.
         foreach (var path in TouchIconPaths)
@@ -167,6 +168,30 @@ public static class PhoneServer
             }
             catch (Exception e) { return Results.Json(new HubError(e.Message), statusCode: 409); }
         });
+
+        // Fix my print: a journal's print goes to the Claude chat with its real settings and the phone's photos.
+        app.MapPost("/api/phone/fix", (PhoneFixRequest r, HttpContext ctx) => Ui<IResult>(() =>
+            FixPrint.FromPhone(r, App.Journal, Who(ctx)) is { } why ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneChat.View())));
+
+        // Make something on the phone: the choices, the tool's photo, a picture of it as it changes, then the slice.
+        app.MapGet("/api/phone/make/options", () => Ui(PhoneMaker.OptionsAsync).Unwrap());
+        app.MapPost("/api/phone/make/photo", async (HttpRequest req, HttpContext ctx) =>
+        {
+            try { return Results.Json(new SaveReply(await PhoneMaker.PhotoAsync(req.Body, ctx.RequestAborted), "")); }
+            catch (Exception e) { return Results.Json(new HubError(PlainError.Text(e)), statusCode: 400); }
+        });
+        app.MapPost("/api/phone/make/preview", async (PhoneMakeSpec r) =>
+        {
+            try
+            {
+                var colors = await Ui(() => PhoneMaker.Colors(r, TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer)));
+                return Results.Json(await Task.Run(() => PhoneMaker.Preview(r, colors)));
+            }
+            catch (Exception e) { return Results.Json(new HubError(PlainError.Text(e)), statusCode: 409); }
+        });
+        app.MapPost("/api/phone/make/start", (PhoneMakeSpec r, HttpContext ctx) => Ui<IResult>(() =>
+            PhoneMaker.Start(r, TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer), Who(ctx)) is { } why
+                ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneSlicer.View())));
 
         app.MapPost("/api/phone/action", (PhoneActionRequest r, HttpContext ctx) => Ui<IResult>(() =>
         {

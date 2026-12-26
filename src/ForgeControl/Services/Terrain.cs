@@ -7,30 +7,41 @@ using System.Windows.Media.Imaging;
 namespace ForgeControl.Services;
 
 /// <summary>
-/// A piece of real land with its hills: the ground is a height grid from Mapzen's free terrain tiles (Terrarium PNGs),
-/// scaled to the size asked, on a flat base. Contours can be raised every so many metres, and contours or everything
-/// above a height (snow) can print in a second colour on the second toolhead.
+/// A piece of real land with its hills: the ground is a height grid from the US Geological Survey where it has one (down
+/// to a metre in much of the US), else from Mapzen's free terrain tiles (Terrarium PNGs), scaled to the size asked, on a
+/// flat base. Contours can be raised every so many metres, and contours or everything above a height (snow) can print in
+/// a second colour; or the ground, the green, the water and the snow each in their own, painted on where the satellite
+/// saw them (<see cref="LandCover"/>).
 /// </summary>
 public static class Terrain
 {
     public const string Credit = "Elevation data: Mapzen Terrain Tiles (USGS, SRTM and others)";
-    public enum SecondColor { None, Contours, Snow }
+    public const string UsgsCredit = "Elevation data: US Geological Survey 3DEP";
+    public enum SecondColor { None, Contours, Snow, Land }
+    /// <summary>What the ground is, for <see cref="SecondColor.Land"/>, in the order of its colours.</summary>
+    public enum Cover : byte { Ground, Green, Water, Snow }
 
     /// <summary>The map round a place: <see cref="Elevations"/> is a square grid (row 0 north, column 0 west) over
     /// <see cref="Km"/> km of ground, in metres above sea level.</summary>
-    public sealed record Area(string Name, double Lat, double Lon, double Km, double[,] Elevations);
+    public sealed record Area(string Name, double Lat, double Lon, double Km, double[,] Elevations)
+    {
+        /// <summary>What covers the ground, over the same square; null when it couldn't be had.</summary>
+        public Cover[,]? Covers { get; init; }
+        public string Source { get; init; } = Credit;
+    }
 
     /// <summary>
     /// The model: <paramref name="Size"/> mm wide, showing <paramref name="Km"/> km across, heights times
     /// <paramref name="HeightScale"/>, on a base <paramref name="Base"/> mm thick. Contour lines are raised every
     /// <paramref name="ContourEvery"/> metres when that is above 0; with <paramref name="Second"/> the lines or the
-    /// ground above <paramref name="SnowAbove"/> metres print in filament 2.
+    /// ground above <paramref name="SnowAbove"/> metres print in filament 2. With <see cref="SecondColor.Land"/> the ground,
+    /// green, water and snow get a colour each (<see cref="Paint"/>), and SnowAbove adds snow to what the satellite saw.
     /// </summary>
     public sealed record Spec(double Size, double Km, double HeightScale, bool Round, string Words, string Font,
                               SecondColor Second = SecondColor.None, double Base = 3.0, double ContourEvery = 0, double SnowAbove = double.NaN);
 
-    const double PerDegree = 111_195, CellMm = 0.5, ContourRaised = 0.4, ContourWidth = 0.8, WaterLow = 0.6;
-    const int Samples = 385, MaxTiles = 4;
+    const double PerDegree = 111_195, CellMm = 0.4, ContourRaised = 0.4, ContourWidth = 0.8, WaterLow = 0.6;
+    const int Samples = 801, MaxTiles = 4;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
@@ -83,11 +94,125 @@ public static class Terrain
         }
         var w = TileWindow(lat, lon, km);
         status?.Report("Getting the height map…");
-        var bytes = new Dictionary<(int X, int Y), byte[]>();
+        var fetch = new Dictionary<(int X, int Y), Task<byte[]>>();
         for (var y = w.Y0; y <= w.Y1; y++)
             for (var x = w.X0; x <= w.X1; x++)
-                bytes[(x, y)] = await GetTileAsync(w.Zoom, x, y, download, status, ct);
-        return BuildArea(lat, lon, km, w.Zoom, place, (z, x, y) => bytes[(x, y)]);
+                fetch[(x, y)] = GetTileAsync(w.Zoom, x, y, download, status, ct);
+        await Task.WhenAll(fetch.Values);
+        var area = BuildArea(lat, lon, km, w.Zoom, place, (z, x, y) => fetch[(x, y)].Result);
+        if (download != null) return area;
+
+        double dLat = km * 1000 / 2 / PerDegree, dLon = dLat / Math.Max(0.1, Math.Cos(lat * Math.PI / 180));
+        if (InUsa(lat, lon))
+            try
+            {
+                status?.Report("Getting the sharper US heights…");
+                if (Sharpen(area.Elevations, await UsgsAsync(lat, lon, dLat, dLon, ct))) area = area with { Source = UsgsCredit };
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested) { Log.Warn("Terrain map: no heights from USGS, so the coarser ones", e); }
+        try
+        {
+            status?.Report("Getting what covers the ground…");
+            var covers = CoversOf(await LandCover.FetchAsync(lat, lon, dLat, dLon, Samples, ct), area.Elevations);
+            FlattenSea(area.Elevations, covers);
+            area = area with { Covers = covers };
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested) { Log.Warn("Terrain map: no land cover, so one color for the ground", e); }
+        return area;
+    }
+
+    /// <summary>The United States and its islands, roughly: outside them USGS is not asked.</summary>
+    static bool InUsa(double lat, double lon) =>
+        lat is > 24 and < 50 && lon is > -125.5 and < -66 || lat is > 51 && lon is < -129 || lat is > 18 and < 23 && lon is > -161 and < -154
+        || lat is > 17 and < 19 && lon is > -68 and < -64;
+
+    /// <summary>The US Geological Survey's heights over the area, the best it has there: a 32-bit TIFF, one value a point.</summary>
+    static async Task<float[]> UsgsAsync(double lat, double lon, double dLat, double dLon, CancellationToken ct)
+    {
+        // The grid's first and last points lie on the edges; a picture's lie half a pixel in.
+        double h = dLat * Samples / (Samples - 1), w = dLon * Samples / (Samples - 1);
+        var url = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?f=image&format=tiff&pixelType=F32" +
+                  "&interpolation=RSP_BilinearInterpolation&bboxSR=4326&imageSR=4326&adjustAspectRatio=false" +
+                  string.Format(Inv, "&size={0},{0}&bbox={1:0.########},{2:0.########},{3:0.########},{4:0.########}", Samples, lon - w, lat - h, lon + w, lat + h);
+        var bytes = await One(url, null, ct);
+        return Floats(bytes, Samples);
+    }
+
+    /// <summary>
+    /// The values in a plain 32-bit TIFF, <paramref name="n"/> points each way. USGS leaves out the squares with nothing in
+    /// them (the sea), which Windows' own reader doesn't take; they come back as NaN.
+    /// </summary>
+    internal static float[] Floats(byte[] b, int n)
+    {
+        if (b.Length < 8 || b[0] != 'I' || b[1] != 'I' || b[2] != 42) throw new InvalidDataException("The height map isn't a picture.");
+        var at = BitConverter.ToInt32(b, 4);
+        var tags = new Dictionary<int, (int Kind, int Count, int Where)>();
+        for (var i = 0; i < BitConverter.ToUInt16(b, at); i++)
+        {
+            var p = at + 2 + i * 12;
+            tags[BitConverter.ToUInt16(b, p)] = (BitConverter.ToUInt16(b, p + 2), BitConverter.ToInt32(b, p + 4), p + 8);
+        }
+        int[] Many(int tag)
+        {
+            if (!tags.TryGetValue(tag, out var t)) return [];
+            var size = t.Kind == 3 ? 2 : 4;
+            var from = t.Count * size <= 4 ? t.Where : BitConverter.ToInt32(b, t.Where);
+            return Enumerable.Range(0, t.Count).Select(i => size == 2 ? BitConverter.ToUInt16(b, from + i * 2) : BitConverter.ToInt32(b, from + i * 4)).ToArray();
+        }
+        int One(int tag, int without) => Many(tag) is [var v, ..] ? v : without;
+        if (One(256, 0) != n || One(257, 0) != n || One(258, 0) != 32 || One(259, 1) != 1 || One(339, 1) != 3 || One(277, 1) != 1)
+            throw new InvalidDataException("The height map has another layout.");
+        // Squares, or strips as wide as the picture.
+        int w = One(322, n), h = One(323, One(278, n)), across = (n + w - 1) / w;
+        var offsets = Many(tags.ContainsKey(324) ? 324 : 273);
+        var all = new float[n * n];
+        Array.Fill(all, float.NaN);
+        for (var k = 0; k < offsets.Length; k++)
+        {
+            if (offsets[k] == 0) continue;
+            int x0 = k % across * w, y0 = k / across * h;
+            for (var y = y0; y < Math.Min(y0 + h, n); y++)
+                Buffer.BlockCopy(b, offsets[k] + (y - y0) * w * 4, all, (y * n + x0) * 4, Math.Min(w, n - x0) * 4);
+        }
+        return all;
+    }
+
+    /// <summary>The sea is its surface, not its floor. Land below the sea stays as it is.</summary>
+    internal static void FlattenSea(double[,] heights, Cover[,] covers)
+    {
+        for (var r = 0; r < heights.GetLength(0); r++)
+            for (var c = 0; c < heights.GetLength(1); c++)
+                if (covers[r, c] == Cover.Water && heights[r, c] < 0) heights[r, c] = 0;
+    }
+
+    /// <summary>Puts the sharper heights in where there are any (none out at sea); false when there are next to none.</summary>
+    internal static bool Sharpen(double[,] grid, float[] sharp)
+    {
+        int n = grid.GetLength(0);
+        static bool Real(float v) => float.IsFinite(v) && v is > -500 and < 9000;
+        if (sharp.Count(Real) <= sharp.Length / 50) return false;
+        for (var r = 0; r < n; r++)
+            for (var c = 0; c < n; c++)
+                if (Real(sharp[r * n + c])) grid[r, c] = sharp[r * n + c];
+        return true;
+    }
+
+    /// <summary>The satellite's classes as the four colours: scrub, bare ground and towns are ground.</summary>
+    internal static Cover[,] CoversOf(byte[,] seen, double[,] heights)
+    {
+        int n = seen.GetLength(0);
+        var map = new Cover[n, n];
+        for (var r = 0; r < n; r++)
+            for (var c = 0; c < n; c++)
+                map[r, c] = seen[r, c] switch
+                {
+                    LandCover.Water => Cover.Water,
+                    0 => heights[r, c] <= 0.5 ? Cover.Water : Cover.Ground,   // not seen: far out at sea
+                    LandCover.Snow => Cover.Snow,
+                    LandCover.Trees or LandCover.Grass or LandCover.Crops or LandCover.Wetland or LandCover.Mangroves or LandCover.Moss => Cover.Green,
+                    _ => Cover.Ground,
+                };
+        return map;
     }
 
     /// <summary>A saved copy of terrarium tiles in <paramref name="folder"/>, named {zoom}_{x}_{y}.png: no network.</summary>
@@ -273,6 +398,8 @@ public static class Terrain
 
         var m = new Mesh();
         Mesh? second = null;
+        // A colour ends where its triangles do, so the big flat ones are cut along its edge.
+        var painter = s.Second == SecondColor.Land ? Painter(area, s) : null;
         if (!s.Round)
         {
             var top = new double[n, n];
@@ -282,7 +409,7 @@ public static class Terrain
                     var z = Z(raw[r, c]);
                     top[r, c] = s.Second == SecondColor.Snow ? Math.Min(z, snowZ) : z;
                 }
-            BuildGridMesh(m, top, x0, y0, cell, n);
+            BuildGridMesh(m, top, x0, y0, cell, n, painter == null ? null : (r, c) => (int)painter(x0 + (c + 0.5) * cell, y0 + (r + 0.5) * cell));
             if (s.Second == SecondColor.Snow)
             {
                 var snow = new Mesh();
@@ -310,8 +437,8 @@ public static class Terrain
         else
         {
             // A round plate: a polar grid, cut at the circle, so the edge is smooth.
-            int rings = Math.Clamp((int)Math.Round(half / 0.6), 8, 240);
-            int seg = Math.Clamp((int)Math.Round(2 * Math.PI * half / 0.9), 48, 420);
+            int rings = Math.Clamp((int)Math.Round(half / 0.5), 8, 240);
+            int seg = Math.Clamp((int)Math.Round(2 * Math.PI * half / 0.8), 48, 600);
             var vertices = new Dictionary<int, (double X, double Y, double Z)>();
             var topAll = new Dictionary<int, double>();
             int Id(int ring, int s) => ring == 0 ? 0 : 1 + (ring - 1) * seg + ((s % seg + seg) % seg);
@@ -373,7 +500,8 @@ public static class Terrain
         Mesh? contours = null;
         if (s.ContourEvery > 0)
         {
-            var target = s.Second == SecondColor.Contours ? (contours = new Mesh()) : m;
+            // On painted ground they are a part of their own, so they stay the ground's colour and stand out.
+            var target = s.Second is SecondColor.Contours or SecondColor.Land ? (contours = new Mesh()) : m;
             // The grid gives a piece of line per 0.5 mm square: joined into whole lines and straightened within 0.1 mm
             // (the line is 0.8 mm wide), a few long pieces each, instead of tens of thousands of tiny ones.
             foreach (var seg in Lines(Contours(raw, x0, y0, cell, s.ContourEvery), LineTol))
@@ -392,6 +520,7 @@ public static class Terrain
 
         // The name strip in front, like the city map's.
         double strip = 0, cap = 0, tw = 0, th = 0;
+        Mesh? name = null;
         var words = (s.Words ?? "").Trim();
         if (words.Length > 0)
         {
@@ -402,15 +531,136 @@ public static class Terrain
             strip = th + 6;
             double w = s.Round ? Math.Max(tw + 12, s.Size * 0.4) : s.Size;
             double back = s.Round ? -half + w * w / (4 * s.Size) + 4 : -half + 0.2;
-            m.Box(-w / 2, -half - strip, 0, w / 2, back, s.Base);
-            m.AddText(words, -tw / 2, -half - strip + 3, s.Base - 0.2, s.Base + 0.6, cap, s.Font);
+            var plate = painter == null ? m : name = new Mesh();
+            plate.Box(-w / 2, -half - strip, 0, w / 2, back, s.Base);
+            plate.AddText(words, -tw / 2, -half - strip + 3, s.Base - 0.2, s.Base + 0.6, cap, s.Font);
         }
 
         var parts = new List<GeneratedPart> { new("terrain", m, 1, "terrain") };
         if (s.Second == SecondColor.Snow && second is { Triangles: > 0 }) parts.Add(new("snow", second, 2, "terrain"));
         else if (s.Second == SecondColor.Contours && contours is { Triangles: > 0 }) parts.Add(new("contours", contours, 2, "terrain"));
+        else if (painter != null)
+        {
+            if (contours is { Triangles: > 0 }) parts.Add(new("contours", contours, 1, "terrain"));
+            if (name != null) parts.Add(new("name", name, 1, "terrain"));
+        }
         return parts;
     });
+
+    // ---- painted ground ----------------------------------------------------------------------------
+
+    /// <summary>
+    /// What the ground is at a point of the model. The satellite's squares become smooth shapes, and patches too small
+    /// to print well join what's round them.
+    /// </summary>
+    internal static Func<double, double, Cover> Painter(Area area, Spec s)
+    {
+        if (area.Covers is not { } covers) throw new InvalidOperationException("What covers the ground couldn't be found. Click Get the map again, or pick fewer colors.");
+        const double Cell = 0.4, Least = 4;   // mm, mm²
+        int n = (int)Math.Ceiling(s.Size / Cell), from = covers.GetLength(0), kinds = Enum.GetValues<Cover>().Length;
+        double step = s.Size / n, part = s.Km / area.Km;
+        var map = new byte[n, n];
+        for (var r = 0; r < n; r++)
+            for (var c = 0; c < n; c++)
+            {
+                double x = -s.Size / 2 + (c + 0.5) * step, y = -s.Size / 2 + (r + 0.5) * step;
+                int gx = (int)Math.Round((x / s.Size * part + 0.5) * (from - 1)), gy = (int)Math.Round((0.5 - y / s.Size * part) * (from - 1));
+                var kind = covers[Math.Clamp(gy, 0, from - 1), Math.Clamp(gx, 0, from - 1)];
+                if (kind != Cover.Water && At(area, s, x, y) > s.SnowAbove) kind = Cover.Snow;   // never, when it is NaN
+                map[r, c] = (byte)kind;
+            }
+        // Each kind blurred over at least one of the satellite's 10 m squares; the strongest at a point is what's there.
+        var radius = Math.Max(1, (int)Math.Round(Math.Max(0.5, 10 / (s.Km * 1000) * s.Size * 0.8) / step));
+        var best = new float[n, n];
+        var smooth = new byte[n, n];
+        for (var k = 0; k < kinds; k++)
+        {
+            var on = new float[n, n];
+            for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) on[r, c] = map[r, c] == k ? 1 : 0;
+            for (var pass = 0; pass < 2; pass++) on = Blur(on, radius);
+            for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (on[r, c] > best[r, c]) (best[r, c], smooth[r, c]) = (on[r, c], (byte)k);
+        }
+        Join(smooth, (int)(Least / (step * step)));
+        return (x, y) => (Cover)smooth[Math.Clamp((int)((y + s.Size / 2) / step), 0, n - 1), Math.Clamp((int)((x + s.Size / 2) / step), 0, n - 1)];
+    }
+
+    static float[,] Blur(float[,] a, int radius)
+    {
+        int n = a.GetLength(0);
+        for (var turn = 0; turn < 2; turn++)   // along the rows, then (turned) along the columns
+        {
+            var b = new float[n, n];
+            for (var r = 0; r < n; r++)
+            {
+                double sum = 0;
+                for (var c = -radius; c <= radius; c++) sum += a[r, Math.Clamp(c, 0, n - 1)];
+                for (var c = 0; c < n; c++)
+                {
+                    b[c, r] = (float)(sum / (2 * radius + 1));
+                    sum += a[r, Math.Min(c + radius + 1, n - 1)] - a[r, Math.Max(c - radius, 0)];
+                }
+            }
+            a = b;
+        }
+        return a;
+    }
+
+    /// <summary>Gives every patch smaller than <paramref name="least"/> squares to the neighbour it touches most.</summary>
+    static void Join(byte[,] map, int least)
+    {
+        int n = map.GetLength(0);
+        var seen = new bool[n, n];
+        var patch = new List<(int R, int C)>();
+        for (var r0 = 0; r0 < n; r0++)
+            for (var c0 = 0; c0 < n; c0++)
+            {
+                if (seen[r0, c0]) continue;
+                var kind = map[r0, c0];
+                var round = new int[256];
+                patch.Clear();
+                patch.Add((r0, c0));
+                seen[r0, c0] = true;
+                for (var i = 0; i < patch.Count; i++)
+                    foreach (var (dr, dc) in new[] { (0, 1), (1, 0), (0, -1), (-1, 0) })
+                    {
+                        int r = patch[i].R + dr, c = patch[i].C + dc;
+                        if (r < 0 || c < 0 || r >= n || c >= n) continue;
+                        if (map[r, c] != kind) round[map[r, c]]++;
+                        else if (!seen[r, c]) { seen[r, c] = true; patch.Add((r, c)); }
+                    }
+                if (patch.Count >= least || round.Max() == 0) continue;
+                var into = (byte)Array.IndexOf(round, round.Max());
+                foreach (var (r, c) in patch) map[r, c] = into;
+            }
+    }
+
+    /// <summary>The filament of each triangle of the ground: its top in the colour of what's there, its sides and bottom in the first.</summary>
+    /// <param name="used">What is on the map, in the order of the filaments. The ground is always the first.</param>
+    public static int[] Paint(Mesh ground, Area area, Spec s, out List<Cover> used)
+    {
+        var painter = Painter(area, s);
+        var kinds = ground.Faces.Select(t =>
+        {
+            double up = (t[1].X - t[0].X) * (double)(t[2].Y - t[0].Y) - (t[1].Y - t[0].Y) * (double)(t[2].X - t[0].X);
+            return up > 1e-7 ? painter((t[0].X + t[1].X + t[2].X) / 3, (t[0].Y + t[1].Y + t[2].Y) / 3) : Cover.Ground;
+        }).ToList();
+        var there = kinds.Distinct().Append(Cover.Ground).Distinct().Order().ToList();
+        used = there;
+        return kinds.Select(k => there.IndexOf(k) + 1).ToArray();
+    }
+
+    /// <summary>The painted ground as a mesh for each filament, for its picture (they aren't solids).</summary>
+    public static List<(int Filament, Mesh Mesh)> ByFilament(Mesh ground, int[] paint)
+    {
+        var all = new Dictionary<int, Mesh>();
+        for (var i = 0; i < paint.Length; i++)
+        {
+            if (!all.TryGetValue(paint[i], out var m)) all[paint[i]] = m = new Mesh();
+            var t = ground.Faces[i];
+            m.Triangle(t[0], t[1], t[2]);
+        }
+        return all.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)).ToList();
+    }
 
     internal static double[,] SampleGrid(Area area, Spec s, out double x0, out double y0, out double cell, out int n)
     {
@@ -426,7 +676,7 @@ public static class Terrain
                     g[r, c] = At(area, s, x0 + c * cell, y0 + r * cell);
             return g;
         }
-        n = Math.Clamp((int)Math.Ceiling(s.Size / CellMm) + 1, 8, 321);
+        n = Math.Clamp((int)Math.Ceiling(s.Size / CellMm) + 1, 8, 481);
         cell = s.Size / (n - 1);
         x0 = y0 = -s.Size / 2;
         var grid = new double[n, n];
@@ -444,14 +694,22 @@ public static class Terrain
     /// ground curves. Neighbouring leaves of different sizes meet through a fan from the leaf's centre. The outer
     /// edge keeps every grid point, so the walls and the bottom meet it edge for edge.
     /// </summary>
-    static void BuildGridMesh(Mesh m, double[,] top, double x0, double y0, double cell, int n)
+    static void BuildGridMesh(Mesh m, double[,] top, double x0, double y0, double cell, int n, Func<int, int, int>? kind = null)
     {
         int cells = n - 1;
+        var kinds = new int[cells, cells];
+        if (kind != null) for (var r = 0; r < cells; r++) for (var c = 0; c < cells; c++) kinds[r, c] = kind(r, c);
+        bool OneKind(int r0, int r1, int c0, int c1)
+        {
+            if (kind == null) return true;
+            for (var r = r0; r < r1; r++) for (var c = c0; c < c1; c++) if (kinds[r, c] != kinds[r0, c0]) return false;
+            return true;
+        }
         double x1 = x0 + cells * cell, y1 = y0 + cells * cell;
         var leaves = new List<(int R0, int R1, int C0, int C1)>();
         void Fit(int r0, int r1, int c0, int c1)
         {
-            if ((r1 - r0 == 1 && c1 - c0 == 1) || Deviation(top, r0, r1, c0, c1) <= FlatTol)
+            if ((r1 - r0 == 1 && c1 - c0 == 1) || (OneKind(r0, r1, c0, c1) && Deviation(top, r0, r1, c0, c1) <= FlatTol))
             {
                 leaves.Add((r0, r1, c0, c1));
                 return;

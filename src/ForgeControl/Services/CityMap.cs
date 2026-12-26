@@ -8,28 +8,45 @@ using System.Windows.Media;
 namespace ForgeControl.Services;
 
 /// <summary>
-/// A piece of a town as a model: its buildings at their heights, streets and water on a plate. The map comes from
-/// OpenStreetMap when the user asks for a place, and is credited where it is shown.
+/// A piece of a town as a model: its buildings at their heights, streets, water, grass and trees on a plate, in up to
+/// four colours. The map comes from OpenStreetMap when the user asks for a place, with the buildings and heights it
+/// hasn't got from Overture Maps (<see cref="OvertureBuildings"/>), and is credited where it is shown.
 /// </summary>
 public static class CityMap
 {
-    public const string Credit = "Map data © OpenStreetMap contributors";
+    public const string Credit = "Map data © OpenStreetMap contributors, " + OvertureBuildings.Credit;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(90) };
 
     /// <summary>A shape on the map in metres from the middle (X east, Y north): its outlines, holes among them.</summary>
-    public sealed record Building(List<List<Point>> Rings, double Height);
+    /// <param name="Known">The map gives its height; otherwise it is a guess.</param>
+    /// <param name="Part">A piece of a building that is already counted (a tower's steps).</param>
+    public sealed record Building(List<List<Point>> Rings, double Height, bool Known = true, bool Part = false);
     public sealed record Street(List<Point> Line, double Wide);
 
     /// <summary>The map round a place, <paramref name="Meters"/> across.</summary>
-    public sealed record Area(string Name, double Meters, List<Building> Buildings, List<Street> Streets, List<List<List<Point>>> Water);
+    public sealed record Area(string Name, double Meters, List<Building> Buildings, List<Street> Streets, List<List<List<Point>>> Water)
+    {
+        /// <summary>Parks, grass, fields and woods; the woods again by themselves, to stand trees in.</summary>
+        public List<List<List<Point>>> Green { get; } = new();
+        public List<List<List<Point>>> Woods { get; } = new();
+        /// <summary>Rivers and streams the map has as a line.</summary>
+        public List<Street> Rivers { get; } = new();
+        public List<Point> Trees { get; } = new();
+    }
 
     /// <param name="Size">How wide the model is, in mm.</param>
     /// <param name="Meters">How much of the map it shows.</param>
     /// <param name="Taller">Heights times this.</param>
     /// <param name="Words">A name along the front, or "".</param>
     /// <param name="TwoColors">Streets and water are a part of their own, on filament 2.</param>
-    public sealed record Spec(double Size, double Meters, double Taller, bool Round, string Words, string Font, bool TwoColors);
+    /// <param name="FourColors">Streets, water and green are a part each, on filaments of their own; what the place hasn't got is left out.</param>
+    /// <param name="Trees">With four colours: little trees where the map has them, and in the woods.</param>
+    public sealed record Spec(double Size, double Meters, double Taller, bool Round, string Words, string Font, bool TwoColors,
+                              bool FourColors = false, bool Trees = true);
+
+    /// <summary>The parts' names: what each colour is. The first is always there.</summary>
+    public const string Ground = "map", StreetPart = "streets", WaterPart = "water", GreenPart = "green";
 
     // ---- the map ------------------------------------------------------------------------------------
 
@@ -56,8 +73,9 @@ public static class CityMap
         status?.Report("Getting the map… (up to a minute)");
         double dy = meters / 2 / PerDegree, dx = dy / Math.Cos(lat * Math.PI / 180);
         var box = string.Format(Inv, "{0:0.#######},{1:0.#######},{2:0.#######},{3:0.#######}", lat - dy, lon - dx, lat + dy, lon + dx);
-        var ask = $"[out:json][timeout:60][bbox:{box}];(way[building];relation[building][type=multipolygon];way[highway];" +
-                  "way[natural=water];relation[natural=water][type=multipolygon];way[waterway=riverbank];);out geom qt;";
+        var ask = $"[out:json][timeout:60][bbox:{box}];(way[building];relation[building][type=multipolygon];way[\"building:part\"];relation[\"building:part\"];way[highway];" +
+                  "way[natural];relation[natural][type=multipolygon];way[waterway];relation[waterway=riverbank];node[natural=tree];" +
+                  "way[leisure];relation[leisure][type=multipolygon];way[landuse];relation[landuse][type=multipolygon];);out geom qt;";
         var json = "";
         for (var wait = 10; json.Length == 0; wait *= 2)
             try
@@ -72,6 +90,13 @@ public static class CityMap
                 await Task.Delay(TimeSpan.FromSeconds(wait), ct);
             }
         var area = await Task.Run(() => Parse(json, name, lat, lon, meters), ct);
+        status?.Report("Getting more buildings and their heights…");
+        try
+        {
+            var more = await OvertureBuildings.FetchAsync(lat, lon, meters, ct);
+            await Task.Run(() => AddBuildings(area, more), ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested) { Log.Warn("City map: no buildings from Overture Maps, so only OpenStreetMap's", e); }
         if (area.Buildings.Count + area.Streets.Count == 0)
             throw new InvalidOperationException("The map is empty there. Try a place in a town, or show more of it.");
         return area;
@@ -115,9 +140,16 @@ public static class CityMap
         List<Point> Line(JsonElement way) => !way.TryGetProperty("geometry", out var g) ? new() : g.EnumerateArray()
             .Where(p => p.ValueKind == JsonValueKind.Object)
             .Select(p => new Point((p.GetProperty("lon").GetDouble() - lon) * east, (p.GetProperty("lat").GetDouble() - lat) * PerDegree)).ToList();
+        var coast = new List<List<Point>>();
+        var towers = new List<Building>();
         foreach (var e in doc.RootElement.GetProperty("elements").EnumerateArray())
         {
             if (!e.TryGetProperty("tags", out var tags)) continue;
+            if (e.GetProperty("type").GetString() == "node")
+            {
+                area.Trees.Add(new((e.GetProperty("lon").GetDouble() - lon) * east, (e.GetProperty("lat").GetDouble() - lat) * PerDegree));
+                continue;
+            }
             string Tag(string key) => tags.TryGetProperty(key, out var v) ? v.GetString() ?? "" : "";
             var rings = e.GetProperty("type").GetString() == "way"
                 ? new List<List<Point>> { Line(e) }
@@ -129,19 +161,192 @@ public static class CityMap
             {
                 if (kind == "no" || Tag("location") == "underground") continue;
                 rings.RemoveAll(r => r.Count < 4);
-                if (rings.Count > 0) area.Buildings.Add(new(rings, HeightOf(kind, Tag("height"), Tag("building:levels"))));
+                if (rings.Count > 0) area.Buildings.Add(new(rings, HeightOf(kind, Tag("height"), Tag("building:levels")), Tag("height") + Tag("building:levels") != ""));
+            }
+            else if (Tag("building:part") is { Length: > 0 } part)
+            {
+                rings.RemoveAll(r => r.Count < 4);
+                if (part != "no" && rings.Count > 0 && Tag("height") + Tag("building:levels") != "")
+                    towers.Add(new(rings, HeightOf(part, Tag("height"), Tag("building:levels")), Part: true));
             }
             else if (Tag("highway") is { Length: > 0 } road)
             {
                 if (Tag("tunnel") is "" or "no" && Tag("area") != "yes" && WidthOf(road) is > 0 and var wide) area.Streets.Add(new(rings[0], wide));
             }
+            else if (Tag("natural") == "coastline") coast.AddRange(rings);
+            else if (Tag("waterway") is { Length: > 0 } flow && flow != "riverbank")
+            {
+                var wide = flow switch { "river" => 14.0, "canal" => 9, "stream" => 3, _ => 0 };
+                if (wide > 0 && Tag("tunnel") is "" or "no") area.Rivers.Add(new(rings[0], wide));
+            }
             else
             {
                 rings.RemoveAll(r => r.Count < 4);
-                if (rings.Count > 0) area.Water.Add(rings);
+                if (rings.Count == 0) continue;
+                if (Tag("natural") == "water" || Tag("waterway") == "riverbank") { area.Water.Add(rings); continue; }
+                var wood = Tag("natural") == "wood" || Tag("landuse") == "forest";
+                if (wood) area.Woods.Add(rings);
+                if (wood || Tag("natural") is "scrub" or "grassland" or "heath" or "wetland"
+                    || Tag("leisure") is "park" or "garden" or "pitch" or "golf_course" or "playground" or "nature_reserve" or "dog_park" or "common"
+                    || Tag("landuse") is "grass" or "meadow" or "recreation_ground" or "village_green" or "cemetery" or "orchard" or "vineyard" or "farmland" or "allotments")
+                    area.Green.Add(rings);
             }
         }
+        if (Sea(coast, meters / 2) is { Count: > 0 } sea) area.Water.Add(sea);
+        AddTowers(area, towers);
         return area;
+    }
+
+    static double Size(List<List<Point>> rings) => rings.Max(r => Math.Abs(Signed(r)));
+    static double Signed(List<Point> r)
+    {
+        double a = 0;
+        for (var i = 0; i < r.Count; i++) a += r[i].X * r[(i + 1) % r.Count].Y - r[(i + 1) % r.Count].X * r[i].Y;
+        return a / 2;
+    }
+    static Rect Bounds(List<List<Point>> rings)
+    {
+        double x0 = double.MaxValue, y0 = x0, x1 = double.MinValue, y1 = x1;
+        foreach (var r in rings) foreach (var p in r) (x0, y0, x1, y1) = (Math.Min(x0, p.X), Math.Min(y0, p.Y), Math.Max(x1, p.X), Math.Max(y1, p.Y));
+        return new(new Point(x0, y0), new Point(x1, y1));
+    }
+    static Point Middle(List<List<Point>> rings)
+    {
+        var r = rings.MaxBy(r => Math.Abs(Signed(r)))!;
+        return new(r.Average(p => p.X), r.Average(p => p.Y));
+    }
+    static bool Inside(List<List<Point>> rings, Point at)
+    {
+        var inside = false;
+        foreach (var r in rings)
+            for (int i = 0, j = r.Count - 1; i < r.Count; j = i++)
+                if (r[i].Y > at.Y != r[j].Y > at.Y && at.X < (r[j].X - r[i].X) * (at.Y - r[i].Y) / (r[j].Y - r[i].Y) + r[i].X) inside = !inside;
+        return inside;
+    }
+
+    /// <summary>
+    /// A building the map also has in pieces, each with its own height, is those pieces: its outline goes down to the
+    /// lowest of them, so a tower keeps its steps. Pieces that leave much of it uncovered only add to it.
+    /// </summary>
+    static void AddTowers(Area area, List<Building> towers)
+    {
+        if (towers.Count == 0) return;
+        var at = towers.Select(t => (Tower: t, Middle: Middle(t.Rings))).ToList();
+        for (var i = 0; i < area.Buildings.Count; i++)
+        {
+            var b = area.Buildings[i];
+            var box = Bounds(b.Rings);
+            var mine = at.Where(t => box.Contains(t.Middle) && Inside(b.Rings, t.Middle)).Select(t => t.Tower).ToList();
+            if (mine.Count > 0 && mine.Sum(t => Size(t.Rings)) > Size(b.Rings) * 0.7)
+                area.Buildings[i] = b with { Height = Math.Min(mine.Min(t => t.Height), b.Known ? b.Height : 1e9), Known = true };
+        }
+        area.Buildings.AddRange(towers);
+    }
+
+    /// <summary>Adds the buildings the map hasn't got, and the heights of those it has without one.</summary>
+    internal static void AddBuildings(Area area, IReadOnlyList<OvertureBuildings.Found> more)
+    {
+        var have = area.Buildings.Select((b, i) => (Index: i, b.Rings, Box: Bounds(b.Rings), Middle: Middle(b.Rings))).Where(b => !area.Buildings[b.Index].Part).ToList();
+        foreach (var m in more)
+        {
+            var box = Bounds(m.Rings);
+            var middle = Middle(m.Rings);
+            var same = false;
+            foreach (var h in have)
+            {
+                if (!h.Box.IntersectsWith(box)) continue;
+                var both = Rect.Intersect(h.Box, box);
+                double shared = both.Width * both.Height, all = h.Box.Width * h.Box.Height + box.Width * box.Height - shared;
+                if (shared < all * 0.5 && !Inside(h.Rings, middle) && !Inside(m.Rings, h.Middle)) continue;
+                same = true;
+                if (!area.Buildings[h.Index].Known && m.Height > 0) area.Buildings[h.Index] = area.Buildings[h.Index] with { Height = Math.Clamp(m.Height, 2.5, 900), Known = true };
+            }
+            // The tiles reach past the map.
+            if (!same && Math.Abs(middle.X) < area.Meters / 2 && Math.Abs(middle.Y) < area.Meters / 2) area.Buildings.Add(new(m.Rings, m.Height > 0 ? Math.Clamp(m.Height, 2.5, 900) : Size(m.Rings) < 60 ? 3.5 : 7, m.Height > 0));
+        }
+    }
+
+    /// <summary>
+    /// The sea on a square map, <paramref name="half"/> metres from its middle to each edge, from the pieces of coastline
+    /// there (which always have the sea on their right). Islands come as rings of their own inside it.
+    /// </summary>
+    internal static List<List<Point>> Sea(List<List<Point>> coast, double half)
+    {
+        static bool Same(Point a, Point b) => (a - b).LengthSquared < 0.01;
+        // End to start, keeping the way each one runs.
+        var pieces = coast.Where(c => c.Count > 1).Select(c => c.ToList()).ToList();
+        for (var i = 0; i < pieces.Count; i++)
+            for (var j = 0; j < pieces.Count && !Same(pieces[i][0], pieces[i][^1]); j++)
+                if (j != i && Same(pieces[i][^1], pieces[j][0]))
+                {
+                    pieces[i].AddRange(pieces[j].Skip(1));
+                    pieces.RemoveAt(j);
+                    if (j < i) i--;
+                    j = -1;
+                }
+        // The stretches of coast on the map, each from the edge it comes in at to the edge it leaves by.
+        var loops = new List<List<Point>>();
+        var runs = new List<(double In, double Out, List<Point> Line)>();
+        double Edge(Point p) =>   // how far round the edge, against the clock from the bottom left corner: 0 to 4
+            Math.Abs(p.Y + half) < 1e-6 * half ? (p.X + half) / (2 * half) : Math.Abs(p.X - half) < 1e-6 * half ? 1 + (p.Y + half) / (2 * half)
+            : Math.Abs(p.Y - half) < 1e-6 * half ? 2 + (half - p.X) / (2 * half) : 3 + (half - p.Y) / (2 * half);
+        foreach (var piece in pieces)
+        {
+            var closed = Same(piece[0], piece[^1]);
+            if (closed && piece.All(p => Math.Abs(p.X) < half && Math.Abs(p.Y) < half)) { loops.Add(piece); continue; }
+            var line = piece;
+            if (closed)
+            {
+                // Start outside, so no stretch is cut in two.
+                var from = piece.FindIndex(p => Math.Abs(p.X) >= half || Math.Abs(p.Y) >= half);
+                line = piece.Skip(from).Concat(piece.Skip(1).Take(from)).ToList();
+            }
+            List<Point>? run = null;
+            for (var i = 0; i + 1 < line.Count; i++)
+            {
+                var (a, d) = (line[i], line[i + 1] - line[i]);
+                double t0 = 0, t1 = 1;
+                bool Side(double p, double q)
+                {
+                    if (Math.Abs(p) < 1e-12) return q >= 0;
+                    var t = q / p;
+                    if (p < 0) t0 = Math.Max(t0, t); else t1 = Math.Min(t1, t);
+                    return t0 < t1;
+                }
+                if (!(Side(-d.X, a.X + half) && Side(d.X, half - a.X) && Side(-d.Y, a.Y + half) && Side(d.Y, half - a.Y))) { run = null; continue; }
+                if (t0 > 0) run = [a + d * t0];
+                else if (i == 0) run = null;   // it starts in the middle of the map: a piece is missing
+                run?.Add(a + d * t1);
+                if (t1 >= 1 || run == null) continue;
+                runs.Add((Edge(run[0]), Edge(run[^1]), run));
+                run = null;
+            }
+        }
+        var sea = new List<List<Point>>();
+        var left = runs.ToList();
+        while (left.Count > 0)
+        {
+            var first = left[0];
+            var ring = new List<Point>();
+            for (var now = first; ;)
+            {
+                left.Remove(now);
+                ring.AddRange(now.Line);
+                // With the clock along the edge to the next stretch, which may be the first one again.
+                double Ahead(double t) => ((now.Out - t) % 4 + 4) % 4;
+                var next = left.Append(first).MinBy(r => Ahead(r.In));
+                for (double way = Ahead(next.In), c = Math.Ceiling(now.Out) - 1; Ahead(((c % 4) + 4) % 4) is var far && far < way && now.Out - c <= 4; c--)
+                    ring.Add(((((int)c % 4) + 4) % 4) switch { 0 => new Point(-half, -half), 1 => new Point(half, -half), 2 => new Point(half, half), _ => new Point(-half, half) });
+                if (next == first) break;
+                now = next;
+            }
+            sea.Add(ring);
+        }
+        // An island with no other coast in sight: the sea is all round it. (Round a lagoon the coast runs the other way.)
+        if (sea.Count == 0 && loops.Count > 0 && Signed(loops.MaxBy(l => Math.Abs(Signed(l)))!) > 0)
+            sea.Add([new(-half, -half), new(-half, half), new(half, half), new(half, -half)]);
+        sea.AddRange(loops);
+        return sea;
     }
 
     /// <summary>In metres: what the map says, else three a floor, else what that kind of building usually is.</summary>
@@ -214,27 +419,35 @@ public static class CityMap
         Geometry land = s.Round ? new EllipseGeometry(new Point(0, 0), half, half) : new RectangleGeometry(new Rect(-half, -half, s.Size, s.Size));
         land.Freeze();
 
-        // Streets: each line drawn as wide as the street is (two nozzle lines at least), then all of them as one shape.
-        var streets = new GeometryGroup { FillRule = FillRule.Nonzero };
-        foreach (var wide in area.Streets.GroupBy(x => Math.Max(0.9, x.Wide * scale)))
+        // Lines drawn as wide as the street or the river is (two nozzle lines at least), then all of them as one shape.
+        Geometry Lines(IEnumerable<Street> all)
         {
-            var lines = new StreamGeometry();
-            using (var c = lines.Open())
-                foreach (var street in wide)
-                {
-                    c.BeginFigure(At(street.Line[0]), false, false);
-                    c.PolyLineTo(street.Line.Skip(1).Select(At).ToList(), true, true);
-                }
-            var pen = new Pen(Brushes.Black, wide.Key) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            var line = lines.GetWidenedPathGeometry(pen, Tolerance, ToleranceType.Absolute);
-            line.FillRule = FillRule.Nonzero;
-            streets.Children.Add(line);
+            var shapes = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var wide in all.GroupBy(x => Math.Max(0.9, x.Wide * scale)))
+            {
+                var lines = new StreamGeometry();
+                using (var c = lines.Open())
+                    foreach (var street in wide)
+                    {
+                        c.BeginFigure(At(street.Line[0]), false, false);
+                        c.PolyLineTo(street.Line.Skip(1).Select(At).ToList(), true, true);
+                    }
+                var pen = new Pen(Brushes.Black, wide.Key) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+                var line = lines.GetWidenedPathGeometry(pen, Tolerance, ToleranceType.Absolute);
+                line.FillRule = FillRule.Nonzero;
+                shapes.Children.Add(line);
+            }
+            return shapes;
         }
-        var road = Mix(streets, land, GeometryCombineMode.Intersect);
-
-        var waters = new GeometryGroup { FillRule = FillRule.Nonzero };
-        foreach (var w in area.Water) waters.Children.Add(Shape(w, At));
-        var water = Mix(Mix(waters, land, GeometryCombineMode.Intersect), road, GeometryCombineMode.Exclude);
+        Geometry Shapes(IEnumerable<List<List<Point>>> all)
+        {
+            var shapes = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var x in all) shapes.Children.Add(Shape(x, At));
+            return shapes;
+        }
+        var road = Mix(Lines(area.Streets), land, GeometryCombineMode.Intersect);
+        var flat = new GeometryGroup { FillRule = FillRule.Nonzero, Children = { Shapes(area.Water), Lines(area.Rivers) } };
+        var water = Mix(Mix(flat, land, GeometryCombineMode.Intersect), road, GeometryCombineMode.Exclude);
 
         // Buildings: each on its own, cut off at the edge of the plate. Too small to print is left out.
         var ground = new Mesh();
@@ -247,7 +460,9 @@ public static class CityMap
             var inside = land.FillContainsWithDetail(shape);
             if (inside == IntersectionDetail.Empty) continue;
             Geometry cut = inside == IntersectionDetail.FullyContains ? shape : Mix(shape, land, GeometryCombineMode.Intersect);
-            if (cut.GetArea() < 0.6) continue;
+            var size = cut.GetArea();
+            // The sliver of a building that the edge leaves would be a thin wall, and snap off.
+            if (size < 0.6 || inside != IntersectionDetail.FullyContains && size < Math.Max(3, shape.GetArea() * 0.25)) continue;
             footprints.Children.Add(cut);
             Stand(ground, cut, Under - 0.2, Plate + Math.Max(0.8, b.Height * scale * s.Taller));
         }
@@ -274,22 +489,111 @@ public static class CityMap
             if (s.Round) ground.Box(-w / 2, -half - strip, 0, w / 2, -half - 0.3, Plate);
         }
 
-        var second = s.TwoColors ? new Mesh() : ground;
+        var apart = s.TwoColors || s.FourColors;
+        var second = apart ? new Mesh() : ground;
+        var third = s.FourColors ? new Mesh() : second;
         // In their own colour the streets lie on the plate and round the buildings; in one colour they just run into both.
-        Stand(second, s.TwoColors ? Mix(road, footprints, GeometryCombineMode.Exclude) : road, s.TwoColors ? Plate : Plate - 0.2, Plate + Raised);
-        if (s.TwoColors) Stand(second, Mix(water, footprints, GeometryCombineMode.Exclude), Under, Under + 0.4);
-        if (strip > 0) second.AddText(words, -tw / 2, -half - strip + 3, s.TwoColors ? Plate : Plate - 0.2, Plate + Raised, cap, s.Font);
-        return s.TwoColors && second.Triangles > 0
-            ? new List<GeneratedPart> { new("map", ground, 1), new("streets", second, 2) }
-            : new List<GeneratedPart> { new("map", ground, 1) };
+        Stand(second, apart ? Mix(road, footprints, GeometryCombineMode.Exclude) : road, apart ? Plate : Plate - 0.2, Plate + Raised, apart ? 0.3 : 0.02);
+        if (apart) Stand(third, Mix(water, footprints, GeometryCombineMode.Exclude), Under, Under + 0.4, s.FourColors ? 0.5 : 0.02);
+        if (strip > 0) second.AddText(words, -tw / 2, -half - strip + 3, apart ? Plate : Plate - 0.2, Plate + Raised, cap, s.Font);
+
+        var green = new Mesh();
+        if (s.FourColors)
+        {
+            var taken = new GeometryGroup { FillRule = FillRule.Nonzero, Children = { road, water, footprints } };
+            Stand(green, Mix(Mix(Shapes(area.Green), land, GeometryCombineMode.Intersect), taken, GeometryCombineMode.Exclude), Plate, Plate + Lawn, 0.8);
+            if (s.Trees) Plant(green, area, taken, Shapes(area.Woods), scale, half, s);
+        }
+        // Filaments in the order of the parts, with none kept for what isn't there.
+        var parts = new List<GeneratedPart> { new(Ground, ground, 1) };
+        void Add(string name, Mesh m) { if (m.Triangles > 0) parts.Add(new(name, m, parts.Count + 1)); }
+        if (apart) Add(StreetPart, second);
+        if (s.FourColors) { Add(WaterPart, third); Add(GreenPart, green); }
+        return parts;
     });
 
+    const double Lawn = 0.4;
+
+    /// <summary>
+    /// Trees as little rounded cones: those on the map, and more over the woods. They are as big as a nozzle can print
+    /// well, not to scale, so they keep off each other and off everything that isn't open ground.
+    /// </summary>
+    static void Plant(Mesh m, Area area, Geometry taken, Geometry woods, double scale, double half, Spec s)
+    {
+        double r = Math.Clamp(3.5 * scale, 0.9, 2.5), high = Math.Clamp(9 * scale * s.Taller, 1.4, 6), apart = r * 2.3;
+        // What's where, drawn at 8 points a millimetre: asking the shapes themselves takes minutes for a whole town.
+        const double Dots = 8;
+        var n = (int)Math.Ceiling(2 * half * Dots);
+        byte[] Draw(Geometry g)
+        {
+            var visual = new DrawingVisual();
+            using (var c = visual.RenderOpen())
+            {
+                c.PushTransform(new MatrixTransform(Dots, 0, 0, Dots, half * Dots, half * Dots));
+                c.DrawGeometry(Brushes.White, null, g);
+            }
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(n, n, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(visual);
+            var px = new byte[n * n * 4];
+            bmp.CopyPixels(px, n * 4, 0);
+            return px;
+        }
+        var no = Draw(taken);
+        bool On(byte[] map, double x, double y) =>
+            (int)((x + half) * Dots) is var i && (int)((y + half) * Dots) is var j && i >= 0 && j >= 0 && i < n && j < n && map[(j * n + i) * 4 + 3] > 40;
+        var near = new Dictionary<(int, int), List<Point>>();
+        var count = 0;
+        void Try(Point p)
+        {
+            var edge = half - r - 0.3;
+            if (count >= 4000 || (s.Round ? p.X * p.X + p.Y * p.Y > edge * edge : Math.Abs(p.X) > edge || Math.Abs(p.Y) > edge)) return;
+            if (On(no, p.X, p.Y)) return;
+            for (var k = 0; k < 12; k++)
+                if (On(no, p.X + (r + 0.1) * Math.Cos(k * Math.PI / 6), p.Y + (r + 0.1) * Math.Sin(k * Math.PI / 6))) return;
+            var (gx, gy) = ((int)Math.Floor(p.X / apart), (int)Math.Floor(p.Y / apart));
+            for (var x = gx - 1; x <= gx + 1; x++)
+                for (var y = gy - 1; y <= gy + 1; y++)
+                    if (near.TryGetValue((x, y), out var some) && some.Any(q => (q - p).LengthSquared < apart * apart)) return;
+            if (!near.TryGetValue((gx, gy), out var here)) near[(gx, gy)] = here = new();
+            here.Add(p);
+            count++;
+            Tree(m, p.X, p.Y, r, Plate, Plate + Lawn + high * (0.85 + 0.3 * (((gx * 7 + gy * 13) % 5 + 5) % 5) / 4));
+        }
+        foreach (var t in area.Trees) Try(new(t.X * scale, t.Y * scale));
+        if (area.Woods.Count == 0) return;
+        var wood = Draw(woods);
+        var random = new Random(1);   // the same trees every time
+        for (var y = -half; y < half; y += apart * 1.1)
+            for (var x = -half; x < half; x += apart * 1.1)
+                if (new Point(x + random.NextDouble() * apart * 0.6, y + random.NextDouble() * apart * 0.6) is var p && On(wood, p.X, p.Y)) Try(p);
+    }
+
+    /// <summary>One tree: upright to a third of its height, then in to a blunt top.</summary>
+    static void Tree(Mesh m, double x, double y, double r, double z0, double z1)
+    {
+        const int Sides = 8;
+        (double Z, double R)[] rings = [(z0, r), (z0 + (z1 - z0) * 0.35, r), (z0 + (z1 - z0) * 0.75, r * 0.7), (z1, r * 0.35)];
+        (double, double, double) P(int ring, int k) => (x + rings[ring].R * Math.Cos(k * 2 * Math.PI / Sides), y + rings[ring].R * Math.Sin(k * 2 * Math.PI / Sides), rings[ring].Z);
+        for (var k = 0; k < Sides; k++)
+        {
+            var next = (k + 1) % Sides;
+            m.Triangle((x, y, z0), P(0, next), P(0, k)).Triangle((x, y, z1), P(3, k), P(3, next));
+            for (var i = 0; i < 3; i++) m.Triangle(P(i, k), P(i, next), P(i + 1, next)).Triangle(P(i, k), P(i + 1, next), P(i + 1, k));
+        }
+    }
+
+    /// <summary>A shape's outlines, each turned the way that fills it and leaves the holes in it, also among other shapes.</summary>
     static StreamGeometry Shape(List<List<Point>> rings, Func<Point, Point> at)
     {
-        var g = new StreamGeometry { FillRule = FillRule.EvenOdd };
+        var g = new StreamGeometry { FillRule = FillRule.Nonzero };
         using (var c = g.Open())
-            foreach (var r in rings)
+            foreach (var ring in rings)
             {
+                var r = ring;
+                // On the middle of its first side, so a corner two outlines share doesn't decide.
+                var on = new Point((r[0].X + r[1].X) / 2, (r[0].Y + r[1].Y) / 2);
+                var hole = rings.Count > 1 && rings.Count(o => o != ring && Math.Abs(Signed(o)) > Math.Abs(Signed(ring)) && Inside([o], on)) % 2 == 1;
+                if (Signed(r) > 0 == hole) r = Enumerable.Reverse(r).ToList();
                 c.BeginFigure(at(r[0]), true, true);
                 c.PolyLineTo(r.Skip(1).Select(at).ToList(), true, false);
             }
@@ -300,7 +604,8 @@ public static class CityMap
     internal static PathGeometry Mix(Geometry a, Geometry b, GeometryCombineMode how) => Geometry.Combine(a, b, how, null, Tolerance, ToleranceType.Absolute);
 
     /// <summary>Stands a flat shape up: its outlines sorted into outsides and the holes in each.</summary>
-    internal static void Stand(Mesh m, Geometry shape, double z0, double z1)
+    /// <param name="least">Pieces smaller than this, in square millimetres, are left out.</param>
+    internal static void Stand(Mesh m, Geometry shape, double z0, double z1, double least = 0.02)
     {
         var flat = shape.GetOutlinedPathGeometry(Tolerance, ToleranceType.Absolute).GetFlattenedPathGeometry(Tolerance, ToleranceType.Absolute);
         var loops = new List<(List<(double X, double Y)> Points, Rect Box, double Area)>();
@@ -335,7 +640,7 @@ public static class CityMap
             holes[order[parent].Points].Add(order[i].Points);
         }
         for (var i = 0; i < order.Count; i++)
-            if (!isHole[i]) m.Upright(order[i].Points, holes[order[i].Points], z0, z1);
+            if (!isHole[i] && order[i].Area >= least) m.Upright(order[i].Points, holes[order[i].Points], z0, z1);
     }
 
     /// <summary>Is the loop inside this outline? Judged by most of a few of its points: one may lie on the line.</summary>

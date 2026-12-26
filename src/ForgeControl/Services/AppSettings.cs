@@ -32,6 +32,9 @@ public sealed class NotificationSettings
     public bool Problems { get; set; } = true;
     public bool Offline { get; set; } = true;
     public bool FirstLayer { get; set; }
+    /// <summary>Claude looks at the first layer's camera pictures and an alert says when something is plainly wrong. Off until
+    /// turned on: the pictures go to Claude.</summary>
+    public bool CheckFirstLayer { get; set; }
     public bool Snapshots { get; set; } = true;
 
     /// <summary>Phone alerts through ntfy (sent by the server or a single PC only; off until turned on).</summary>

@@ -8,7 +8,7 @@ using ForgeControl.ViewModels;
 
 namespace ForgeControl.Services;
 
-public enum AlertKind { Finished, Failed, Cancelled, Paused, Problem, Offline, FirstLayer, Test, PlateDone }
+public enum AlertKind { Finished, Failed, Cancelled, Paused, Problem, Offline, FirstLayer, Test, PlateDone, FirstLayerProblem }
 
 public sealed record PrinterAlert(PrinterViewModel Printer, AlertKind Kind, string Title, string Body);
 
@@ -51,6 +51,7 @@ public sealed class Notifier
             AlertKind.Problem => n.Problems,
             AlertKind.Offline => n.Offline,
             AlertKind.FirstLayer => n.FirstLayer,
+            AlertKind.FirstLayerProblem => n.CheckFirstLayer,
             _ => true,
         };
     }
@@ -62,7 +63,7 @@ public sealed class Notifier
         var n = _settings.Notifications;
 
         string? snapshot = null;
-        if ((n.Snapshots || alert.Kind == AlertKind.FirstLayer) && alert.Kind != AlertKind.Offline)
+        if ((n.Snapshots || alert.Kind is AlertKind.FirstLayer or AlertKind.FirstLayerProblem) && alert.Kind != AlertKind.Offline)
             snapshot = await alert.Printer.SaveSnapshotAsync(finished: alert.Kind is AlertKind.Finished or AlertKind.PlateDone);
         var thumb = alert.Printer.SaveThumbnailFile();
         // Kept for the alerts list at the top right, after the card has closed (not quiet copies of others' prints).
@@ -100,7 +101,7 @@ public sealed class Notifier
         b.AddButton(new ToastButton().SetContent("Open").AddArgument("action", "open").AddArgument("printer", alert.Printer.Name));
 
         var quiet = silent || n.InQuietHours(DateTime.Now);
-        var sticky = alert.Kind is AlertKind.Failed or AlertKind.Problem or AlertKind.Paused or AlertKind.Offline or AlertKind.PlateDone;
+        var sticky = alert.Kind is AlertKind.Failed or AlertKind.Problem or AlertKind.Paused or AlertKind.Offline or AlertKind.PlateDone or AlertKind.FirstLayerProblem;
 
         // Normally the app shows its own card (it can show the pictures) and Windows keeps a silent copy in the
         // notification center. If Windows says you're busy (presenting, full-screen, quiet time), leave it to Windows.

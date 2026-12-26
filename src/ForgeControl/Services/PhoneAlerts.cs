@@ -78,7 +78,7 @@ public static class PhoneAlerts
         AlertKind.Failed => "x",
         AlertKind.Cancelled => "no_entry_sign",
         AlertKind.Paused => "pause_button",
-        AlertKind.Problem => "warning",
+        AlertKind.Problem or AlertKind.FirstLayerProblem => "warning",
         AlertKind.Offline => "electric_plug",
         AlertKind.FirstLayer => "eyes",
         _ => "bell",

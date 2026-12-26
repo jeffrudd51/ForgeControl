@@ -24,12 +24,17 @@ public sealed class PrinterFile
 /// <summary>One job in the printer's history.</summary>
 public sealed class PrinterJob
 {
+    /// <summary>The printer's own number for the job.</summary>
+    public string Id { get; init; } = "";
     public string File { get; init; } = "";
     public string Status { get; init; } = "";             // completed, cancelled, error, klippy_shutdown, in_progress …
     public DateTime Started { get; init; }
     public double PrintSeconds { get; init; }
     public double FilamentMm { get; init; }
     public double FilamentGrams { get; init; }
+    /// <summary>What the sliced file says each toolhead uses, in grams (empty when it doesn't say), and the length in all.</summary>
+    public double[] HeadGrams { get; init; } = [];
+    public double PlannedMm { get; init; }
     public bool Exists { get; init; }
     public string? ThumbnailPath { get; init; }
 }
@@ -113,12 +118,15 @@ public static class PrinterFiles
                 var meta = j["metadata"] as JsonObject;
                 list.Add(new PrinterJob
                 {
+                    Id = j["job_id"]?.ToString() ?? "",
                     File = file,
                     Status = J.Str(j["status"]) ?? "",
                     Started = DateTimeOffset.FromUnixTimeMilliseconds((long)((J.Num(j["start_time"]) ?? 0) * 1000)).LocalDateTime,
                     PrintSeconds = J.Num(j["print_duration"]) ?? 0,
                     FilamentMm = J.Num(j["filament_used"]) ?? 0,
                     FilamentGrams = J.Num(meta?["filament_weight_total"]) ?? 0,
+                    HeadGrams = (meta?["filament_weights"] as JsonArray)?.Select(g => J.Num(g) ?? 0).ToArray() ?? [],
+                    PlannedMm = (meta?["filament_used_mm"] as JsonArray)?.Sum(m => J.Num(m) ?? 0) ?? J.Num(meta?["filament_total"]) ?? 0,
                     Exists = J.Bool(j["exists"]),
                     ThumbnailPath = BestThumbnail(meta?["thumbnails"], System.IO.Path.GetDirectoryName(file)?.Replace('\\', '/') ?? ""),
                 });

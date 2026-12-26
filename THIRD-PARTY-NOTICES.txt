@@ -13,6 +13,10 @@ Its own About box lists the libraries it uses.
 
 Not included, but used when you choose to:
 - Map data (C) OpenStreetMap contributors, under the Open Database License (https://www.openstreetmap.org/copyright).
+- Buildings and heights from Overture Maps Foundation (https://overturemaps.org), under the Open Database License.
+- Heights in the United States from the US Geological Survey's 3D Elevation Program (public domain).
+- Land cover (C) ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA
+  WorldCover consortium, under CC BY 4.0 (https://esa-worldcover.org).
 - Terrain heights from Mapzen Terrain Tiles (https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 - The optional 3D generator downloads Python, PyTorch and Tencent's Hunyuan3D-2 mini from their makers. Hunyuan3D-2 mini
   has Tencent's own community license, which leaves out the EU, the UK and South Korea.

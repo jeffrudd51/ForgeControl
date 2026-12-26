@@ -108,6 +108,10 @@ src/ForgeControl/
       AutoPresets                                  of your printer presets, a preset for a new branded spool
     SpoolBook, Costing, StorePrices               tracked spools, what filament costs, Amazon price search
     HumidityLog, DryingGuide                      each ACE's humidity over time, and how to dry a material
+    PrintJournal, FixPrint                        every print with its settings, picture and thumb; the question to Claude
+    FirstLayerCheck, ClaudeLook                   Claude's look at the first layer, and a one-shot question with pictures
+    PrinterCare, ShoppingList                     care jobs and when they're due; the queue against the spools
+    PhoneMaker, WallPage                          Make something on the phone; the /wall page
     Generators, Generator3D, Sculpt,              swatch, name plate, box, a picture → mesh AI, soft-shape meshes,
       DesignControl                                 and the slicer's Design tab over a pipe
       Photos                                        photos for Claude, and real sizes read from them
@@ -147,6 +151,8 @@ rewritten.
 `remap` (two days), `hub` (a client's copies of the server's pictures and slicer working copies), `calibration`
 (test prints and their gcode, a week after the result), `generators` (models made in Tools), `generator` (the
 optional AI), `spools.json` (the spool book, on the server), `humidity\` (one CSV per printer, 60 days),
+`journal\` (a JSON file and pictures per print, on the server), `care.json` (when each care job was done),
+`phone-make` (tool photos from phones, two days),
 `alert-log.json` (the last 50 alerts, 3 days), `auto-presets.json`, `claude`.
 
 **Safe writes.** `settings.json` goes to a temp file and is swapped in with `File.Replace`, keeping
@@ -274,6 +280,14 @@ printer, 60 days (on the server; a client asks `/api/humidity`). Stats draws it 
 periods shaded. `DryingGuide` says how to dry each material; with several in one ACE the temperature is the lowest
 and the time the longest, and the dryer window offers it as **Use this**.
 
+### The journal and care
+
+`PrintJournal` (server or single PC) reads each printer's history when it connects and when a print ends, and reads the
+settings from the end of the sliced file on the printer. A print is known by printer, job number and start time.
+Calibration prints are kept but never counted in what works. `FirstLayerCheck` keeps a picture of every first layer; only
+with its setting on does Claude see the pictures, and only a named problem raises an alert. `PrinterCare` counts a job
+nobody noted from the day it is first seen, so nothing is called overdue on a guess.
+
 ## 12. Making models
 
 - **`Generators`** makes a filament swatch, a name plate (optionally two colours) or a box with a drop-in or hinged
@@ -282,9 +296,19 @@ and the time the longest, and the dryer window offers it as **Use this**.
 - **`Solids`** has the closed shapes the newer makers share (a skin through a chain of outlines, any flat shape with
   holes, a grid of squares). **`Organizers`** makes Gridfinity bins and baseplates and drawer trays,
   **`QrSigns`** QR signs (with our own encoder, `QrCode`), and **`CityMap`** a piece of a town.
+- **`Field`** keeps a flat shape as distances on a grid, so it can grow, shrink, soften and join others without its outline
+  crossing itself; `Loops` turns it back into outlines. **`PictureShapes`** reads a simple picture into flat areas of up to
+  four colors, and **`Signs`** (keyrings, name plates, logo and name signs) and **`CookieCutters`** build on both.
+- **`ToolTray`** finds the sheet of paper in a photo, straightens it by its four corners and takes the tool's outline from
+  it, all on this PC. **`Vases`** and **`WallHooks`** are shapes worked out from their sizes.
+- Makers that take a moment (`SlowMaker`) build and draw off the window's thread, and only the newest drawing shows.
 - **`CityMap`** asks OpenStreetMap's Nominatim for the place and Overpass for the map, only when the user clicks Get
-  the map. Both are free, shared servers: one request a click, a wait that doubles when they are busy, and the credit
+  the map. `OvertureBuildings` fills in the buildings and heights it hasn't got, from Overture Maps' tiles (PMTiles, read
+  in ranges). Buildings, streets, water and green are a part each, with a filament each. Both are free, shared servers: one request a click, a wait that doubles when they are busy, and the credit
   in the window. A QR sign's text can be a Wi-Fi password, so it goes into no title, file name, setting or log.
+- **`Terrain`** gets heights from USGS 3DEP in the US and Mapzen's tiles elsewhere, and `LandCover` reads ESA WorldCover
+  (ranges of its cloud TIFFs) for what covers the ground. The ground is one mesh, painted: `Slicer3mf.Paint` gives each
+  top triangle its filament in the project. A source that fails leaves the map without it, not without a map.
 - **`Sculpt`** turns a list of soft shapes (spheres, ellipsoids, tapered capsules, boxes, rings, cones, wedges, tubes,
   with `subtract`, `blend`, `mirror`, `colour` and textures) into one smooth closed mesh and preview pictures. It is
   Claude's tool for organic parts.
@@ -298,7 +322,8 @@ and the time the longest, and the dryer window offers it as **Use this**.
   and lithophane cards start from our own anvil and hammer, built in that test, so there is nobody to credit.
 - **Switched off for now** (`FeatureSwitch`, 2026-12-20): Split to fit and the flip print (`FlipPrint`: upright, pause,
   turn it over for the words). The code and its tests stay; `SplitToFit` still measures
-  models against the bed and reads their meshes. Set the switch to true and put the Help and README lines back to return one.
+  models against the bed and reads their meshes. Photo to model in Make something (`PhotoToModel`, 2026-12-26) too;
+  Claude's own tools still use the generator. Set the switch to true and put the Help and README lines back to return one.
 - **`DesignControl`** drives the Slicer tab's Design (parametric CAD) tab for Claude over a named pipe that only this
   Windows user can open, with one JSON-RPC request per line.
 - **`DownloadWatcher`** watches the Downloads folder and offers a new 3MF/STL/STEP/OBJ/zip as a bar in the Library;
@@ -334,6 +359,8 @@ address and localhost. The phone page pairs the same way and is listed with the 
 | Status | `GET /api/status`: pending prints, who started each print, next-plate banners, server version |
 | Profiles | `GET /api/profiles`, `…/file`, `POST …/put`, `…/delete` |
 | Spools, humidity | `GET /api/spools`, `POST /api/spools/edit`, `/api/spools/size`, `GET /api/humidity?days=` |
+| Journal, care, shopping | `GET /api/journal`, `/api/journal/picture`, `POST /api/journal/edit`, `GET /api/care`, `POST /api/care/edit`, `GET /api/shopping` |
+| Phone making | `GET /api/phone/make/options`, `POST /api/phone/make/photo`, `…/preview`, `…/start`, `POST /api/phone/fix` |
 | Phone | `GET /api/phone/status`, `POST /api/phone/check`, `/api/phone/action`, `/api/phone/webrtc/{printer}` |
 | Updates | `GET /api/update`: the server's own exe; clients install it with `--update` |
 | Moving | `GET /api/move/manifest`, `…/file`, `…/settings`, `POST /api/move/finish` |

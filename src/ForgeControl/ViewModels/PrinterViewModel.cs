@@ -878,6 +878,9 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public Func<PrinterViewModel, string, string, double, double, bool>? JobEnded { get; set; }
 
+    /// <summary>A print's first layer is finished: (printer, file on the printer).</summary>
+    public event Action<PrinterViewModel, string>? FirstLayerDone;
+
     public void RaiseAlert(AlertKind kind, string title, string body) => Raise(kind, title, body);
 
     /// <summary>Tests only: run Update() on the injected Moonraker state without a printer on the network.</summary>
@@ -1684,7 +1687,10 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         }
 
         if (state == "printing" && file == _lastFile && _lastLayer == 1 && layer >= 2)
+        {
+            FirstLayerDone?.Invoke(this, file);
             Raise(AlertKind.FirstLayer, $"{job}: first layer done", $"On {Name}. Have a look before it gets further.");
+        }
 
         _lastState = state;
         _lastFile = file;

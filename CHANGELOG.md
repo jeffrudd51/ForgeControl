@@ -3,6 +3,32 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.85: Know Your Prints
+
+### Highlights
+
+- **Print journal.** Stats → Journal keeps every print with its camera picture and the settings it really used. Give your prints a thumb up or down, pick a filament, and it shows what your good ones have in common.
+- **Fix my print.** Send a photo of a print that went wrong, from your phone or the journal. Claude looks at it next to that print's settings and calibration, and suggests one change for you to say yes or no to.
+- **First layer check.** Claude can look at the camera when a first layer is done and alert you if something looks wrong. It never stops a print. Turn it on in Settings → Notifications.
+- **Printer care.** Stats → Printer care says when to clean, grease or check each part, using the printer maker's own schedule and your printing hours.
+- **Shopping list.** Spools → To buy works out what the queue will use and which spools won't last.
+- **Make things from your phone.** Name signs, keyrings and tool holders, with a picture of the result as you change it. For a tool holder, take the photo right there.
+- **Wall display.** Open the phone page's Wall display on a spare tablet or TV to see every camera, the time left and what's next on one screen.
+- **City maps in four colors.** Tools → Make something → City map now prints the buildings, streets, water, and grass each in their own color, with little trees. More buildings have their real height, tall ones keep their steps, and the sea is water instead of bare plate.
+- **Turn a logo into a sign.** The new Logo sign tool traces a logo or drawing into clean raised shapes in up to four colors, and picks the spools nearest its colors. Make a sign, a coaster or a fridge magnet.
+- **Cookie cutters from any drawing.** The cutter takes the drawing's outline, and a matching stamp presses its lines into the cookie.
+- **A holder in the shape of your tool.** Take a photo of the tool on a sheet of paper and get a Gridfinity bin with a pocket that fits it.
+- **More to make.** Name signs with layered letters, vases and planters, wall hooks and shelf brackets.
+- **Terrain maps in four colors.** Ground, grass and trees, water and snow are painted where satellites saw them. Places in the US also get much sharper heights.
+
+### Changes and fixes
+
+- Keyrings and name plates can have a picture on them, come in five shapes, and print in up to four colors.
+- Boxes can have compartments, a sliding lid, or a latch that snaps shut.
+- Drawer trays can mix sizes, such as one long slot beside four small ones.
+- Pick a filament for each map color. A place without water or snow doesn't ask for that filament.
+- Photo to model is no longer in Make something. Claude can still make a model from a picture in the Claude panel.
+
 ## 0.1.0-alpha.84: Dialed In
 
 ### Highlights

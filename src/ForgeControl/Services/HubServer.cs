@@ -226,7 +226,7 @@ public sealed class HubServer : IAsyncDisposable
         {
             var path = ctx.Request.Path.Value ?? "";
             // The phone page and its icon hold no data: anyone who reaches the server gets them (and pairs from there).
-            if (path is "/api/hello" or "/api/pair" or PhoneServer.PagePath or "/phone/" or "/phone/icon.png"
+            if (path is "/api/hello" or "/api/pair" or PhoneServer.PagePath or "/phone/" or "/phone/icon.png" or WallPage.Path
                 || PhoneServer.TouchIconPaths.Contains(path)) { await next(); return; }
             var client = Authenticate(ctx);
             ctx.Items["client"] = client;

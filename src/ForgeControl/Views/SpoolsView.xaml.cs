@@ -25,7 +25,7 @@ public partial class SpoolsView : UserControl
         {
             // The server's list changes as prints use filament: redraw now and then while shown (a client asks again).
             if (App.Settings.IsClient) await LoadAsync();
-            else if (_dirty) { _dirty = false; Show(); }
+            else if (_dirty || ShopFilter.IsChecked == true) { _dirty = false; await LoadAsync(); }
         };
         Loaded += (_, _) => { if (App.Spools != null) App.Spools.Changed += OnBookChanged; };
         Unloaded += (_, _) => { if (App.Spools != null) App.Spools.Changed -= OnBookChanged; };
@@ -127,13 +127,96 @@ public partial class SpoolsView : UserControl
         {
             _spools = App.Settings.IsClient ? await HubClient.SpoolsAsync() : App.Spools.All.ToList();
             if (App.Settings.IsClient) Costing.Note(_spools);
+            if (ShopFilter.IsChecked == true) await LoadShopAsync();
             if (StatusText.Text.StartsWith("Couldn't")) StatusText.Text = "";
         }
         catch (Exception e) { StatusText.Text = "Couldn't get the spools from the server: " + PlainError.Text(e); }
         Show();
     }
 
-    void Filter_Changed(object sender, RoutedEventArgs e) { if (IsLoaded) Show(force: true); }
+    async void Filter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (ShopFilter.IsChecked == true) await LoadAsync();
+        Show(force: true);
+    }
+
+    // ---- to buy ----------------------------------------------------------------------------------
+
+    ShopList _shop = new([], 0, 0);
+    string _shopKey = "";
+
+    async Task LoadShopAsync() =>
+        _shop = App.Settings.IsClient ? await HubClient.ShoppingAsync() : ShoppingList.Build(App.Runs.Needs(), App.Spools.All);
+
+    /// <summary>Draws this list (the tab's own call, and a test's).</summary>
+    internal void ShowShop(ShopList list)
+    {
+        _shop = list;
+        ShopPanel.Visibility = Visibility.Visible;
+        ShowShop();
+    }
+
+    void ShowShop()
+    {
+        var key = string.Join("|", _shop.Rows.Select(r => r.State + r.Name + r.Color + r.Why)) + _shop.Plates;
+        if (key == _shopKey && ShopPanel.Children.Count > 0) return;
+        _shopKey = key;
+        ShopPanel.Children.Clear();
+        ShopPanel.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 10),
+            Text = (_shop.Plates == 0 ? "Nothing is waiting in the queue." : $"{_shop.Plates} plate{(_shop.Plates == 1 ? "" : "s")} in the queue will use about {SpoolBook.Grams(_shop.Needed)}.")
+                   + (_shop.Rows.Count == 0 ? " Every spool has enough." : ""),
+        });
+        foreach (var r in _shop.Rows) ShopPanel.Children.Add(ShopCard(r));
+        if (_shop.Rows.Count == 0) return;
+        var copy = new Button { Content = "Copy the list", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(ShoppingList.Text(_shop)); StatusText.Text = "Copied."; }
+            catch (Exception ex) { StatusText.Text = "It wasn't copied: " + PlainError.Text(ex); }
+        };
+        ShopPanel.Children.Add(copy);
+    }
+
+    Border ShopCard(ShopRow r)
+    {
+        var row = new DockPanel();
+        var spool = new Spool { Width = 40, Height = 40, Color = Colors2.FromHex(r.Color) ?? Brushes.Gray, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(spool, Dock.Left);
+        row.Children.Add(spool);
+        if (StorePrices.SearchUrl(r.Brand, r.Brand.Length > 0 ? r.Material : r.Name, r.Subtype) is { } url)
+        {
+            var find = new Button { Content = "Find it", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = $"Search Amazon for {r.Name}" };
+            find.Click += (_, _) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (Exception ex) { StatusText.Text = "Couldn't open Amazon: " + PlainError.Text(ex); }
+            };
+            DockPanel.SetDock(find, Dock.Right);
+            row.Children.Add(find);
+        }
+        var tag = new TextBlock
+        {
+            Text = r.State switch { "buy" => "Buy", "unknown" => "Check", _ => "Soon" }, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            Foreground = r.State == "buy" ? Colors2.Red : Colors2.Amber, Margin = new Thickness(12, 0, 0, 0),
+        };
+        DockPanel.SetDock(tag, Dock.Right);
+        row.Children.Add(tag);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = r.Name.Length > 0 ? r.Name : r.Material, FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        text.Children.Add(new TextBlock { Text = r.Why, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        if (r.Plates.Count > 0)
+            text.Children.Add(new TextBlock { Text = "For " + string.Join(" · ", r.Plates), Style = (Style)FindResource("Caption"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        row.Children.Add(text);
+        return new Border
+        {
+            Child = row, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(10),
+            Background = (Brush)FindResource("CardBackgroundFillColorDefaultBrush"), BorderBrush = (Brush)FindResource("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1),
+        };
+    }
+
 
     void Show(bool force = false)
     {
@@ -151,7 +234,11 @@ public partial class SpoolsView : UserControl
             : $"{_spools.Count} spool{(_spools.Count == 1 ? "" : "s")}  ·  {SpoolBook.Grams(total)} of filament" +
               $" (about {Costing.Money(_spools.Sum(s => s.Grams * (Costing.PerGram(s) ?? Costing.DefaultPerGram)))})" +
               (low > 0 ? $"  ·  {low} running low" : "");
-        EmptyPanel.Visibility = _spools.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var shop = ShopFilter.IsChecked == true;
+        EmptyPanel.Visibility = _spools.Count == 0 && !shop ? Visibility.Visible : Visibility.Collapsed;
+        ShopPanel.Visibility = shop ? Visibility.Visible : Visibility.Collapsed;
+        Cards.Visibility = shop ? Visibility.Collapsed : Visibility.Visible;
+        if (shop) { ShowShop(); return; }
 
         // Rebuild only when something shown changed (grams to the gram).
         var key = string.Join("|", shown.Select(s => $"{s.Code}:{s.Grams:0}:{s.SizeG}:{s.Price}:{s.PriceSource}:{s.Loaded}:{s.Printer}:{s.Where}:{s.Measuring}:{string.Join(",", s.Pa.Values)}"));

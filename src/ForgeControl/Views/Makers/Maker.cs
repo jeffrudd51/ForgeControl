@@ -94,6 +94,11 @@ public abstract class Maker
         GeneratorKind.Terrain => new TerrainMaker(host),
         GeneratorKind.ColorLithophane => new ColorPhotoMaker(host, backlit: true),
         GeneratorKind.ColorPhoto => new ColorPhotoMaker(host, backlit: false),
+        GeneratorKind.Logo => new LogoMaker(host),
+        GeneratorKind.NameSign => new NameSignMaker(host),
+        GeneratorKind.ToolTray => new ToolTrayMaker(host),
+        GeneratorKind.Vase => new VaseMaker(host),
+        GeneratorKind.Hook => new HookMaker(host),
         _ => new CookieCutterMaker(host),
     };
 
@@ -192,6 +197,9 @@ public abstract class Maker
     protected double N(string key) => _num[key].Value;
     protected Slider SliderOf(string key) => _num[key];
 
+    /// <summary>The widest map: more than one color needs room beside it for the prime tower.</summary>
+    protected static double WidestMap(int colors) => colors > 1 ? 220 : 240;
+
     /// <summary>Call after a control changed: the window rebuilds the preview shortly.</summary>
     protected void Changed() => Host.Changed();
 
@@ -223,17 +231,28 @@ public abstract class Maker
         return box;
     }
 
+    /// <summary>The same, for a part shared by several makers.</summary>
+    internal ComboBox Choices(params (string Text, string Tag)[] choices) => Choose(choices);
+
     protected static string ShapeOf(ComboBox shape) => (shape.SelectedItem as ComboBoxItem)?.Tag as string ?? "round";
     protected static string SizeOf(ComboBox size) => (size.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
 
-    protected ComboBox FontBox()
+    protected ComboBox FontBox() => FontBox(Fonts);
+
+    /// <summary>These fonts, as far as this PC has them (some come with Office).</summary>
+    protected ComboBox FontBox(IEnumerable<string> fonts)
     {
         var box = new ComboBox();
-        foreach (var f in Fonts) box.Items.Add(new ComboBoxItem { Content = f, Tag = f, FontFamily = new FontFamily(f) });
+        foreach (var f in fonts.Where(f => ReferenceEquals(fonts, Fonts) || Has(f))) box.Items.Add(new ComboBoxItem { Content = f, Tag = f, FontFamily = new FontFamily(f) });
         box.SelectedIndex = 0;
         box.SelectionChanged += (_, _) => Changed();
         return box;
     }
+
+    static readonly Lazy<HashSet<string>> Installed = new(() => System.Windows.Media.Fonts.SystemFontFamilies
+        .SelectMany(f => f.FamilyNames.Values.Append(f.Source)
+            .Concat(f.FamilyTypefaces.SelectMany(t => t.AdjustedFaceNames.Values.Select(n => $"{f.Source} {n}")))).ToHashSet(StringComparer.OrdinalIgnoreCase));
+    static bool Has(string font) => Installed.Value.Contains(font);
 
     protected TextBlock FontRow(ComboBox font) => Row("Font", font);
     protected static string FontOf(ComboBox font) => (font.SelectedItem as ComboBoxItem)?.Tag as string ?? "Segoe UI";

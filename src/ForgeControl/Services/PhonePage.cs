@@ -182,6 +182,19 @@ select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
 .sw.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .swatches input[type=color] { width: 44px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 2px; }
 .mv { font-size: 13px; padding: 4px 0; }
+.more { display: flex; flex-wrap: wrap; gap: 8px; }
+.more a { flex: 1 1 40%; text-align: center; padding: 11px 8px; border-radius: 8px; background: var(--soft); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; }
+.jrpic { width: calc(100% + 28px); margin: -14px -14px 10px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px 12px 0 0; background: var(--soft); display: block; }
+.thumb-on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#fxText { width: 100%; font: inherit; padding: 10px 12px; margin: 10px 0 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); resize: vertical; }
+.mkpic { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px; aspect-ratio: 4 / 3; display: grid; place-items: center; overflow: hidden; margin-bottom: 8px; text-align: center; padding: 8px; }
+.mkpic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.mkrow { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.mkrow > span { width: 108px; flex: none; color: var(--ink2); font-size: 14px; }
+.mkrow select, .mkrow input { flex: 1; min-width: 0; padding: 9px 10px; }
+.mkrow input[type=text] { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
+.mkrow input[type=range] { padding: 0; accent-color: var(--accent); }
+.mkrow b { width: 58px; text-align: right; font-size: 13px; }
 /* iPad and other wide screens: use the width. */
 @media (min-width: 900px) {
   main { max-width: 1280px; padding-left: 24px; padding-right: 24px; }
@@ -316,7 +329,7 @@ function route() {
   if (!getKey()) return;
   const h = decodeURIComponent(location.hash.slice(1)) || "printers";
   const [tab, a, b] = h.split("/");
-  document.querySelectorAll("nav a").forEach(x => x.classList.toggle("on", x.dataset.tab === (tab === "project" || tab === "print" ? "library" : tab)));
+  document.querySelectorAll("nav a").forEach(x => x.classList.toggle("on", x.dataset.tab === (tab === "project" || tab === "print" ? "library" : tab === "make" ? "slice" : tab === "fix" ? "claude" : ["journal", "care", "shop"].includes(tab) ? "printers" : tab)));
   if (tab !== "printers") stopAllRtc();
   closeSlot(); closeSkip();
   if (tab === "library") showLibrary();
@@ -325,6 +338,11 @@ function route() {
   else if (tab === "queue") showQueue();
   else if (tab === "claude") showClaude();
   else if (tab === "slice") showSlice();
+  else if (tab === "journal") showJournal();
+  else if (tab === "fix") showFix();
+  else if (tab === "care") showCare();
+  else if (tab === "shop") showShop();
+  else if (tab === "make") showMake();
   else showPrinters();
   window.scrollTo(0, 0);
 }
@@ -350,7 +368,7 @@ const current = name => status?.printers.find(x => x.name === name);
 function showPrinters() {
   view = "printers";
   $("#app").innerHTML = head("ForgeControl") + `<div id="pending"></div><div id="printers">${status ? "" : `<div class="banner">Loading…</div>`}</div>
-    <div id="alerts"></div>
+    ${more}<div id="alerts"></div>
     <div class="faint" style="text-align:center;margin-top:18px">
       <button onclick="forget()" style="min-height:36px;padding:6px 12px;font-weight:400">Unpair this phone</button></div>`;
   if (status) renderPrinters();
@@ -1245,15 +1263,253 @@ async function newChat() {
   try { setChat(await api("/api/phone/chat/new", {})); } catch (e) { $("#chatErr").textContent = e.message; }
 }
 
+// ---- journal, care and shopping -------------------------------------------------------------------------
+let jr = { filament: "", show: "", take: 20, page: null }, jrPics = {}, fixPhotos = [], fixEntry = null;
+const more = `<div class="card more"><a href="#make">Make something</a><a href="#journal">Print journal</a><a href="#shop">To buy</a><a href="#care">Printer care</a><a href="/wall">Wall display</a></div>`;
+
+async function showJournal() {
+  view = "journal";
+  $("#app").innerHTML = head("Print journal", true) + `<div style="max-width:820px"><div class="filters">
+    <select id="jrFil" aria-label="Filament" style="flex:1;min-width:0"></select>
+    <select id="jrShow" aria-label="Which prints"><option value="">All prints</option><option value="good">Good ones</option><option value="bad">Bad ones</option><option value="unrated">No thumb yet</option></select></div>
+    <div id="jrList"><div class="banner">Loading…</div></div><div class="err" id="jrErr"></div></div>`;
+  $("#jrShow").value = jr.show;
+  $("#jrFil").onchange = () => { jr.filament = $("#jrFil").value; jr.take = 20; loadJournal(); };
+  $("#jrShow").onchange = () => { jr.show = $("#jrShow").value; jr.take = 20; loadJournal(); };
+  await loadJournal();
+}
+async function loadJournal() {
+  try {
+    const q = `take=${jr.take}` + (jr.filament ? "&filament=" + encodeURIComponent(jr.filament) : "") + (jr.show ? "&show=" + jr.show : "");
+    jr.page = await api("/api/journal?" + q);
+    if (view === "journal") drawJournal();
+  } catch (e) { const n = $("#jrErr"); if (n) n.textContent = e.message; }
+}
+function jrShort(e) {
+  const s = e.settings, f = [...e.filaments].sort((a, b) => b.grams - a.grams)[0];
+  if (!Object.keys(s).length) return "Its file is gone from the printer, so the settings aren't known.";
+  return [e.process, s.layer_height && s.layer_height + " mm layers", s.wall_loops && s.wall_loops + (s.wall_loops === "1" ? " wall" : " walls"),
+    s.sparse_infill_density && s.sparse_infill_density + " infill", s.outer_wall_speed && s.outer_wall_speed + " mm/s outer walls",
+    f?.settings.nozzle_temperature && f.settings.nozzle_temperature + " °C", f?.settings.bed && "bed " + f.settings.bed + " °C"].filter(Boolean).join(" · ");
+}
+const jrWhen = e => [new Date(e.started).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), e.printer, dur(e.seconds),
+  e.outcome === "completed" ? "" : e.outcome, e.test ? "test print" : ""].filter(Boolean).join(" · ");
+const jrFils = e => e.filaments.map(f => `<span class="dot" style="background:${esc(f.color)}"></span> ${esc(f.preset || f.type)}`).join(" &nbsp;");
+function drawJournal() {
+  const p = jr.page, sel = $("#jrFil");
+  sel.innerHTML = `<option value="">Every filament</option>` + p.filaments.map(n => `<option${n === jr.filament ? " selected" : ""}>${esc(n)}</option>`).join("");
+  const lesson = p.lesson ? `<div class="card"><div class="name" style="font-size:15px">What your good ${esc(p.lesson.filament)} prints used</div>
+      <div class="faint">From ${p.lesson.good} with a thumb up. It shows what went together, not what caused it.</div>${p.lesson.lines.map(l => `<div style="margin-top:4px">${esc(l)}</div>`).join("")}</div>`
+    : p.need > 0 ? `<div class="faint" style="margin:0 2px 12px">Give ${p.need} more good print${p.need === 1 ? "" : "s"} of it a thumb up to see the settings they share.</div>` : "";
+  $("#jrList").innerHTML = lesson + (p.entries.map((e, i) => `<div class="card jr" data-i="${i}">
+      ${e.picture || e.firstLayerPicture ? `<img class="jrpic" data-jp="${i}" alt="">` : ""}
+      <div class="job">${esc(e.title)}</div><div class="faint">${esc(jrWhen(e))}</div>
+      <div class="muted" style="margin-top:6px">${jrFils(e)}</div><div class="muted" style="margin-top:4px">${esc(jrShort(e))}</div>
+      ${e.firstLayer ? `<div class="faint" style="margin-top:4px">First layer: ${esc(e.firstLayer)}</div>` : ""}
+      ${e.note ? `<div style="margin-top:6px">${esc(e.note)}</div>` : ""}
+      <div class="buttons"><button data-t="up" class="${e.good === true ? "thumb-on" : ""}" aria-label="Good print">👍</button>
+        <button data-t="down" class="${e.good === false ? "thumb-on" : ""}" aria-label="Bad print">👎</button><button class="grow" data-t="fix">Fix my print</button></div></div>`).join("")
+    || `<div class="faint">${jr.filament || jr.show ? "None here." : "No prints yet. Every print goes in here when it ends."}</div>`)
+    + (p.total > p.entries.length && jr.take < 200 ? `<button id="jrMore" style="width:100%">Show more</button>` : "");
+  if ($("#jrMore")) $("#jrMore").onclick = () => { jr.take += 20; loadJournal(); };
+  document.querySelectorAll(".jr").forEach(c => {
+    const e = p.entries[+c.dataset.i];
+    c.querySelectorAll("button[data-t]").forEach(b => b.onclick = async () => {
+      if (b.dataset.t === "fix") { fixEntry = e; fixPhotos = []; location.hash = "#fix"; return; }
+      const on = b.dataset.t === "up" ? e.good === true : e.good === false;
+      try { await api("/api/journal/edit", { id: e.id, good: on ? "none" : b.dataset.t }); await loadJournal(); } catch (x) { toast(x.message); }
+    });
+    const img = $("img", c); if (img) jrPic(e, img);
+  });
+}
+async function jrPic(e, img) {
+  const k = e.id;
+  if (!jrPics[k]) try {
+    const r = await fetch(`/api/journal/picture?id=${encodeURIComponent(e.id)}&first=${!e.picture}`, { headers: { "Authorization": "Bearer " + getKey() } });
+    if (r.ok) jrPics[k] = URL.createObjectURL(await r.blob());
+  } catch {}
+  if (jrPics[k]) img.src = jrPics[k]; else img.remove();
+}
+
+function showFix() {
+  if (!fixEntry) { location.hash = "#journal"; return; }
+  view = "fix"; const e = fixEntry;
+  $("#app").innerHTML = head("Fix my print", true) + `<div style="max-width:820px"><div class="card"><div class="job">${esc(e.title)}</div><div class="faint">${esc(jrWhen(e))}</div>
+      <div class="muted" style="margin-top:6px">Claude looks at your photo next to the settings this print used, and suggests one change. Nothing changes until you say yes.</div>
+      <div class="buttons"><button id="fxCam" class="grow">Take or pick a photo</button></div><input type="file" id="fxFile" accept="image/*" multiple hidden>
+      <div class="chatpics" id="fxPics" style="margin-top:10px"></div>
+      <textarea id="fxText" rows="3" maxlength="1000" placeholder="What's wrong with it? (optional)" aria-label="What's wrong with it"></textarea>
+      <div class="faint">${e.picture ? "With no photo, Claude gets the camera's picture of it." : "A close, sharp photo in good light helps most."}</div>
+      <div class="buttons"><button class="primary grow" id="fxGo">Ask Claude</button></div><div class="err" id="fxErr"></div></div></div>`;
+  $("#fxCam").onclick = () => $("#fxFile").click();
+  $("#fxFile").onchange = async ev => {
+    const files = [...ev.target.files]; ev.target.value = "";
+    for (const f of files) { if (fixPhotos.length >= 4) break; try { fixPhotos.push(await shrink(f)); } catch (x) { $("#fxErr").textContent = x.message; } }
+    drawFix();
+  };
+  $("#fxGo").onclick = async () => {
+    $("#fxGo").disabled = true; $("#fxErr").textContent = "";
+    try { chat = await api("/api/phone/fix", { id: e.id, photos: fixPhotos, text: $("#fxText").value.trim() }); fixPhotos = []; location.hash = "#claude"; }
+    catch (x) { $("#fxErr").textContent = x.message; $("#fxGo").disabled = false; }
+  };
+  drawFix();
+}
+function drawFix() {
+  const box = $("#fxPics"); if (!box) return;
+  box.innerHTML = fixPhotos.map((p, i) => `<div><img src="${p}" alt=""><button data-i="${i}" aria-label="Remove photo">✕</button></div>`).join("");
+  box.querySelectorAll("button").forEach(b => b.onclick = () => { fixPhotos.splice(+b.dataset.i, 1); drawFix(); });
+}
+
+async function showCare() {
+  view = "care";
+  $("#app").innerHTML = head("Printer care", true) + `<div class="faint" style="margin:0 2px 12px">Turn the printer off and let it cool before you clean or grease anything.</div><div id="care" style="max-width:820px"><div class="banner">Loading…</div></div>`;
+  try { drawCare(await api("/api/care")); } catch (e) { $("#care").innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
+}
+function drawCare(list) {
+  const el = $("#care"); if (!el) return;
+  el.innerHTML = list.map(p => `<div class="card"><div class="name">${esc(p.name)}</div><div class="faint">${p.known ? `${Math.round(p.hours).toLocaleString()} hours and ${(p.grams / 1000).toFixed(1)} kg printed` : "Not counted yet: it starts once the printer is online."}</div>
+    ${p.rows.map(r => `<div class="q"><div class="main"><div style="font-weight:600" class="${r.due ? "warn" : ""}">${esc(r.name)}${r.due ? " · due now" : ""}</div>
+      <div class="muted">${esc(r.how)}</div>${r.off ? "" : `<div class="bar"><div style="width:${Math.round(r.fraction * 100)}%"></div></div>`}
+      <div class="faint">${esc(r.every)} · ${esc(r.used)} · ${esc(r.last)}</div></div><button data-p="${esc(p.name)}" data-k="${esc(r.key)}">Done</button></div>`).join("")}</div>`).join("");
+  el.querySelectorAll("button[data-k]").forEach(b => b.onclick = async () => {
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Sure?"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Done"; }, 4000); return; }
+    try { toast((await api("/api/care/edit", { printer: b.dataset.p, key: b.dataset.k, do: "done" })).message); drawCare(await api("/api/care")); } catch (e) { toast(e.message); }
+  });
+}
+
+async function showShop() {
+  view = "shop";
+  $("#app").innerHTML = head("To buy", true) + `<div id="shop" style="max-width:820px"><div class="banner">Loading…</div></div>`;
+  try {
+    const l = await api("/api/shopping"), kg = g => g >= 1000 ? (g / 1000).toFixed(1) + " kg" : Math.round(g) + " g";
+    $("#shop").innerHTML = `<div class="faint" style="margin:0 2px 12px">${l.plates ? `${l.plates} plate${l.plates === 1 ? "" : "s"} in the queue will use about ${kg(l.needed)}.` : "Nothing is waiting in the queue."}${l.rows.length ? "" : " Every spool has enough."}</div>`
+      + l.rows.map(r => `<div class="card"><div class="row"><span class="dot" style="width:22px;height:22px;background:${esc(r.color)}"></span><div class="name">${esc(r.name || r.material)}</div>
+        <span class="pill ${r.state === "buy" ? "error" : "paused"}">${r.state === "buy" ? "Buy" : r.state === "soon" ? "Soon" : "Check"}</span></div>
+        <div class="muted" style="margin-top:6px">${esc(r.why)}</div>${r.plates.length ? `<div class="faint">For ${esc(r.plates.join(" · "))}</div>` : ""}</div>`).join("");
+  } catch (e) { $("#shop").innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
+}
+
+// ---- make something ---------------------------------------------------------------------------------------
+let mk = null, mkOpts = null, mkTurn = 0, mkTimer = 0, mkNeed = 2;
+const MK_KINDS = [["sign", "Name sign"], ["keyring", "Keyring"], ["tray", "Tool holder"]];
+async function showMake() {
+  view = "make";
+  $("#app").innerHTML = head("Make something", true) + `<div id="mk"><div class="banner">Loading…</div></div>`;
+  try { mkOpts = await api("/api/phone/make/options"); } catch (e) { $("#mk").innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
+  if (!mk) mk = { kind: "sign", line1: "", line2: "", font: mkOpts.fonts[0], sizes: { sign: 35, keyring: 10 }, shape: "rounded", colors: 2, use: "shelf", photo: null, paper: "letter", pick: 50, room: 0.8, deep: 15, bin: true, notches: true, heads: [] };
+  const ok = mkOpts.slice.printers.filter(p => !p.why);
+  if (!ok.some(p => p.name === mk.printer)) { mk.printer = ok[0]?.name; mk.heads = []; }
+  if (!mkOpts.slice.processes.includes(mk.process)) mk.process = mkOpts.process;
+  mkHeads(); drawMake(); mkPreview();
+}
+const mkPrinter = () => mkOpts.slice.printers.find(p => p.name === mk.printer);
+function mkHeads() {
+  const hs = (mkPrinter()?.heads || []).filter(h => h.loaded && h.preset), used = new Set();
+  for (let i = 0; i < 4; i++) {
+    if (!hs.some(h => h.head === mk.heads[i]) || used.has(mk.heads[i])) mk.heads[i] = hs.find(h => !used.has(h.head) && !mk.heads.slice(0, 4).includes(h.head))?.head ?? hs.find(h => !used.has(h.head))?.head;
+    used.add(mk.heads[i]);
+  }
+}
+function mkSpec() {
+  const hs = mkPrinter()?.heads || [];
+  return { kind: mk.kind, line1: mk.line1, line2: mk.line2, font: mk.font, size: mk.sizes[mk.kind] || 0, shape: mk.shape, colors: +mk.colors, use: mk.use, photo: mk.photo, paper: mk.paper,
+    pick: +mk.pick, room: +mk.room, deep: +mk.deep, bin: mk.bin, notches: mk.notches, printer: mk.printer, process: mk.process,
+    filaments: mk.heads.slice(0, mkNeed).filter(h => h !== undefined).map(h => ({ head: h, preset: hs.find(x => x.head === h)?.preset || "" })) };
+}
+function mkRange(label, key, low, high, step, unit) {
+  const v = key === "size" ? mk.sizes[mk.kind] : mk[key];
+  return `<label class="mkrow"><span>${label}</span><input type="range" data-r="${key}" min="${low}" max="${high}" step="${step}" value="${v}"><b>${v}${unit}</b></label>`;
+}
+const mkSel = (label, key, list) => `<label class="mkrow"><span>${label}</span><select data-m="${key}">${list.map(([v, t]) => `<option value="${esc(v)}"${String(mk[key]) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+const mkCheck = (label, key) => `<label class="bed" style="font-weight:400"><input type="checkbox" data-c="${key}"${mk[key] ? " checked" : ""}>${label}</label>`;
+function drawMake() {
+  const el = $("#mk"); if (!el || view !== "make") return;
+  const words = mk.kind !== "tray", max = mk.kind === "sign" ? 24 : 16;
+  el.innerHTML = `<div class="seg" id="mkKinds" style="margin-bottom:12px">${MK_KINDS.map(([k, t]) => `<button data-k="${k}" class="${k === mk.kind ? "on" : ""}">${t}</button>`).join("")}</div>
+   <div class="split"><div><div class="mkpic"><img id="mkImg" alt="What it will look like" hidden><span id="mkWait" class="faint"></span></div><div class="muted" id="mkNote" style="margin:0 2px 12px"></div></div>
+   <div><div class="card">${words ? `
+      <label class="mkrow"><span>Words</span><input type="text" data-t="line1" maxlength="${max}" value="${esc(mk.line1)}" placeholder="${mk.kind === "sign" ? "A name" : "A name or word"}"></label>
+      ${mk.kind === "sign" ? `<label class="mkrow"><span>Second line</span><input type="text" data-t="line2" maxlength="32" value="${esc(mk.line2)}" placeholder="Optional"></label>` : ""}
+      ${mkSel("Font", "font", mkOpts.fonts.map(f => [f, f]))}
+      ${mk.kind === "sign" ? mkRange("Letter height", "size", 12, 100, 1, " mm") + mkSel("Goes on", "use", [["shelf", "A shelf or nothing"], ["desk", "A desk (it stands)"], ["wall", "A wall (screw holes)"], ["magnets", "Metal (magnet holes)"]]) + mkSel("Colors", "colors", [[2, "Two"], [3, "Three"]])
+        : mkRange("Letter height", "size", 4, 18, 1, " mm") + mkSel("Shape", "shape", [["rounded", "Rounded"], ["pill", "Pill"], ["round", "Round"], ["heart", "Heart"], ["follow", "Follows the letters"]]) + mkSel("Colors", "colors", [[1, "One"], [2, "Two"]])}`
+    : `<div class="muted">Lay the tool on a sheet of paper on a darker table. Take the photo from straight above, with all four corners of the sheet in it.</div>
+      <div class="buttons"><button class="grow ${mk.photo ? "" : "primary"}" id="mkShot">${mk.photo ? "Take another photo" : "Take the photo"}</button></div><input type="file" id="mkFile" accept="image/*" hidden>
+      ${mkSel("Paper", "paper", mkOpts.papers)}
+      ${mk.photo ? mkRange("Outline picks up", "pick", 0, 100, 5, "") + mkRange("Gap round it", "room", 0, 3, 0.1, " mm") + mkRange("Pocket depth", "deep", 4, 60, 1, " mm") + mkCheck("Fits a Gridfinity base", "bin") + mkCheck("Finger cut-outs", "notches") : ""}`}</div>
+    <h2>Print it on</h2><div class="card">${mkOpts.slice.printers.length ? mkSel("Printer", "printer", mkOpts.slice.printers.map(p => [p.name, p.name + (p.why ? ": " + p.why : "")])) : "No printers."}
+      ${mkSel("Print profile", "process", mkOpts.slice.processes.map(p => [p, p]))}<div id="mkFils"></div></div>
+    <div class="buttons"><button class="primary grow" id="mkGo">Slice it</button></div>
+    <div class="faint" style="margin-top:6px">Nothing prints yet: you save it to the Library first, then print it from there.</div><div class="err" id="mkErr"></div></div></div>`;
+  el.querySelectorAll("#mkKinds button").forEach(b => b.onclick = () => { mk.kind = b.dataset.k; if (mk.kind === "sign" && +mk.colors < 2) mk.colors = 2; if (mk.kind === "keyring" && +mk.colors > 2) mk.colors = 2; drawMake(); mkPreview(); });
+  el.querySelectorAll("input[data-t]").forEach(i => i.oninput = () => { mk[i.dataset.t] = i.value; mkPreview(500); });
+  el.querySelectorAll("input[data-r]").forEach(i => i.oninput = () => {
+    if (i.dataset.r === "size") mk.sizes[mk.kind] = +i.value; else mk[i.dataset.r] = +i.value;
+    i.nextElementSibling.textContent = i.value + (i.dataset.r === "pick" ? "" : " mm"); mkPreview(350);
+  });
+  el.querySelectorAll("select[data-m]").forEach(s => s.onchange = () => { mk[s.dataset.m] = s.value; if (s.dataset.m === "printer") { mk.heads = []; mkHeads(); drawMkFils(); } mkPreview(); });
+  el.querySelectorAll("input[data-c]").forEach(c => c.onchange = () => { mk[c.dataset.c] = c.checked; mkPreview(); });
+  if ($("#mkShot")) { $("#mkShot").onclick = () => $("#mkFile").click(); $("#mkFile").onchange = mkPhoto; }
+  $("#mkGo").onclick = mkGo;
+  drawMkFils();
+}
+function drawMkFils() {
+  const box = $("#mkFils"); if (!box) return;
+  const names = mk.kind === "tray" || mkNeed === 1 ? ["Filament"] : mkNeed === 2 ? ["Plate", "Letters"] : ["Plate", "Middle", "Letters"], hs = mkPrinter()?.heads || [];
+  box.innerHTML = Array.from({ length: mkNeed }, (_, i) => `<label class="mkrow"><span>${names[i] || "Color " + (i + 1)}</span><i class="dot" style="background:${esc(hs.find(h => h.head === mk.heads[i])?.color || "transparent")}"></i>
+    <select data-h="${i}">${hs.map(h => `<option value="${h.head}"${h.head === mk.heads[i] ? " selected" : ""}>T${h.head}: ${esc(h.loaded || "empty")}</option>`).join("")}</select></label>`).join("");
+  box.querySelectorAll("select").forEach(s => s.onchange = () => {
+    const i = +s.dataset.h, to = +s.value, j = mk.heads.indexOf(to);
+    if (j >= 0 && j !== i) mk.heads[j] = mk.heads[i];   // the two swap
+    mk.heads[i] = to; drawMkFils(); mkPreview();
+  });
+}
+async function mkPhoto(e) {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  $("#mkErr").textContent = ""; $("#mkShot").disabled = true; $("#mkShot").textContent = "Sending the photo…";
+  try {
+    const blob = await shrinkTo(f, 2600);
+    const r = await fetch("/api/phone/make/photo", { method: "POST", headers: { "Authorization": "Bearer " + getKey(), "Content-Type": "image/jpeg" }, body: blob });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "The photo didn't arrive.");
+    mk.photo = j.folder; drawMake(); mkPreview();
+  } catch (x) { drawMake(); if ($("#mkErr")) $("#mkErr").textContent = x.message; }
+}
+function mkPreview(wait = 0) {
+  clearTimeout(mkTimer); const turn = ++mkTurn;
+  mkTimer = setTimeout(async () => {
+    if (view !== "make" || turn !== mkTurn) return;
+    const img = $("#mkImg"), w = $("#mkWait"), note = $("#mkNote");
+    if (mk.kind === "tray" ? !mk.photo : !mk.line1.trim()) { img.hidden = true; note.textContent = ""; w.textContent = mk.kind === "tray" ? "Your tool holder shows here" : "Type something to see it"; return; }
+    if (img.hidden) w.textContent = "Drawing…";
+    img.style.opacity = .5;
+    try {
+      const r = await api("/api/phone/make/preview", mkSpec());
+      if (turn !== mkTurn || view !== "make") return;
+      img.src = r.picture; img.hidden = false; w.textContent = ""; note.textContent = r.note || "";
+      if (r.filaments !== mkNeed) { mkNeed = r.filaments; drawMkFils(); mkPreview(); }
+    } catch (e) { if (turn === mkTurn && view === "make") { img.hidden = true; w.textContent = e.message; note.textContent = ""; } }
+    img.style.opacity = 1;
+  }, wait);
+}
+async function mkGo() {
+  $("#mkErr").textContent = "";
+  if (mk.kind === "tray" ? !mk.photo : !mk.line1.trim()) { $("#mkErr").textContent = mk.kind === "tray" ? "Take the photo first." : "Type the words first."; return; }
+  $("#mkGo").disabled = true;
+  try { slice = await api("/api/phone/make/start", mkSpec()); location.hash = "#slice"; }
+  catch (e) { $("#mkErr").textContent = e.message; $("#mkGo").disabled = false; }
+}
+
 // Photos are made smaller on the phone (longest side 1568 px, JPEG) before they're sent: quicker, and plenty for Claude.
-function shrink(file) {
+const shrink = async file => { const b = await shrinkTo(file, 1568); return await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); }); };
+function shrinkTo(file, longest) {
   return new Promise((ok, fail) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      const k = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
       c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.85));
+      URL.revokeObjectURL(url); c.toBlob(b => b ? ok(b) : fail(new Error("That photo couldn't be opened.")), "image/jpeg", 0.85);
     };
     img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("That photo couldn't be opened.")); };
     img.src = url;
@@ -1463,7 +1719,8 @@ function wireResult(v) {
 }
 
 function renderChoose(el) {
-  el.innerHTML = `<div class="card">
+  el.innerHTML = `<div class="card"><div class="row"><div class="grow muted">Make a name sign, a keyring or a tool holder right here.</div><a href="#make"><button>Make something</button></a></div></div>
+    <div class="card">
       <div class="muted" style="margin-bottom:10px">Slice a model on ${esc(status?.server || "the server")}: STL, 3MF, OBJ or STEP.
         It goes into the Library, and you print it from there.</div>
       <button class="primary" id="slUpBtn" style="width:100%">Choose a file</button>

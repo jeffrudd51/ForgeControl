@@ -86,7 +86,8 @@ public static class PhoneChat
     // ---- what the phone sends ----------------------------------------------------------------------------------------
 
     /// <summary>A message with up to four photos (data: URLs). Null when sent, else why not.</summary>
-    public static string? Send(PhoneChatSend r, string? who)
+    /// <param name="prompt">What Claude gets instead of the text shown in the chat.</param>
+    public static string? Send(PhoneChatSend r, string? who, string? prompt = null)
     {
         Load();
         var text = (r.Text ?? "").Trim();
@@ -104,7 +105,7 @@ public static class PhoneChat
         if (!EnsureSession()) return null;   // the reason is in the chat
 
         var content = new JsonArray();
-        var words = text.Length > 0 ? text : "Here's a photo.";
+        var words = prompt ?? (text.Length > 0 ? text : "Here's a photo.");
         if (saved.Count > 0)
             words += "\n\n" + string.Join("\n", saved.Select((s, n) => $"(Photo {n + 1} from the phone, saved at {s.Path})"));
         content.Add(new JsonObject { ["type"] = "text", ["text"] = words });

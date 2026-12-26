@@ -403,6 +403,22 @@ slicer or the printer's screen). For a cancelled print, only the filament actual
 offline is left out and named at the top, and counted in as soon as it's back. Costs come from the spools' prices, or
 from the default price per kg on the Spools tab.
 
+### Journal
+
+**Stats → Journal** keeps every print with the camera's picture of it, the filament, and the settings it really printed
+with. Give prints a thumb up or down and a note. Pick a filament, and once three of its prints have a thumb up you see
+the settings they share, and where the bad ones differed.
+
+**Fix my print**, on any print in the journal, sends Claude a photo of it with those settings and what's calibrated.
+Claude says what it sees and suggests one change. Nothing changes until you say yes.
+
+### Printer care
+
+**Stats → Printer care** lists what to clean, grease or check on each printer, with how long it has been. The jobs and
+their times come from Snapmaker's and Anycubic's own care guides; the nozzle check every 500 hours is ForgeControl's
+suggestion. Press **Done** when you've done one, and use **How often** to change an interval or turn a reminder off.
+Jobs that are due show in the **Needs attention** bar.
+
 ## Spools
 
 **Spools** in the top bar lists every tracked spool: its color and filament, which printer and slot it's in (green
@@ -422,6 +438,8 @@ dot) or **On the shelf**, about how much is left of its size, and its pressure a
   top of the tab. A new spool of a filament you've priced before starts with the same price per kg. **Find price**
   searches Amazon for that filament, so you can see today's price and type it in.
 - **Filters:** All, In a printer, On the shelf, Running low (under 100 g or 15%).
+- **To buy:** the shopping list. It adds up what the queue will use, takes it from what's left on your spools, and says
+  what will run short, by brand, material and color.
 - A spool that runs out mid-print leaves the list by itself, once its ACE slot is empty too. If the filament broke and
   the slot still holds some, the spool stays.
 
@@ -451,17 +469,27 @@ can make below them. Click one to open it.
 - **Filament swatch**: an 80 × 40 mm card for a spool, with its name and calibrated settings raised on top, the top
   ironed at its own ironing flow, and steps from 0.4 to 2 mm to show how see-through it is.
 - **Make something**: a tile for each thing it can make. Each opens its own window with the sizes and a preview.
-  - **Name plate, keyring and cookie cutter**, and **words on a model** of your own.
-  - **Box with lid**: a drop-in lid or a hinged one.
+  - **Logo sign**: a logo, drawing or clip art as clean raised shapes in up to four colors, for a sign, a coaster or a
+    fridge magnet. It traces the picture's own edges and picks the spools nearest its colors.
+  - **Name sign**: a name in thick letters with colored outlines behind it, for a wall, a door or a desk.
+  - **Name plate and keyring**: words, a picture or both, on five plate shapes, in one to four colors.
+  - **Cookie cutter**: a heart, star or circle, or the outline of any drawing, with a stamp that presses its lines into
+    the cookie.
+  - **Words on a model** of your own.
+  - **Box with lid**: with compartments, and a lid that drops in, slides, or swings on a hinge and snaps shut.
+  - **Tool holder**: take a photo of a tool on a sheet of paper and get a Gridfinity bin with a pocket in its shape. The
+    paper gives the size.
   - **Lithophane**: your photo, landscape or portrait, to hold up to a light. Its holder leans it back a little, with room
     for a tea light behind it.
   - **Color photo and color lithophane**: full color from white, cyan, magenta and yellow, each with a stand if you want
     one.
   - **Light frame**: for either lithophane, with room for a USB LED board.
-  - **Model from a photo**: a 3D model made from one picture.
   - **Gridfinity**: bins and baseplates on the open Gridfinity grid, with compartments, a label shelf, a curved front and
     magnet holes. They fit other people's Gridfinity prints.
-  - **Drawer tray**: type the drawer's size; a big drawer is filled with equal trays, and it says how many to print.
+  - **Drawer tray**: type the drawer's size; a big drawer is filled with equal trays, and it says how many to print. Compartments can all
+    be one size, or a long slot beside small ones.
+  - **Vase or planter**: ribs, facets or waves, or a seamless vase in one thin wall. Planters drain into a tray of their own.
+  - **Hook or bracket**: wall hooks and shelf brackets with countersunk screw holes, printed on their side to be strong.
   - **QR code sign**: for your Wi-Fi or a link, in two colors. Try the picture with your phone before you print it.
   - **Jigsaw puzzle**: your photo cut into pieces, in full color or in black and white (a lithophane to hold up to a
     light), landscape or portrait, printed put together with a tray. Or a plain one with words on top.
@@ -472,12 +500,13 @@ can make below them. Click one to open it.
   - **Drawer handle**: 28 pulls and knobs with rounded edges, for M3 or M4 screws, none needing supports. Pulls are made
     to your drawer's hole spacing: staple, arched, tapered, ribbed, a cup pull, one that holds a label, and more. Most
     print on their side, so they're strong where you pull.
-  - **City map**: buildings, streets and water round any address, from OpenStreetMap (© OpenStreetMap contributors). The
-    place you type is sent to OpenStreetMap when you click **Get the map**.
-  - **Terrain map**: real hills and valleys from Mapzen Terrain Tiles (USGS, SRTM and others). Type a place (or a
-    latitude and longitude) and click **Get the map**; the place is sent to OpenStreetMap to find it. Pick the area, the
-    size, the height scale and a base; contour lines rise 0.4 mm every so many metres, and contour lines or the ground
-    above a height (snow) can print in a second color from the second toolhead.
+  - **City map**: any address in four colors: buildings at their real heights, streets, water, and grass with little
+    trees. The map comes from OpenStreetMap (© OpenStreetMap contributors), and buildings it misses from Overture Maps.
+    The place you type is sent to OpenStreetMap when you click **Get the map**.
+  - **Terrain map**: real hills and valleys, painted where satellites saw bare ground, grass and trees, water and snow.
+    Heights come from the US Geological Survey in the US and Mapzen Terrain Tiles elsewhere; the colors come from ESA
+    WorldCover. Type a place (or a latitude and longitude) and click **Get the map**; the place is sent to OpenStreetMap
+    to find it. Or use two colors, for contour lines or snow above a height.
   - **Filament painting**: a photo printed flat in thin layers of 2 to 4 filaments. Dark parts stay low in the darkest
     filament and light parts rise to the lightest; each filament prints from its own toolhead, so there are no color
     changes. Set each filament's see-through (1 mm for a dark color, 3 mm for white) to preview how the layers blend.
@@ -596,7 +625,7 @@ ForgeControl Slicer** when they change while it's open.
 
 A phone with Tailscale opens `http://<server's Tailscale address>:7130/phone` (shown in the server's Server and
 clients window) and pairs with a code from **Pair Device**, like a PC; it's then in the paired list (**Remove** locks
-it out). Three tabs:
+it out). Its main parts:
 
 - **Printers:** each printer live with its camera (a snapshot every few seconds; tap for live H.264 video over
   WebRTC, set up through the server and then straight from the printer, MJPEG if that can't connect), **Pause** /
@@ -605,9 +634,19 @@ it out). Three tabs:
   window (sent as is / re-sliced / Z moved, each filament against what's loaded, grams left, 5th+ colors on a free
   head), then **The bed is clear** → **Print**, or **Add to queue**.
 - **Queue:** the plates waiting and printing.
+- **Make something:** a name sign, a keyring or a tool holder, made and sliced from the phone, with a picture of it as you
+  change it.
+- **Print journal, To buy, Printer care:** the same lists as on the PC, at the bottom of the Printers tab. **Fix my print**
+  takes a photo of a bad print and opens the answer in the Claude tab.
 
 The page holds no data itself; everything it shows needs the phone's key. Add it to the home screen to use it like an
 app.
+
+### The wall display
+
+`http://<server's Tailscale address>:7130/wall` is a full-screen page for a spare tablet or TV: every camera live, the
+progress and time left, and what's next in the queue. Pair the device once on the phone page, tap **Full screen**, and set
+the device to keep its screen on.
 
 ### Moving the server to another PC
 
@@ -639,6 +678,11 @@ Bin).
   **Send a test notification**.
 - **Tray icon:** every printer's status in the tooltip and menu; click to open. Closing the window keeps it running in
   the tray (a setting). Exit from the tray menu. Only one copy runs; starting it again brings the window back.
+
+**First layer check** (⚙ Settings → Notifications, off by default): when a first layer is done, Claude looks at the
+camera's pictures, and you get an alert if it plainly sees loose plastic, a lifted corner or a gap. It never stops a
+print, and it stays quiet when the camera can't show the layer. It needs Claude Code on the server, and the pictures go to
+Claude.
 
 **Phone alerts** (⚙ Settings → Notifications → Phone alerts, off by default): the same alerts, pushed to phones
 through the free **ntfy** app. Only the server (or a single PC) sends them, through ntfy.sh unless you enter your own

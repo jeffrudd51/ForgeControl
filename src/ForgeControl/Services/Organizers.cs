@@ -122,6 +122,53 @@ public static class Organizers
         return new() { new("tray", m) };
     }
 
+    /// <summary>A row of a tray: how many compartments are in it, and its share of the tray's depth.</summary>
+    public sealed record TrayRow(int Count, double Share = 1);
+
+    /// <summary>
+    /// Reads "1, 4, 2" as rows with that many compartments, front to back. "1x2" makes a row twice as deep as the others.
+    /// </summary>
+    public static List<TrayRow> Rows(string text)
+    {
+        var rows = new List<TrayRow>();
+        foreach (var part in (text ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var bits = part.ToLowerInvariant().Replace('×', 'x').Split('x');
+            var share = 1.0;
+            if (bits.Length > 2 || !int.TryParse(bits[0], out var n) || n is < 1 or > 12
+                || bits.Length == 2 && (!double.TryParse(bits[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out share) || share is < 0.2 or > 10))
+                throw new InvalidOperationException($"\"{part}\" isn't a row. Type how many compartments each row has, like 1, 4 for one long slot and four small ones.");
+            rows.Add(new(n, share));
+        }
+        if (rows.Count is 0 or > 12) throw new InvalidOperationException("Type how many compartments each row has, like 1, 4 for one long slot and four small ones.");
+        return rows;
+    }
+
+    /// <summary>
+    /// A tray whose rows are divided differently. With <paramref name="sideways"/> the rows stand side by side, from the
+    /// left, and each is divided front to back.
+    /// </summary>
+    public static List<GeneratedPart> Tray(DrawerPlan plan, double high, IReadOnlyList<TrayRow> rows, bool sideways)
+    {
+        var tray = Tray(plan, high, 1, 1)[0].Mesh;
+        const double floor = 1.2;
+        double W = plan.TrayWide, D = plan.TrayDeep, along = (sideways ? D : W) - 2 * WallThick, over = (sideways ? W : D) - 2 * WallThick;
+        double room = over - (rows.Count - 1) * WallThick, shares = rows.Sum(r => r.Share), at = WallThick;
+        void Wall(double a0, double a1, double o0, double o1)
+        {
+            if (sideways) tray.Box(o0, a0, floor - 0.2, o1, a1, high); else tray.Box(a0, o0, floor - 0.2, a1, o1, high);
+        }
+        for (var i = 0; i < rows.Count; i++)
+        {
+            double size = room * rows[i].Share / shares, one = (along - (rows[i].Count - 1) * WallThick) / rows[i].Count;
+            if (size < 10 || one < 10) throw new InvalidOperationException("Those compartments are under 10 mm wide; use fewer.");
+            for (var k = 1; k < rows[i].Count; k++) { var x = WallThick + k * one + (k - 1) * WallThick; Wall(x, x + WallThick, at - 0.2, at + size + 0.2); }
+            at += size;
+            if (i + 1 < rows.Count) { Wall(WallThick - 0.2, WallThick + along + 0.2, at, at + WallThick); at += WallThick; }
+        }
+        return new() { new("tray", tray) };
+    }
+
     static void Dividers(Mesh m, double x0, double x1, double y0, double y1, int across, int back, double z0, double z1)
     {
         // Into the walls and the floor a little, so it is all one piece.

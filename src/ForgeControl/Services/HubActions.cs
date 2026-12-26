@@ -119,6 +119,25 @@ public static class HubActions
             catch (Exception ex) { return Fail(ex.Message); }
         });
         app.MapGet("/api/humidity", (int? days) => Ui(() => App.Humidity.Since(DateTime.Now.AddDays(-Math.Clamp(days ?? 7, 1, 60)))));
+        // The journal, printer care and the shopping list: the server keeps them, PCs and phones read them here.
+        app.MapGet("/api/journal", (string? filament, string? show, int? skip, int? take) =>
+            Ui(() => App.Journal.Page(filament, show, Math.Max(0, skip ?? 0), Math.Clamp(take ?? 40, 1, 200))));
+        app.MapGet("/api/journal/picture", async (string id, bool? first) =>
+            await Ui(() => App.Journal.Find(id)) is { } e && await Task.Run(() => PrintJournal.Picture(e, first == true)) is { } jpg
+                ? Results.File(jpg, "image/jpeg") : Results.NotFound());
+        app.MapPost("/api/journal/edit", (JournalEdit e) => Ui<IResult>(() =>
+        {
+            try { return Results.Json(new SaveReply("", App.Journal.Edit(e))); }
+            catch (Exception ex) { return Fail(ex.Message, 404); }
+        }));
+        app.MapGet("/api/care", () => Ui(() => App.Care.View(DateTime.Now)));
+        app.MapPost("/api/care/edit", (CareEdit e) => Ui<IResult>(() =>
+        {
+            try { return Results.Json(new SaveReply("", App.Care.Edit(e, DateTime.Now))); }
+            catch (Exception ex) { return Fail(ex.Message); }
+        }));
+        app.MapGet("/api/shopping", () => Ui(() => ShoppingList.Build(App.Runs.Needs(), App.Spools.All)));
+
         app.MapPost("/api/spools/size", (SpoolEdit e) => Ui<IResult>(() => { App.Spools.NoteSize(e.Code, e.Size); return Results.Json(new SaveReply("", "")); }));
 
         app.MapPost("/api/plan", async (PlanRequest r) =>

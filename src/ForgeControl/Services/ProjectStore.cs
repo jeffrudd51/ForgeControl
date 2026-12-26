@@ -348,6 +348,8 @@ public static class ProjectStore
             if (plate.Extra.Count == 0) plate.Extra = null;
         }
         Write(p);
+        // The journal's thumb follows the stars, unless you gave it one yourself.
+        if (stars != null) System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => App.Journal?.Rated(h.Printer, h.Gcode, h.Date, stars.Value, h.RatingNote));
     }
 
     static List<RatingMark> ReadMarks(PlateInfo plate)

@@ -15,6 +15,8 @@
                 <RadioButton x:Name="LoadedFilter" Content="In a printer" GroupName="SpoolFilter" Margin="0,0,16,6" Checked="Filter_Changed"/>
                 <RadioButton x:Name="ShelfFilter" Content="On the shelf" GroupName="SpoolFilter" Margin="0,0,16,6" Checked="Filter_Changed"/>
                 <RadioButton x:Name="LowFilter" Content="Running low" GroupName="SpoolFilter" Margin="0,0,16,6" Checked="Filter_Changed"/>
+                <RadioButton x:Name="ShopFilter" Content="To buy" GroupName="SpoolFilter" Margin="0,0,16,6" Checked="Filter_Changed"
+                             ToolTip="What the queue will use up, and what is running low"/>
                 <Button x:Name="MeasureAllButton" Content="Measure pressure advance for loaded spools" Padding="12,4" Margin="8,0,0,6"
                         Click="MeasureAll_Click" Visibility="Collapsed"
                         ToolTip="Every spool in a printer that has no pressure advance yet: the printer measures each one on its toolhead (its own flow calibration, a few minutes each), one at a time"/>
@@ -33,6 +35,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <Grid>
                 <WrapPanel x:Name="Cards" Margin="-8,0"/>
+                <StackPanel x:Name="ShopPanel" MaxWidth="860" HorizontalAlignment="Left" Visibility="Collapsed"/>
                 <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,80,0,0" MaxWidth="520" Visibility="Collapsed">
                     <TextBlock Text="No spools tracked yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                     <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"

@@ -555,6 +555,27 @@ public sealed class PlateRuns
         return items.OrderBy(i => i.Status == "printing" ? 0 : 1).ThenBy(i => i.Order).ToList();
     }
 
+    /// <summary>What every waiting plate, and the rest of the printing ones, still needs of each filament (the shopping list).</summary>
+    public List<ShopNeed> Needs()
+    {
+        var list = new List<ShopNeed>();
+        foreach (var r in _runs)
+        {
+            if (ProjectStore.Load(r.Folder) is not { } project) continue;
+            foreach (var p in r.Plates.Where(p => p.Status != "done" && p.Plate < project.Plates.Count))
+            {
+                var vm = _printers.FirstOrDefault(x => x.Name == (p.Status == "printing" ? p.Printer : p.For));
+                var moves = p.Moves is { Count: > 0 } own ? own : p.Status == "printing" || p.For == null ? null : MovesFor(r, p, p.For, project);
+                var part = p.Status == "printing" ? 1 - Math.Clamp(vm?.Progress ?? 0, 0, 1) : 1;
+                var label = project.Plates.Count > 1 ? $"{project.Title}, {project.PlateLabel(p.Plate)}" : project.Title;
+                foreach (var f in project.Plates[p.Plate].Filaments)
+                    list.Add(new ShopNeed(f.Type, SlicerProfiles.Pretty(f.Name), f.Color, f.WeightG * part, label,
+                                          vm?.SpoolCodeFor(moves != null && moves.TryGetValue(f.Tool, out var to) ? to : f.Tool)));
+            }
+        }
+        return list;
+    }
+
     (RunInfo Run, RunPlate Plate) Find(string folder, int plate)
     {
         var run = _runs.FirstOrDefault(r => Path.GetFileName(r.Folder) == folder)
@@ -772,13 +793,19 @@ public sealed class PlateRuns
         if (ask == null) return false;
         try
         {
-            if (keep) ProjectStore.KeepPrint(ask.Folder, ask.Plate);
+            if (keep) { ProjectStore.KeepPrint(ask.Folder, ask.Plate); JournalKept(ask); }
             else ProjectStore.DontKeepPrint(ask.Folder, ask.Plate);
         }
         catch (Exception e) { Log.Warn($"{Path.GetFileName(ask.Folder)}: couldn't {(keep ? "keep" : "drop")} what plate {ask.Plate + 1} printed with", e); }
         s.KeepAsks.Remove(ask);
         if (save) s.Save();
         return true;
+    }
+
+    /// <summary>Keeping a print's settings says it came out well: the journal's thumb goes up.</summary>
+    static void JournalKept(KeepAsk ask)
+    {
+        if (App.Journal != null && ProjectStore.Load(ask.Folder)?.History.LastOrDefault(h => h.Plate == ask.Plate) is { } h) App.Journal.Rated(h.Printer, h.Gcode, h.Date, 5, null);
     }
 
     static void OpenQueue()

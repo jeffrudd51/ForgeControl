@@ -105,7 +105,7 @@ public class TerrainTests
                 for (var x = w.X0; x <= w.X1; x++)
                     File.WriteAllBytes(Path.Combine(dir, $"{w.Zoom}_{x}_{y}.png"), bytes);
             var area = Terrain.FromSavedTiles(dir, 51, 0, 10, "Saved");
-            Assert.Equal(385, area.Elevations.GetLength(0));
+            Assert.Equal(801, area.Elevations.GetLength(0));
             Assert.All(area.Elevations.Cast<double>(), h => Assert.Equal(500, h, 3));
 
             // A tile whose height changes across it gives a ground that changes too.

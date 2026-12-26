@@ -63,6 +63,20 @@ public class NewMakersLiveTests
     [InlineData("handle-finger")]
     [InlineData("knob-paw")]
     [InlineData("knob-brick")]
+    [InlineData("logo")]
+    [InlineData("logo-screws")]
+    [InlineData("keyring-heart")]
+    [InlineData("namesign")]
+    [InlineData("cookie")]
+    [InlineData("toolbin")]
+    [InlineData("vase")]
+    [InlineData("vase-thin")]
+    [InlineData("planter")]
+    [InlineData("hook")]
+    [InlineData("bracket")]
+    [InlineData("box-latch")]
+    [InlineData("box-slide")]
+    [InlineData("tray-rows")]
     public async Task It_slices(string what)
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
@@ -109,6 +123,20 @@ public class NewMakersLiveTests
             "handle-finger" => Mechanical.DrawerHandle(new(128, 30, 16, 4, "finger")),
             "knob-paw" => Mechanical.DrawerHandle(new(0, 28, 40, 4, "paw")),
             "knob-brick" => Mechanical.DrawerHandle(new(0, 26, 36, 4, "brick")),
+            "logo" => Signs.Make(new(PictureShapes.Read(NewToolsTests.Badge(), 4, true), 90, Shape: "follow", Margin: 3, Raise: 0.8, Colors: 4)).Parts,
+            "logo-screws" => Signs.Make(new(PictureShapes.Read(NewToolsTests.Badge(), 4, true), 120, Shape: "round", Margin: 4, Border: true, Raise: 0.8, Colors: 4, Behind: Signs.Back.Screws)).Parts,
+            "keyring-heart" => Signs.Make(new(null, Line1: "Keys", Shape: "heart", Loop: true, Thick: 2.4, Colors: 2)).Parts,
+            "namesign" => Signs.Make(new(null, 0, "Forge", "", "Segoe Script", 40, "follow", 7, Thick: 4, Raise: 4, Middle: true, Colors: 3, Foot: true)).Parts,
+            "cookie" => CookieCutters.Make(PictureShapes.Read(NewToolsTests.Bear(), 4, true), new(80)).Parts,
+            "toolbin" => ToolTray.Make(ToolTray.Read(NewToolsTests.ToolPhoto(), "letter", 50), new()).Parts,
+            "vase" => Vases.Make(new()),
+            "vase-thin" => Vases.Make(new(Thin: true)),
+            "planter" => Vases.Make(new("ribs", "flare", 120, 100, Planter: true)),
+            "hook" => WallHooks.Make(new()),
+            "bracket" => WallHooks.Make(new("bracket", 150, 25)),
+            "box-latch" => Generators.Box(60, 40, 30, "Bits", font, false, true, true, 3, 2),
+            "box-slide" => Generators.SlidingBox(60, 40, 30, "Bits", font, false, 2, 1),
+            "tray-rows" => Organizers.Tray(Organizers.Plan(200, 150), 40, Organizers.Rows("1x2, 4, 2"), false),
             "holder" => Lithophane.Make((LivePainting(work), Path.Combine(work, "painting-photo.png")).Item2, 185, 0.8, 3, true, holder: true),
             "terrain" => Terrain.Make(Terrain.FromSavedTiles(Env("FORGECONTROL_MAKE_TERRAIN")!, at[0], at[1], at[2], "Terrain"),
                                       new(150, at[2], 1.4, false, "FORGE", font, Terrain.SecondColor.Contours, ContourEvery: 100)),
@@ -121,7 +149,7 @@ public class NewMakersLiveTests
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.2"; }
             : what is "puzzle-color" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho")) ColorPhoto.BacklitProcess(p); else ColorPhoto.FrontlitProcess(p); }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
-            : what == "holder" ? Generators.LithophaneProcess : null,
+            : what == "holder" ? Generators.LithophaneProcess : what == "vase-thin" ? Vases.SpiralProcess : what is "hook" or "bracket" ? WallHooks.StrongProcess : null,
             null, CancellationToken.None, workRoot: work, nozzles: Env("FORGECONTROL_CONVERT_HF") != null ? Enumerable.Repeat<Nozzle?>(new Nozzle(0.4, true), 4).ToList() : null,
             afterJoin: what == "painting" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.12, 0.2)
                 : what is "puzzle-color" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? f => ColorPhoto.Finish(f, 0.08) : null);
@@ -138,6 +166,8 @@ public class NewMakersLiveTests
             Assert.Empty(print.LeftOut);
             Assert.All(parts, p => Assert.Contains("printing object " + p.Name, gcode));
         }
+        if (NewKinds.Contains(what)) Assert.Empty(print.LeftOut);
+        if (what == "vase-thin") Assert.Contains("; spiral_mode = 1", gcode);
         if (what == "painting")
         {
             Assert.Contains("; layer_height = 0.12", gcode);
@@ -148,6 +178,8 @@ public class NewMakersLiveTests
         Assert.True(print.Minutes > 1 && print.Grams > (what == "clip" ? 0.2 : 1));
         Assert.DoesNotContain("; enable_support = 1", gcode);   // none of them needs supports
     }
+
+    static readonly string[] NewKinds = ["logo", "logo-screws", "keyring-heart", "namesign", "cookie", "toolbin", "vase", "vase-thin", "planter", "hook", "bracket", "box-latch", "box-slide", "tray-rows"];
 
     /// <summary>The rainbow as a 12-piece jigsaw puzzle with its tray, in color or as a lithophane.</summary>
     static List<GeneratedPart> LivePuzzle(string work, bool color)
