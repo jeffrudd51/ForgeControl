@@ -54,6 +54,17 @@ public static class PhoneServer
     /// <summary>The page itself: served to anyone who reaches the server (it asks for a pairing code first).</summary>
     public const string PagePath = "/phone";
 
+    /// <summary>The pictures on the Make something cards: part of the app, no data.</summary>
+    public const string MakeCards = "/phone/make/";
+
+    /// <summary>On the UI thread; what goes wrong comes back in plain words (410: the make was closed, open it again).</summary>
+    static async Task<IResult> Made(Func<IResult> f)
+    {
+        try { return await Ui(f); }
+        catch (KeyNotFoundException e) { return Results.Json(new HubError(e.Message), statusCode: 410); }
+        catch (Exception e) { return Results.Json(new HubError(PlainError.Text(e)), statusCode: 409); }
+    }
+
     static App TheApp => (App)Application.Current;
     static Task<T> Ui<T>(Func<T> f) => Application.Current.Dispatcher.InvokeAsync(f).Task;
 
@@ -173,25 +184,22 @@ public static class PhoneServer
         app.MapPost("/api/phone/fix", (PhoneFixRequest r, HttpContext ctx) => Ui<IResult>(() =>
             FixPrint.FromPhone(r, App.Journal, Who(ctx)) is { } why ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneChat.View())));
 
-        // Make something on the phone: the choices, the tool's photo, a picture of it as it changes, then the slice.
-        app.MapGet("/api/phone/make/options", () => Ui(PhoneMaker.OptionsAsync).Unwrap());
-        app.MapPost("/api/phone/make/photo", async (HttpRequest req, HttpContext ctx) =>
+        // Make something on the phone: the list, then one make's rows and picture as they change, then the slice.
+        app.MapGet("/api/phone/make", () => Results.Json(PhoneMaker.Groups()));
+        app.MapGet(MakeCards + "{name}", async (string name) => await Ui(() => PhoneMaker.Card(name)) is { } jpg ? Results.File(jpg, "image/jpeg") : Results.NotFound());
+        app.MapPost("/api/phone/make/open", (PhoneMakeOpen r) => Made(() => Results.Json(PhoneMaker.Start(r.Kind))));
+        app.MapGet("/api/phone/make/view", (string id) => Made(() => Results.Json(PhoneMaker.View(id))));
+        app.MapPost("/api/phone/make/set", (PhoneMakeSet r) => Made(() => Results.Json(PhoneMaker.Set(r))));
+        app.MapGet("/api/phone/make/picture", (string id) => Made(() => PhoneMaker.Picture(id) is { } png ? Results.File(png, "image/png") : Results.NoContent()));
+        app.MapPost("/api/phone/make/file", async (HttpRequest req, HttpContext ctx, string id, int row, string name) =>
         {
-            try { return Results.Json(new SaveReply(await PhoneMaker.PhotoAsync(req.Body, ctx.RequestAborted), "")); }
+            string path;
+            try { path = await PhoneMaker.SaveAsync(name, req.Body, ctx.RequestAborted); }
             catch (Exception e) { return Results.Json(new HubError(PlainError.Text(e)), statusCode: 400); }
+            return await Made(() => Results.Json(PhoneMaker.Use(id, row, path)));
         });
-        app.MapPost("/api/phone/make/preview", async (PhoneMakeSpec r) =>
-        {
-            try
-            {
-                var colors = await Ui(() => PhoneMaker.Colors(r, TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer)));
-                return Results.Json(await Task.Run(() => PhoneMaker.Preview(r, colors)));
-            }
-            catch (Exception e) { return Results.Json(new HubError(PlainError.Text(e)), statusCode: 409); }
-        });
-        app.MapPost("/api/phone/make/start", (PhoneMakeSpec r, HttpContext ctx) => Ui<IResult>(() =>
-            PhoneMaker.Start(r, TheApp.Printers.FirstOrDefault(x => x.Name == r.Printer), Who(ctx)) is { } why
-                ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneSlicer.View())));
+        app.MapPost("/api/phone/make/start", (string id, HttpContext ctx) => Made(() =>
+            PhoneMaker.Slice(id, Who(ctx)) is { } why ? Results.Json(new HubError(why), statusCode: 409) : Results.Json(PhoneSlicer.View())));
 
         app.MapPost("/api/phone/action", (PhoneActionRequest r, HttpContext ctx) => Ui<IResult>(() =>
         {

@@ -36,8 +36,10 @@ public partial class GeneratorWindow : Window, IMakerHost
     GeneratedPrint? _made;
     bool _ready, _busy, _colourJob;
 
-    public GeneratorWindow(GeneratorKind kind)
+    /// <param name="picker">Set for a make opened from the phone: the window is never shown, and this gives the files it asks for.</param>
+    public GeneratorWindow(GeneratorKind kind, Func<string, string?>? picker = null)
     {
+        _picker = picker;
         InitializeComponent();
         CleanOld();
         _kind = kind;
@@ -69,6 +71,7 @@ public partial class GeneratorWindow : Window, IMakerHost
             }
         }
         Row("Process", _process);
+        SetupRows = Fields.RowDefinitions.Count;
 
         _maker.AddRows();
         _maker.ShowPicked();
@@ -227,6 +230,7 @@ public partial class GeneratorWindow : Window, IMakerHost
         if (!_ready || _busy) return;
         _made = null;
         _colourJob = false;
+        Drawing = true;
         PrintButton.Visibility = SlicerButton.Visibility = Visibility.Collapsed;
         MakeButton.Visibility = Visibility.Visible;
         _redraw.Stop();
@@ -328,6 +332,8 @@ public partial class GeneratorWindow : Window, IMakerHost
 
     void ShowPng(byte[] png, string note)
     {
+        Drew(png, note);
+        if (_picker != null) return;
         if (Generators.Last is { } last && ReferenceEquals(last.Png, png) && png.Length > 0) Show3D(last.Parts);
         else Hide3D();
         if (png.Length == 0) { PreviewImage.Source = null; return; }
@@ -355,63 +361,9 @@ public partial class GeneratorWindow : Window, IMakerHost
         _maker.GeneratorNote = "";
         try
         {
-            var flip = _maker.FlipWanted;
-            var parts = flip ? new List<GeneratedPart>() : await _maker.PartsToSliceAsync();
-            var own = _maker.SliceFilaments();
-            var head = HeadOf(_head) ?? 0;
-            var preset = PresetOf(_preset) ?? (own is { Count: > 0 } ? own[0].Preset : "");
-            var fils = new List<string> { preset };
-            var heads = new List<int> { head };
-            List<string>? colourHex = null;
-            _colourJob = _maker.ColourPartsJob;
-            if (own is { Count: > 0 })
-            {
-                fils = own.Select(x => x.Preset).ToList();
-                heads = own.Select(x => x.Head).ToList();
-            }
-            else if (flip)
-            {
-                if (PresetOf(_preset2) is not { Length: > 0 } wordsPreset || HeadOf(_head2) is not int wordsHead || wordsHead == head)
-                    throw new InvalidOperationException("Pick another toolhead and its preset for the words (for the flip).");
-                fils.Add(wordsPreset);
-                heads.Add(wordsHead);
-            }
-            else if (_colourJob)
-            {
-                // S16: one filament per colour, shown in the picture's colour, like a downloaded multi-colour project.
-                // Nothing has to be loaded yet: Print opens the print window, where the spools are matched to the colours,
-                // and in the slicer any part can go on any filament (or one filament, to paint by hand).
-                var split = _maker.SplitColours!;
-                fils = Enumerable.Repeat(preset, split.Count).ToList();
-                heads = Enumerable.Range(0, split.Count).ToList();
-                colourHex = split.Select(c => c.Hex).ToList();
-            }
-            else if (_maker.TwoColors)
-            {
-                fils.Add(PresetOf(_preset2) ?? throw new InvalidOperationException("Pick the preset for the second color."));
-                heads.Add(HeadOf(_head2)!.Value);
-            }
-            if (!_colourJob)
-                foreach (var (h, f) in heads.Zip(fils))
-                {
-                    var l = FilamentCheck.LoadedFor(p, h);
-                    if (l.Empty) throw new InvalidOperationException($"T{h} has no filament loaded.");
-                    if (ProjectConverter.MaterialOf(l.Type) != ProjectConverter.MaterialOf(SlicerProfiles.FilamentType(f)))
-                        throw new InvalidOperationException($"T{h} has {l.Type} loaded, but {SlicerProfiles.Pretty(f)} is {SlicerProfiles.FilamentType(f)}.");
-                }
-            var tweak = _maker.ProcessTweak;
-            var title = _maker.TitleFor();
             var status = new Progress<string>(s => Show(Note, s, (Brush)FindResource("TextFillColorSecondaryBrush")));
-            if (flip)
-            {
-                _made = await _maker.MakeFlipAsync(title, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
-                    NozzleSetup.Of(p), status, PartColors(), colourHex);
-            }
-            else
-            {
-                _made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
-                                                    p.Tools.Count, tweak, status, CancellationToken.None, PartColors(), colourHex, NozzleSetup.Of(p), afterJoin: _maker.AfterJoin, screen: _maker.ScreenPicture());
-            }
+            List<GeneratedPart> parts;
+            (_made, parts) = await MakeAsync(p, status, CancellationToken.None);
             var supports = _maker.SupportsNote(parts);
             var generatorNote = _maker.GeneratorNote.Length > 0 ? " " + _maker.GeneratorNote : "";
             var pauseNote = _made.PauseMinutes > 0 ? $" Pauses at about {Math.Max(1, Math.Round(_made.PauseMinutes)):0} min to flip." : "";
@@ -433,6 +385,109 @@ public partial class GeneratorWindow : Window, IMakerHost
             ShowReady();
             Busy(false);
         }
+    }
+
+    /// <summary>Builds the parts and slices them with the filaments picked. Throws, in plain words, when something doesn't fit.</summary>
+    async Task<(GeneratedPrint Made, List<GeneratedPart> Parts)> MakeAsync(PrinterViewModel p, IProgress<string> status, CancellationToken ct)
+    {
+        GeneratedPrint made;
+        var flip = _maker.FlipWanted;
+        var parts = flip ? new List<GeneratedPart>() : await _maker.PartsToSliceAsync();
+        var own = _maker.SliceFilaments();
+        var head = HeadOf(_head) ?? 0;
+        var preset = PresetOf(_preset) ?? (own is { Count: > 0 } ? own[0].Preset : "");
+        var fils = new List<string> { preset };
+        var heads = new List<int> { head };
+        List<string>? colourHex = null;
+        _colourJob = _maker.ColourPartsJob;
+        if (own is { Count: > 0 })
+        {
+            fils = own.Select(x => x.Preset).ToList();
+            heads = own.Select(x => x.Head).ToList();
+        }
+        else if (flip)
+        {
+            if (PresetOf(_preset2) is not { Length: > 0 } wordsPreset || HeadOf(_head2) is not int wordsHead || wordsHead == head)
+                throw new InvalidOperationException("Pick another toolhead and its preset for the words (for the flip).");
+            fils.Add(wordsPreset);
+            heads.Add(wordsHead);
+        }
+        else if (_colourJob)
+        {
+            // S16: one filament per colour, shown in the picture's colour, like a downloaded multi-colour project.
+            // Nothing has to be loaded yet: Print opens the print window, where the spools are matched to the colours,
+            // and in the slicer any part can go on any filament (or one filament, to paint by hand).
+            var split = _maker.SplitColours!;
+            fils = Enumerable.Repeat(preset, split.Count).ToList();
+            heads = Enumerable.Range(0, split.Count).ToList();
+            colourHex = split.Select(c => c.Hex).ToList();
+        }
+        else if (_maker.TwoColors)
+        {
+            fils.Add(PresetOf(_preset2) ?? throw new InvalidOperationException("Pick the preset for the second color."));
+            heads.Add(HeadOf(_head2)!.Value);
+        }
+        if (!_colourJob)
+            foreach (var (h, f) in heads.Zip(fils))
+            {
+                var l = FilamentCheck.LoadedFor(p, h);
+                if (l.Empty) throw new InvalidOperationException($"T{h} has no filament loaded.");
+                if (ProjectConverter.MaterialOf(l.Type) != ProjectConverter.MaterialOf(SlicerProfiles.FilamentType(f)))
+                    throw new InvalidOperationException($"T{h} has {l.Type} loaded, but {SlicerProfiles.Pretty(f)} is {SlicerProfiles.FilamentType(f)}.");
+            }
+        // The phone shows the sliced plate in the spools' colors.
+        if (_picker != null && PartColors() is { } shown && shown.Count >= fils.Count) colourHex ??= shown.Take(fils.Count).Select(c => $"#{c.R:X2}{c.G:X2}{c.B:X2}").ToList();
+        var tweak = _maker.ProcessTweak;
+        var title = _maker.TitleFor();
+        if (flip)
+        {
+            made = await _maker.MakeFlipAsync(title, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
+                NozzleSetup.Of(p), status, PartColors(), colourHex);
+        }
+        else
+        {
+            made = await Generators.SliceAsync(title, parts, Calibration.MachineFor(p), PresetOf(_process) ?? DefaultProcess, fils, heads,
+                                                p.Tools.Count, tweak, status, ct, PartColors(), colourHex, NozzleSetup.Of(p), afterJoin: _maker.AfterJoin, screen: _maker.ScreenPicture());
+        }
+        return (made, parts);
+    }
+
+    // ---- a make opened from the phone: this window is never shown (PhoneMaker reads and sets its rows) --------
+
+    readonly Func<string, string?>? _picker;
+    internal Grid Rows => Fields;
+    /// <summary>The first rows are the printer, filament and process; the rest are the make's own.</summary>
+    internal int SetupRows { get; }
+    internal string About => _maker.HeaderNote;
+    internal string? Missing => Blocked();
+    internal byte[]? PicturePng { get; private set; }
+    internal int PictureRev { get; private set; }
+    internal string PictureNote { get; private set; } = "";
+    internal string Warning { get; private set; } = "";
+    internal string WorkStatus { get; private set; } = "";
+    /// <summary>A change was made and its picture isn't there yet, or a map is being fetched.</summary>
+    internal bool Drawing { get => _drawing || Working; private set => _drawing = value; }
+    bool _drawing;
+    bool Working { get; set; }
+    internal bool Slicing => _busy;
+    internal string MakeTitle => _maker.TitleFor();
+    internal string PrinterName => Printer?.Name ?? "";
+    internal string ProcessName => PresetOf(_process) ?? DefaultProcess;
+
+    void Drew(byte[]? png, string note)
+    {
+        PicturePng = png is { Length: > 0 } ? png : null;
+        PictureNote = note;
+        PictureRev++;
+        Drawing = false;
+    }
+
+    internal async Task<GeneratedPrint> MakeForPhoneAsync(IProgress<string> status, CancellationToken ct)
+    {
+        _busy = true;
+        _maker.GeneratorNote = "";
+        try { return (await MakeAsync(Printer ?? throw new InvalidOperationException("Pick a printer."), status, ct)).Made; }
+        finally { _busy = false; ShowReady(); }
     }
 
     void Busy(bool on)
@@ -552,9 +607,11 @@ public partial class GeneratorWindow : Window, IMakerHost
     void IMakerHost.Changed() => Changed();
     void IMakerHost.ShowSecondRows(bool on) => ShowSecondRows(on);
     void IMakerHost.ShowPng(byte[] png, string note) => ShowPng(png, note);
-    void IMakerHost.ShowNoPicture(string note) { Hide3D(); PreviewImage.Source = null; PreviewNote.Text = note; PlaceNote(); }
+    void IMakerHost.ShowNoPicture(string note) { Drew(null, note); Hide3D(); PreviewImage.Source = null; PreviewNote.Text = note; PlaceNote(); }
     void IMakerHost.ShowNote(string text)
     {
+        Warning = text;
+        if (text.Length > 0) { WorkStatus = ""; Drawing = false; }
         // Nothing to look at yet: say what's needed where the picture will be.
         if (text.Length > 0 && PreviewImage.Source == null && Preview3D.Visibility != Visibility.Visible)
         {
@@ -568,12 +625,13 @@ public partial class GeneratorWindow : Window, IMakerHost
     /// <summary>The line under the picture sits in the middle while there is no picture.</summary>
     void PlaceNote() => PreviewNote.VerticalAlignment =
         PreviewImage.Source == null && Preview3D.Visibility != Visibility.Visible ? VerticalAlignment.Center : VerticalAlignment.Bottom;
-    void IMakerHost.ShowStatus(string text) => Show(Note, text, (Brush)FindResource("TextFillColorSecondaryBrush"));
-    void IMakerHost.SetBusy(bool on) => Busy(on);
+    void IMakerHost.ShowStatus(string text) => Show(Note, WorkStatus = text, (Brush)FindResource("TextFillColorSecondaryBrush"));
+    void IMakerHost.SetBusy(bool on) { Working = on; if (!on) WorkStatus = ""; Busy(on); }
     List<Color> IMakerHost.PartColors() => PartColors();
 
     string? IMakerHost.ShowPhoto(string file, string note)
     {
+        try { Drew(_picker == null ? null : File.ReadAllBytes(file), note); } catch (IOException) { }
         Hide3D();
         PreviewImage.Source = null;
         try
@@ -599,6 +657,7 @@ public partial class GeneratorWindow : Window, IMakerHost
 
     string? IMakerHost.PickFile(string title, string filter)
     {
+        if (_picker != null) return _picker(filter);
         var dlg = new OpenFileDialog { Title = title, Filter = filter };
         return dlg.ShowDialog(this) == true ? dlg.FileName : null;
     }

@@ -38,7 +38,7 @@ header { display: flex; align-items: center; gap: 10px; padding: 6px 2px 12px; }
 header img { width: 28px; height: 28px; border-radius: 6px; }
 header h1 { font-size: 20px; font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header .sub { color: var(--ink3); font-size: 13px; }
-.back { background: none; border: none; color: var(--accent); font-size: 26px; line-height: 1; padding: 4px 8px 4px 0; min-height: 0; }
+.back { background: none; border: none; color: var(--accent); font-size: 32px; line-height: 1; width: 48px; height: 48px; min-height: 0; padding: 0 0 5px; margin: -6px -8px -6px -14px; flex: none; }
 nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--nav); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--line); display: flex; justify-content: center; padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
 nav a { flex: 1; max-width: 200px; text-align: center; padding: 8px 0 10px; color: var(--ink3); text-decoration: none; font-size: 12px; font-weight: 600; }
@@ -194,6 +194,10 @@ select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
 .mkrow select, .mkrow input { flex: 1; min-width: 0; padding: 9px 10px; }
 .mkrow input[type=text] { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
 .mkrow input[type=range] { padding: 0; accent-color: var(--accent); }
+.makes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.make { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; color: var(--ink); text-decoration: none; padding-bottom: 10px; }
+.make img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--soft); }
+.make .mt { font-weight: 600; padding: 8px 10px 2px; } .make .faint { padding: 0 10px; }
 .mkrow b { width: 58px; text-align: right; font-size: 13px; }
 /* iPad and other wide screens: use the width. */
 @media (min-width: 900px) {
@@ -325,10 +329,23 @@ function start() {
 }
 
 window.addEventListener("hashchange", route);
+// Back goes to the screen this one belongs to, or to the one before it. The browser's own history isn't enough: a page
+// opened again from the home screen has none.
+const PARENT = { project: "library", print: "library", journal: "printers", shop: "printers", care: "printers", fix: "journal", make: "printers" };
+let trail = [];
+function goBack() {
+  const [tab, a] = decodeURIComponent(location.hash.slice(1)).split("/");
+  trail.pop();
+  const before = trail.pop();
+  location.replace("#" + (before ?? (tab === "make" && a ? "make" : PARENT[tab] || "printers")));
+}
 function route() {
   if (!getKey()) return;
   const h = decodeURIComponent(location.hash.slice(1)) || "printers";
-  const [tab, a, b] = h.split("/");
+  const [tab, a, b] = h.split("/"), here = location.hash.slice(1) || "printers";
+  // A tab at the bottom starts over; a screen already on the way here (the phone's own Back) drops what came after it.
+  if (["printers", "library", "queue", "claude", "slice"].includes(tab)) trail = [here];
+  else { const at = trail.indexOf(here); if (at >= 0) trail.length = at; trail.push(here); }
   document.querySelectorAll("nav a").forEach(x => x.classList.toggle("on", x.dataset.tab === (tab === "project" || tab === "print" ? "library" : tab === "make" ? "slice" : tab === "fix" ? "claude" : ["journal", "care", "shop"].includes(tab) ? "printers" : tab)));
   if (tab !== "printers") stopAllRtc();
   closeSlot(); closeSkip();
@@ -342,7 +359,7 @@ function route() {
   else if (tab === "fix") showFix();
   else if (tab === "care") showCare();
   else if (tab === "shop") showShop();
-  else if (tab === "make") showMake();
+  else if (tab === "make") showMake(a);
   else showPrinters();
   window.scrollTo(0, 0);
 }
@@ -358,8 +375,8 @@ async function refresh() {
 }
 async function refreshQueue() { try { queue = await api("/api/queue/list"); if (view === "queue") renderQueue(); } catch {} }
 
-const head = (title, back) => `<header>${back ? `<button class="back" onclick="history.back()" aria-label="Back">‹</button>` : `<img src="/phone/icon.png" alt="">`}
-  <h1>${esc(title)}</h1><span class="sub">${esc(status?.server || "")}</span></header><div id="conn" class="err" style="margin:-6px 2px 10px"></div>`;
+const head = (title, back) => `<header>${back ? `<button class="back" onclick="goBack()" aria-label="Back">‹</button>` : `<img src="/phone/icon.png" alt="">`}
+  <h1${back ? ` onclick="goBack()"` : ""}>${esc(title)}</h1><span class="sub">${esc(status?.server || "")}</span></header><div id="conn" class="err" style="margin:-6px 2px 10px"></div>`;
 
 // ---- printers ---------------------------------------------------------------------------------
 const stateOf = p => !p.online ? "offline" : p.canResume ? "paused" : p.canPause ? "printing" : /error/i.test(p.status) ? "error" : "idle";
@@ -1087,7 +1104,7 @@ async function doQueue() {
     const r = await api("/api/queue", { folder: printCtx.folder, plate: printCtx.plate, printer: name, moves: c.moves, process: printCtx.process });
     toast(`Added to ${name}'s queue (${r.waiting} waiting).`);
     refreshQueue();
-    history.back();
+    goBack();
   } catch (e) { $("#printErr").textContent = e.message; renderPrintButtons(); }
 }
 
@@ -1265,7 +1282,7 @@ async function newChat() {
 
 // ---- journal, care and shopping -------------------------------------------------------------------------
 let jr = { filament: "", show: "", take: 20, page: null }, jrPics = {}, fixPhotos = [], fixEntry = null;
-const more = `<div class="card more"><a href="#make">Make something</a><a href="#journal">Print journal</a><a href="#shop">To buy</a><a href="#care">Printer care</a><a href="/wall">Wall display</a></div>`;
+const more = `<div class="card more"><a href="#make">Make something</a><a href="#journal">Print journal</a><a href="#shop">To buy</a><a href="#care">Printer care</a><a href="/wall#phone">Wall display</a></div>`;
 
 async function showJournal() {
   view = "journal";
@@ -1332,7 +1349,7 @@ async function jrPic(e, img) {
 }
 
 function showFix() {
-  if (!fixEntry) { location.hash = "#journal"; return; }
+  if (!fixEntry) { trail.pop(); location.replace("#journal"); return; }
   view = "fix"; const e = fixEntry;
   $("#app").innerHTML = head("Fix my print", true) + `<div style="max-width:820px"><div class="card"><div class="job">${esc(e.title)}</div><div class="faint">${esc(jrWhen(e))}</div>
       <div class="muted" style="margin-top:6px">Claude looks at your photo next to the settings this print used, and suggests one change. Nothing changes until you say yes.</div>
@@ -1390,126 +1407,159 @@ async function showShop() {
 }
 
 // ---- make something ---------------------------------------------------------------------------------------
-let mk = null, mkOpts = null, mkTurn = 0, mkTimer = 0, mkNeed = 2;
-const MK_KINDS = [["sign", "Name sign"], ["keyring", "Keyring"], ["tray", "Tool holder"]];
-async function showMake() {
-  view = "make";
+// The server runs the same makes as the PC: it sends a make's rows and picture, and the page sends back what changed.
+let mkGroups = null, mkLast = "", mkIds = {}, mkV = null, mkWait = {}, mkSending = false, mkTimer = 0, mkUrl = null, mkShown = "";
+async function showMakeList() {
+  view = "makes"; mkV = null;
+  $("#app").innerHTML = head("Make something", true) + `<div id="mks"><div class="banner">Loading…</div></div>`;
+  try { mkGroups ??= await api("/api/phone/make"); } catch (e) { if ($("#mks")) $("#mks").innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
+  if (view !== "makes") return;
+  $("#mks").innerHTML = mkGroups.map(g => `<h2>${esc(g.heading)}</h2><div class="makes">${g.makes.map(m =>
+    `<a class="make" href="#make/${m.kind}"><img src="/phone/make/${esc(m.picture)}" alt="" loading="lazy"><div class="mt">${esc(m.title)}</div><div class="faint">${esc(m.about)}</div></a>`).join("")}</div>`).join("");
+}
+async function showMake(kind) {
+  if (!kind) return showMakeList();
+  view = "make"; mkV = null; mkWait = {}; mkShown = ""; clearTimeout(mkTimer);
   $("#app").innerHTML = head("Make something", true) + `<div id="mk"><div class="banner">Loading…</div></div>`;
-  try { mkOpts = await api("/api/phone/make/options"); } catch (e) { $("#mk").innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
-  if (!mk) mk = { kind: "sign", line1: "", line2: "", font: mkOpts.fonts[0], sizes: { sign: 35, keyring: 10 }, shape: "rounded", colors: 2, use: "shelf", photo: null, paper: "letter", pick: 50, room: 0.8, deep: 15, bin: true, notches: true, heads: [] };
-  const ok = mkOpts.slice.printers.filter(p => !p.why);
-  if (!ok.some(p => p.name === mk.printer)) { mk.printer = ok[0]?.name; mk.heads = []; }
-  if (!mkOpts.slice.processes.includes(mk.process)) mk.process = mkOpts.process;
-  mkHeads(); drawMake(); mkPreview();
-}
-const mkPrinter = () => mkOpts.slice.printers.find(p => p.name === mk.printer);
-function mkHeads() {
-  const hs = (mkPrinter()?.heads || []).filter(h => h.loaded && h.preset), used = new Set();
-  for (let i = 0; i < 4; i++) {
-    if (!hs.some(h => h.head === mk.heads[i]) || used.has(mk.heads[i])) mk.heads[i] = hs.find(h => !used.has(h.head) && !mk.heads.slice(0, 4).includes(h.head))?.head ?? hs.find(h => !used.has(h.head))?.head;
-    used.add(mk.heads[i]);
-  }
-}
-function mkSpec() {
-  const hs = mkPrinter()?.heads || [];
-  return { kind: mk.kind, line1: mk.line1, line2: mk.line2, font: mk.font, size: mk.sizes[mk.kind] || 0, shape: mk.shape, colors: +mk.colors, use: mk.use, photo: mk.photo, paper: mk.paper,
-    pick: +mk.pick, room: +mk.room, deep: +mk.deep, bin: mk.bin, notches: mk.notches, printer: mk.printer, process: mk.process,
-    filaments: mk.heads.slice(0, mkNeed).filter(h => h !== undefined).map(h => ({ head: h, preset: hs.find(x => x.head === h)?.preset || "" })) };
-}
-function mkRange(label, key, low, high, step, unit) {
-  const v = key === "size" ? mk.sizes[mk.kind] : mk[key];
-  return `<label class="mkrow"><span>${label}</span><input type="range" data-r="${key}" min="${low}" max="${high}" step="${step}" value="${v}"><b>${v}${unit}</b></label>`;
-}
-const mkSel = (label, key, list) => `<label class="mkrow"><span>${label}</span><select data-m="${key}">${list.map(([v, t]) => `<option value="${esc(v)}"${String(mk[key]) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
-const mkCheck = (label, key) => `<label class="bed" style="font-weight:400"><input type="checkbox" data-c="${key}"${mk[key] ? " checked" : ""}>${label}</label>`;
-function drawMake() {
-  const el = $("#mk"); if (!el || view !== "make") return;
-  const words = mk.kind !== "tray", max = mk.kind === "sign" ? 24 : 16;
-  el.innerHTML = `<div class="seg" id="mkKinds" style="margin-bottom:12px">${MK_KINDS.map(([k, t]) => `<button data-k="${k}" class="${k === mk.kind ? "on" : ""}">${t}</button>`).join("")}</div>
-   <div class="split"><div><div class="mkpic"><img id="mkImg" alt="What it will look like" hidden><span id="mkWait" class="faint"></span></div><div class="muted" id="mkNote" style="margin:0 2px 12px"></div></div>
-   <div><div class="card">${words ? `
-      <label class="mkrow"><span>Words</span><input type="text" data-t="line1" maxlength="${max}" value="${esc(mk.line1)}" placeholder="${mk.kind === "sign" ? "A name" : "A name or word"}"></label>
-      ${mk.kind === "sign" ? `<label class="mkrow"><span>Second line</span><input type="text" data-t="line2" maxlength="32" value="${esc(mk.line2)}" placeholder="Optional"></label>` : ""}
-      ${mkSel("Font", "font", mkOpts.fonts.map(f => [f, f]))}
-      ${mk.kind === "sign" ? mkRange("Letter height", "size", 12, 100, 1, " mm") + mkSel("Goes on", "use", [["shelf", "A shelf or nothing"], ["desk", "A desk (it stands)"], ["wall", "A wall (screw holes)"], ["magnets", "Metal (magnet holes)"]]) + mkSel("Colors", "colors", [[2, "Two"], [3, "Three"]])
-        : mkRange("Letter height", "size", 4, 18, 1, " mm") + mkSel("Shape", "shape", [["rounded", "Rounded"], ["pill", "Pill"], ["round", "Round"], ["heart", "Heart"], ["follow", "Follows the letters"]]) + mkSel("Colors", "colors", [[1, "One"], [2, "Two"]])}`
-    : `<div class="muted">Lay the tool on a sheet of paper on a darker table. Take the photo from straight above, with all four corners of the sheet in it.</div>
-      <div class="buttons"><button class="grow ${mk.photo ? "" : "primary"}" id="mkShot">${mk.photo ? "Take another photo" : "Take the photo"}</button></div><input type="file" id="mkFile" accept="image/*" hidden>
-      ${mkSel("Paper", "paper", mkOpts.papers)}
-      ${mk.photo ? mkRange("Outline picks up", "pick", 0, 100, 5, "") + mkRange("Gap round it", "room", 0, 3, 0.1, " mm") + mkRange("Pocket depth", "deep", 4, 60, 1, " mm") + mkCheck("Fits a Gridfinity base", "bin") + mkCheck("Finger cut-outs", "notches") : ""}`}</div>
-    <h2>Print it on</h2><div class="card">${mkOpts.slice.printers.length ? mkSel("Printer", "printer", mkOpts.slice.printers.map(p => [p.name, p.name + (p.why ? ": " + p.why : "")])) : "No printers."}
-      ${mkSel("Print profile", "process", mkOpts.slice.processes.map(p => [p, p]))}<div id="mkFils"></div></div>
-    <div class="buttons"><button class="primary grow" id="mkGo">Slice it</button></div>
-    <div class="faint" style="margin-top:6px">Nothing prints yet: you save it to the Library first, then print it from there.</div><div class="err" id="mkErr"></div></div></div>`;
-  el.querySelectorAll("#mkKinds button").forEach(b => b.onclick = () => { mk.kind = b.dataset.k; if (mk.kind === "sign" && +mk.colors < 2) mk.colors = 2; if (mk.kind === "keyring" && +mk.colors > 2) mk.colors = 2; drawMake(); mkPreview(); });
-  el.querySelectorAll("input[data-t]").forEach(i => i.oninput = () => { mk[i.dataset.t] = i.value; mkPreview(500); });
-  el.querySelectorAll("input[data-r]").forEach(i => i.oninput = () => {
-    if (i.dataset.r === "size") mk.sizes[mk.kind] = +i.value; else mk[i.dataset.r] = +i.value;
-    i.nextElementSibling.textContent = i.value + (i.dataset.r === "pick" ? "" : " mm"); mkPreview(350);
-  });
-  el.querySelectorAll("select[data-m]").forEach(s => s.onchange = () => { mk[s.dataset.m] = s.value; if (s.dataset.m === "printer") { mk.heads = []; mkHeads(); drawMkFils(); } mkPreview(); });
-  el.querySelectorAll("input[data-c]").forEach(c => c.onchange = () => { mk[c.dataset.c] = c.checked; mkPreview(); });
-  if ($("#mkShot")) { $("#mkShot").onclick = () => $("#mkFile").click(); $("#mkFile").onchange = mkPhoto; }
-  $("#mkGo").onclick = mkGo;
-  drawMkFils();
-}
-function drawMkFils() {
-  const box = $("#mkFils"); if (!box) return;
-  const names = mk.kind === "tray" || mkNeed === 1 ? ["Filament"] : mkNeed === 2 ? ["Plate", "Letters"] : ["Plate", "Middle", "Letters"], hs = mkPrinter()?.heads || [];
-  box.innerHTML = Array.from({ length: mkNeed }, (_, i) => `<label class="mkrow"><span>${names[i] || "Color " + (i + 1)}</span><i class="dot" style="background:${esc(hs.find(h => h.head === mk.heads[i])?.color || "transparent")}"></i>
-    <select data-h="${i}">${hs.map(h => `<option value="${h.head}"${h.head === mk.heads[i] ? " selected" : ""}>T${h.head}: ${esc(h.loaded || "empty")}</option>`).join("")}</select></label>`).join("");
-  box.querySelectorAll("select").forEach(s => s.onchange = () => {
-    const i = +s.dataset.h, to = +s.value, j = mk.heads.indexOf(to);
-    if (j >= 0 && j !== i) mk.heads[j] = mk.heads[i];   // the two swap
-    mk.heads[i] = to; drawMkFils(); mkPreview();
-  });
-}
-async function mkPhoto(e) {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  $("#mkErr").textContent = ""; $("#mkShot").disabled = true; $("#mkShot").textContent = "Sending the photo…";
+  let v;
   try {
-    const blob = await shrinkTo(f, 2600);
-    const r = await fetch("/api/phone/make/photo", { method: "POST", headers: { "Authorization": "Bearer " + getKey(), "Content-Type": "image/jpeg" }, body: blob });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || "The photo didn't arrive.");
-    mk.photo = j.folder; drawMake(); mkPreview();
-  } catch (x) { drawMake(); if ($("#mkErr")) $("#mkErr").textContent = x.message; }
+    if (mkIds[kind]) try { v = await api("/api/phone/make/view?id=" + mkIds[kind]); } catch { delete mkIds[kind]; }
+    v ??= await api("/api/phone/make/open", { kind });
+  } catch (e) { if (view === "make" && $("#mk")) $("#mk").innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
+  mkIds[kind] = v.id; mkLast = kind;
+  if (view !== "make" || !location.hash.endsWith("/" + kind)) return;
+  $("h1").textContent = v.title;
+  $("#mk").innerHTML = `<div class="split"><div class="mkside"><div class="mkpic"><img id="mkImg" alt="What it will look like" hidden><span id="mkHint" class="faint"></span></div>
+      <div class="muted" id="mkNote" style="margin:0 2px 4px"></div><div class="warn" id="mkWarn" style="margin:0 2px 10px"></div></div>
+    <div><div class="faint" style="margin:0 2px 10px">${esc(v.about)}</div><div class="card" id="mkOwn"></div><h2>Print it on</h2><div class="card" id="mkSetup"></div>
+    <div class="buttons"><button class="primary grow" id="mkGo">Slice it</button></div>
+    <div class="faint" id="mkWhy" style="margin-top:6px"></div><div class="err" id="mkErr"></div></div></div>`;
+  $("#mkGo").onclick = mkGo;
+  mkDraw(v);
 }
-function mkPreview(wait = 0) {
-  clearTimeout(mkTimer); const turn = ++mkTurn;
-  mkTimer = setTimeout(async () => {
-    if (view !== "make" || turn !== mkTurn) return;
-    const img = $("#mkImg"), w = $("#mkWait"), note = $("#mkNote");
-    if (mk.kind === "tray" ? !mk.photo : !mk.line1.trim()) { img.hidden = true; note.textContent = ""; w.textContent = mk.kind === "tray" ? "Your tool holder shows here" : "Type something to see it"; return; }
-    if (img.hidden) w.textContent = "Drawing…";
-    img.style.opacity = .5;
-    try {
-      const r = await api("/api/phone/make/preview", mkSpec());
-      if (turn !== mkTurn || view !== "make") return;
-      img.src = r.picture; img.hidden = false; w.textContent = ""; note.textContent = r.note || "";
-      if (r.filaments !== mkNeed) { mkNeed = r.filaments; drawMkFils(); mkPreview(); }
-    } catch (e) { if (turn === mkTurn && view === "make") { img.hidden = true; w.textContent = e.message; note.textContent = ""; } }
-    img.style.opacity = 1;
-  }, wait);
+function mkDraw(v) {
+  if (view !== "make" || !$("#mkOwn")) return;
+  mkV = v;
+  for (const r of v.rows) {
+    const box = $(r.setup ? "#mkSetup" : "#mkOwn");
+    let el = document.getElementById("mkr" + r.row);
+    if (!el) { el = document.createElement("div"); el.id = "mkr" + r.row; box.appendChild(el); }
+    el.hidden = !r.shown;
+    // Drawn again only when more than its value changed, so typing and dragging aren't interrupted.
+    const sig = JSON.stringify([r.type, r.label, r.enabled, r.choices, r.min, r.max, r.type === "range" ? 0 : r.tip, r.type === "info" || r.type === "file" ? r.value : 0]);
+    if (el.dataset.sig !== sig) { el.dataset.sig = sig; el.innerHTML = mkRow(r); mkWire(el, r); }
+    const i = $("[data-v]", el);
+    if (!i || r.row in mkWait) continue;
+    if (r.type === "check") i.checked = r.value === "true";
+    else if (i !== document.activeElement || r.type === "pick") { if (i.value !== r.value) i.value = r.value; }
+    if (r.type === "range") $("b", el).textContent = mkSay(r, i.value);
+    if (r.type === "pick") { const d = $(".dot", el), c = r.choices[+r.value]?.color; if (d) d.style.background = c || "transparent"; }
+  }
+  $("#mkWarn").textContent = v.warning === v.note ? "" : v.warning;
+  $("#mkNote").textContent = v.picture && !$("#mkImg").hidden ? v.note : "";
+  $("#mkGo").disabled = !!v.missing || v.slicing;
+  $("#mkWhy").textContent = v.slicing ? "It's being sliced: see the Slice tab." : v.missing || "Nothing prints yet: you save it to the Library first, then print it from there.";
+  $("#mkImg").style.opacity = v.drawing ? .5 : 1;
+  if (mkShown !== v.id + v.picture) mkPicture(v);
+  else mkHint(v);
+  clearTimeout(mkTimer);
+  if (v.drawing) mkTimer = setTimeout(mkPoll, 600);
+}
+const mkHint = v => { $("#mkHint").textContent = !$("#mkImg").hidden ? "" : v.status || (v.drawing ? "Drawing…" : v.warning || v.note); };
+async function mkPicture(v) {
+  mkShown = v.id + v.picture;
+  const mine = mkShown;
+  try {
+    const r = await fetch("/api/phone/make/picture?id=" + v.id, { headers: { "Authorization": "Bearer " + getKey() } });
+    const b = r.status === 200 ? await r.blob() : null;
+    if (mine !== mkShown || view !== "make" || !$("#mkImg")) return;
+    if (mkUrl) URL.revokeObjectURL(mkUrl);
+    mkUrl = b ? URL.createObjectURL(b) : null;
+    $("#mkImg").hidden = !b; if (b) $("#mkImg").src = mkUrl;
+    $("#mkNote").textContent = b ? mkV.note : "";
+    mkHint(mkV);
+  } catch { mkShown = ""; }
+}
+async function mkPoll() {
+  if (view !== "make" || !mkV) return;
+  if (mkSending) { mkTimer = setTimeout(mkPoll, 400); return; }
+  const id = mkV.id;
+  try { const v = await api("/api/phone/make/view?id=" + id); if (mkV?.id === id && !mkSending) mkDraw(v); }
+  catch (e) { if (view === "make" && mkV?.id === id) mkFail(e); }
+}
+// A slider's value as the PC writes it: "35 mm", "0.12 mm", "4".
+function mkSay(r, v) { const m = /^-?\d+(?:\.(\d+))?\s*(.*)$/.exec(r.tip || ""); return Number(v).toFixed(m?.[1]?.length || 0) + (m?.[2] ? " " + m[2] : ""); }
+function mkRow(r) {
+  const off = r.enabled ? "" : " disabled", label = `<span>${esc(r.label)}</span>`;
+  if (r.type === "pick") return `<label class="mkrow">${label}${r.choices.some(c => c.color) ? `<i class="dot"></i>` : ""}<select data-v${off}>${r.choices.map((c, i) => `<option value="${i}">${esc(c.text)}</option>`).join("")}</select></label>`;
+  if (r.type === "range") return `<label class="mkrow">${label}<input type="range" data-v min="${r.min}" max="${r.max}" step="${r.step || "any"}" value="${r.value}"${off}><b></b></label>`;
+  if (r.type === "text") return `<label class="mkrow">${label}<input type="text" data-v maxlength="500" autocomplete="off"${off}></label>`;
+  if (r.type === "check") return `<label class="bed" style="font-weight:400"><input type="checkbox" data-v${off}><span>${esc(r.label)}${r.tip ? `<span class="faint" style="display:block">${esc(r.tip)}</span>` : ""}</span></label>`;
+  if (r.type === "file") return `<div class="mkrow">${label}<button class="grow" data-b${off}>Choose…</button><input type="file" accept="${esc(r.accept)}" hidden></div><div class="faint" style="margin:0 0 6px;overflow-wrap:anywhere">${esc(r.value)}</div>`;
+  if (r.type === "button") return `<div class="buttons" style="margin:4px 0 8px"><button class="grow" data-b${off}>${esc(r.label)}</button></div>`;
+  return `<div class="faint" style="margin:2px 0 8px">${esc(r.value)}</div>`;
+}
+function mkWire(el, r) {
+  const i = $("[data-v]", el), b = $("[data-b]", el), f = $("input[type=file]", el);
+  if (i) i.oninput = () => {
+    if (r.type === "range") $("b", el).textContent = mkSay(r, i.value);
+    mkSet(r.row, r.type === "check" ? String(i.checked) : i.value);
+  };
+  if (f) { b.onclick = () => f.click(); f.onchange = e => { const x = e.target.files[0]; e.target.value = ""; if (x) mkFile(r, b, x); }; }
+  else if (b) b.onclick = () => mkSet(r.row, "press");
+}
+// One message at a time; what changes meanwhile goes in the next one, newest value only.
+let mkSoon = 0;
+function mkSet(row, value) { mkWait[row] = value; clearTimeout(mkSoon); mkSoon = setTimeout(mkSend, 120); }
+async function mkSend() {
+  if (mkSending || !mkV || !Object.keys(mkWait).length) return;
+  const id = mkV.id, changes = Object.entries(mkWait).map(([row, value]) => ({ row: +row, value }));
+  mkWait = {}; mkSending = true; $("#mkErr").textContent = "";
+  let v = null, bad = null;
+  try { v = await api("/api/phone/make/set", { id, changes }); } catch (e) { bad = e; }
+  mkSending = false;
+  if (view !== "make" || mkV?.id !== id) return;
+  if (bad) mkFail(bad); else mkDraw(v);
+  if (Object.keys(mkWait).length) mkSend();
+}
+const toMake = () => { location.hash = "#make" + (mkLast ? "/" + mkLast : ""); };
+function mkFail(e) { if ($("#mkErr")) $("#mkErr").textContent = e.message; }
+async function mkFile(r, b, f) {
+  const id = mkV.id;
+  $("#mkErr").textContent = ""; b.disabled = true; b.textContent = "Sending…";
+  try {
+    let body = f, name = f.name;
+    if (r.accept !== ".stl") {
+      // A see-through logo keeps its background see-through; a photo is made smaller first.
+      const png = /png|webp|gif|svg/.test(f.type);
+      body = await shrinkTo(f, 2600, png); name = (f.name.replace(/\.[^.]*$/, "").replace(/[<>:"\/\\|?*]/g, " ").slice(0, 80).trim() || "photo") + (png ? ".png" : ".jpg");
+    }
+    const x = await fetch(`/api/phone/make/file?id=${id}&row=${r.row}&name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Authorization": "Bearer " + getKey(), "Content-Type": "application/octet-stream" }, body });
+    const j = await x.json().catch(() => ({}));
+    if (!x.ok) throw new Error(j.error || "The file didn't arrive.");
+    if (view === "make" && mkV?.id === id) mkDraw(j);
+  } catch (e) { if (view === "make") mkFail(e); }
+  b.disabled = false; b.textContent = "Choose…";
 }
 async function mkGo() {
-  $("#mkErr").textContent = "";
-  if (mk.kind === "tray" ? !mk.photo : !mk.line1.trim()) { $("#mkErr").textContent = mk.kind === "tray" ? "Take the photo first." : "Type the words first."; return; }
-  $("#mkGo").disabled = true;
-  try { slice = await api("/api/phone/make/start", mkSpec()); location.hash = "#slice"; }
-  catch (e) { $("#mkErr").textContent = e.message; $("#mkGo").disabled = false; }
+  const b = $("#mkGo"); $("#mkErr").textContent = ""; b.disabled = true;
+  clearTimeout(mkSoon);
+  while (mkSending) await new Promise(r => setTimeout(r, 100));
+  await mkSend();
+  try { slice = await api("/api/phone/make/start?id=" + mkV.id, {}); location.hash = "#slice"; }
+  catch (e) { if ($("#mkErr")) { mkFail(e); b.disabled = false; } }
 }
 
 // Photos are made smaller on the phone (longest side 1568 px, JPEG) before they're sent: quicker, and plenty for Claude.
 const shrink = async file => { const b = await shrinkTo(file, 1568); return await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); }); };
-function shrinkTo(file, longest) {
+function shrinkTo(file, longest, png) {
   return new Promise((ok, fail) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
       const k = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
       c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); c.toBlob(b => b ? ok(b) : fail(new Error("That photo couldn't be opened.")), "image/jpeg", 0.85);
+      URL.revokeObjectURL(url); c.toBlob(b => b ? ok(b) : fail(new Error("That photo couldn't be opened.")), png ? "image/png" : "image/jpeg", 0.85);
     };
     img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("That photo couldn't be opened.")); };
     img.src = url;
@@ -1574,7 +1624,9 @@ function renderSlice() {
         <div class="title">${esc(v.name)}</div>
         <div class="faint">${esc(v.file)}${v.source ? " · from the Library" : ""}${v.kind === "project" ? ` · ${v.plateNames.length || 1} plate${v.plateNames.length === 1 ? "" : "s"}, ${v.colours.length} color${v.colours.length === 1 ? "" : "s"}` : ""}</div></div>
       <button id="slOther" ${busy ? "disabled" : ""}>Choose another</button></div></div>
-    ${done ? sliceResult(v) : `
+    ${done ? sliceResult(v) : v.kind === "make" ? `<div class="card"><div class="muted">${esc([v.printer, v.process].filter(Boolean).join(" · "))}</div>
+      <div id="slStatus" style="margin-top:6px">${esc(v.status || "")}</div>
+      <div class="buttons">${busy ? `<button class="grow danger" id="slStop">Stop</button>` : `<button class="primary grow" id="slBack">Change the settings</button>`}</div></div>` : `
     <h2>Printer</h2><div class="seg" id="slPrinters">${o.printers.map(x => `<button data-n="${esc(x.name)}" class="${x.name === p.printer ? "on" : ""}" ${x.why || busy ? "disabled" : ""}>${esc(x.name)}<span class="s">${esc(x.why || "")}</span></button>`).join("")}</div>
     <h2 style="margin-top:14px">Print profile</h2>
     <select class="wide" id="slProc" ${busy ? "disabled" : ""}>${o.processes.map(n => `<option${n === p.process ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
@@ -1592,6 +1644,8 @@ function renderSlice() {
     <div class="err" id="slErr">${esc(v.error || "")}</div>`;
   $("#slOther").onclick = async () => { try { slicePick = null; setSlice(await api("/api/phone/slice/clear", {}), true); } catch (e) { $("#slErr").textContent = e.message; } };
   if (done) { wireResult(v); return; }
+  $("#slStop") && ($("#slStop").onclick = async () => { try { setSlice(await api("/api/phone/slice/stop", {})); } catch (e) { $("#slErr").textContent = e.message; } });
+  if (v.kind === "make") { $("#slBack") && ($("#slBack").onclick = toMake); return; }
   el.querySelectorAll("#slPrinters button").forEach(b => b.onclick = () => { p.printer = b.dataset.n; defaults(v); keepPick(); renderSlice(); });
   $("#slProc").onchange = () => { p.process = $("#slProc").value; keepPick(); };
   el.querySelectorAll("select[data-head]").forEach(s => s.onchange = () => {
@@ -1602,7 +1656,6 @@ function renderSlice() {
   el.querySelectorAll("select[data-fil]").forEach(s => s.onchange = () => { p.uses[+s.dataset.fil].preset = s.value; });
   el.querySelectorAll("select[data-set]").forEach(s => s.onchange = () => { p[s.dataset.set] = s.value; });
   $("#slGo") && ($("#slGo").onclick = startSlice);
-  $("#slStop") && ($("#slStop").onclick = async () => { try { setSlice(await api("/api/phone/slice/stop", {})); } catch (e) { $("#slErr").textContent = e.message; } });
 }
 
 function setting(label, key, choices, busy) {
@@ -1715,11 +1768,11 @@ function wireResult(v) {
   $("#slName").onkeydown = e => { if (e.key === "Enter") save(false); };
   $("#slAdd") && ($("#slAdd").onclick = () => save(true));
   // Back to the settings: the same model, sliced again.
-  $("#slAgain").onclick = () => { slice = { ...slice, state: "ready", plates: [] }; sliceShown = ""; setSlice(slice); };
+  $("#slAgain").onclick = () => { if (slice.kind === "make") { toMake(); return; } slice = { ...slice, state: "ready", plates: [] }; sliceShown = ""; setSlice(slice); };
 }
 
 function renderChoose(el) {
-  el.innerHTML = `<div class="card"><div class="row"><div class="grow muted">Make a name sign, a keyring or a tool holder right here.</div><a href="#make"><button>Make something</button></a></div></div>
+  el.innerHTML = `<div class="card"><div class="row"><div class="grow muted">Signs, boxes, holders, maps and photo panels, made right here.</div><a href="#make"><button>Make something</button></a></div></div>
     <div class="card">
       <div class="muted" style="margin-bottom:10px">Slice a model on ${esc(status?.server || "the server")}: STL, 3MF, OBJ or STEP.
         It goes into the Library, and you print it from there.</div>

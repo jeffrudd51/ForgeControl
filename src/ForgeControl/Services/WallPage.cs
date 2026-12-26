@@ -28,6 +28,7 @@ header { display: flex; align-items: baseline; gap: 2vmin; padding: 0 .6vmin; }
 #clock { font-size: 5vmin; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
 #date { color: #a9adb6; font-size: 2.4vmin; flex: 1; }
 #state { color: #ffb4a8; font-size: 2.2vmin; }
+#back { color: #60cdff; text-decoration: none; font-size: 40px; line-height: 48px; width: 48px; text-align: center; align-self: center; margin: -8px 0 -8px -8px; }
 #full { font: inherit; color: #cfd3db; background: #24262c; border: 1px solid #383b43; border-radius: 1vmin; padding: 1vmin 2vmin; cursor: pointer; }
 #grid { flex: 1; min-height: 0; display: grid; gap: 1.4vmin; }
 .p { background: #1b1d22; border-radius: 1.6vmin; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: .3vmin solid transparent; }
@@ -56,7 +57,7 @@ footer b { color: #fff; font-weight: 600; }
 </style>
 </head>
 <body>
-<header><div id="clock"></div><div id="date"></div><div id="state"></div><button id="full" hidden>Full screen</button></header>
+<header><a id="back" href="/phone" aria-label="Back to the phone page" hidden>‹</a><div id="clock"></div><div id="date"></div><div id="state"></div><button id="full" hidden>Full screen</button></header>
 <div id="msg">Loading…</div>
 <div id="grid" hidden></div>
 <footer id="queue"></footer>
@@ -67,6 +68,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const key = () => { try { return localStorage.getItem("forgecontrol.phone.key"); } catch { return null; } };
 const cards = new Map(), video = new Map();
 let failed = 0;
+// Opened from the phone page: a way back to it.
+$("#back").hidden = location.hash !== "#phone";
 
 async function api(path, body) {
   const r = await fetch(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body),

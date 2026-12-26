@@ -209,16 +209,115 @@ public class JournalCareShopTests
 
     // ---- the phone maker and the pages ----------------------------------------------------------------------------
 
-    [Fact]
-    public void The_phone_makes_signs_and_keyrings_and_refuses_what_it_should()
+    static void OnWindowThread(Action work)
     {
-        Assert.Equal(2, PhoneMaker.Build(new("sign", "Sam", Size: 30)).Filaments);
-        Assert.Equal(3, PhoneMaker.Build(new("sign", "Sam", Size: 30, Colors: 3)).Filaments);
-        Assert.Equal(1, PhoneMaker.Build(new("keyring", "Sam", Colors: 1)).Filaments);
-        Assert.Equal(2, PhoneMaker.Build(new("keyring", "Sam", Shape: "heart", Size: double.NaN)).Filaments);
-        Assert.Throws<InvalidOperationException>(() => PhoneMaker.Build(new("keyring", "  ", Colors: 1)));
-        Assert.Throws<InvalidOperationException>(() => PhoneMaker.Build(new("tray", Photo: @"..\..\settings.json")));
-        Assert.Throws<InvalidOperationException>(() => PhoneMaker.Build(new("lamp")));
+        Exception? failed = null;
+        PrinterCardUiTests.UiHost.Run(() => { try { work(); } catch (Exception e) { failed = e; } });
+        if (failed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+    }
+
+    static PhoneMakeRow Row(PhoneMakeView v, string label) => v.Rows.First(r => r.Label.StartsWith(label, StringComparison.Ordinal) && r.Shown);
+
+    [Fact]
+    public void The_phone_offers_every_make_the_PC_has_with_all_its_rows()
+    {
+        Assert.Equal(MakeWindow.Groups.Sum(g => g.Makes.Length), PhoneMaker.Groups().Sum(g => g.Makes.Count));
+        OnWindowThread(() =>
+        {
+            foreach (var m in PhoneMaker.Groups().SelectMany(g => g.Makes))
+            {
+                Assert.True(PhoneMaker.Card(m.Picture) is { Length: > 1000 }, m.Picture);
+                var v = PhoneMaker.Start(m.Kind);
+                Assert.True(v.Rows.Count(r => !r.Setup && r.Shown) > 1, m.Kind);
+                // Nothing on the PC's form is left out: an empty line of text is the only thing with nothing to show.
+                foreach (var r in v.Rows.Where(r => r.Shown))
+                {
+                    Assert.True(r.Type != "info" || r.Value.Length > 0 || r.Label.Length == 0, $"{m.Kind}: {r.Label} isn't on the phone");
+                    Assert.True(r.Type is not ("check" or "button") || r.Label.Length > 0, $"{m.Kind}: row {r.Row} has no words");
+                    Assert.True(r.Setup || r.Type != "pick" || r.Choices!.All(c => c.Text.Length > 0), $"{m.Kind}: {r.Label}");
+                    Assert.True(r.Type != "range" || r.Max > r.Min && r.Step > 0, $"{m.Kind}: {r.Label}");
+                }
+            }
+            Assert.Null(PhoneMaker.Card("../app.png"));
+            Assert.Throws<InvalidOperationException>(() => PhoneMaker.Start("Photo"));
+            Assert.Throws<KeyNotFoundException>(() => PhoneMaker.View("nothing"));
+        });
+    }
+
+    [Fact]
+    public void A_change_on_the_phone_works_like_one_on_the_PC()
+    {
+        OnWindowThread(() =>
+        {
+            var v = PhoneMaker.Start("Box");
+            var wide = v.Rows.First(r => r is { Type: "range", Setup: false });
+            v = PhoneMaker.Set(new(v.Id, [new(wide.Row, (wide.Min + wide.Step * 1.3).ToString(System.Globalization.CultureInfo.InvariantCulture)), new(999, "5"), new(0, "77")]));
+            Assert.Equal(wide.Min + wide.Step, double.Parse(v.Rows.First(r => r.Row == wide.Row).Value, System.Globalization.CultureInfo.InvariantCulture), 6);
+            Assert.True(v.Drawing);
+            v = PhoneMaker.Set(new(v.Id, [new(wide.Row, "1e300"), new(wide.Row, "NaN")]));
+            Assert.Equal(wide.Max, double.Parse(v.Rows.First(r => r.Row == wide.Row).Value, System.Globalization.CultureInfo.InvariantCulture), 6);
+
+            // Rows that belong to a choice come and go with it, and a hidden one can't be set.
+            var qr = PhoneMaker.Start("QrSign");
+            var link = qr.Rows.First(r => r.Label.StartsWith("Link", StringComparison.Ordinal));
+            var kind = Row(qr, "What it does");
+            Assert.False(link.Shown);
+            Assert.Equal(link.Value, PhoneMaker.Set(new(qr.Id, [new(link.Row, "https://example.com")])).Rows.First(r => r.Row == link.Row).Value);
+            qr = PhoneMaker.Set(new(qr.Id, [new(kind.Row, "1"), new(link.Row, "https://example.com")]));
+            Assert.Equal("https://example.com", Row(qr, "Link").Value);
+        });
+    }
+
+    [Fact]
+    public async Task Files_from_the_phone_go_to_the_make_that_asked()
+    {
+        string png = "";
+        OnWindowThread(() =>
+        {
+            var bmp = BitmapSource.Create(40, 30, 96, 96, PixelFormats.Bgr32, null, new byte[40 * 30 * 4], 160);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            using var s = new MemoryStream();
+            enc.Save(s);
+            png = Convert.ToBase64String(s.ToArray());
+        });
+        var path = await PhoneMaker.SaveAsync("Beach day.png", new MemoryStream(Convert.FromBase64String(png)), default);
+        try
+        {
+            OnWindowThread(() =>
+            {
+                var v = PhoneMaker.Start("Lithophane");
+                Assert.NotNull(v.Missing);
+                v = PhoneMaker.Use(v.Id, v.Rows.First(r => r.Type == "file").Row, path);
+                Assert.Equal("Beach day.png", v.Rows.First(r => r.Type == "file").Value);
+                var words = PhoneMaker.Start("Words");
+                Assert.Equal(".stl", words.Rows.First(r => r.Type == "file").Accept);
+                Assert.Throws<InvalidOperationException>(() => PhoneMaker.Use(words.Id, words.Rows.First(r => r.Type == "file").Row, path));
+            });
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PhoneMaker.SaveAsync("run.exe", new MemoryStream([1]), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PhoneMaker.SaveAsync("broken.jpg", new MemoryStream([1, 2, 3]), default));
+    }
+
+    [Fact]
+    public void Every_phone_screen_with_a_Back_button_knows_where_it_goes()
+    {
+        Assert.DoesNotContain("history.back", PhonePage.Html);
+        foreach (var s in new[] { "journal", "care", "shop", "fix", "make", "project", "print" })
+            Assert.Matches($@"PARENT = \{{[^}}]*\b{s}: ""(printers|library|journal)""", PhonePage.Html);
+        Assert.Contains("href=\"/phone\"", WallPage.Html);
+    }
+
+    [Fact]
+    public void Another_toolhead_for_the_last_filament_of_a_painting_is_taken()
+    {
+        OnWindowThread(() =>
+        {
+            var v = PhoneMaker.Start("Painting");
+            var heads = v.Rows.Where(r => r.Type == "pick" && r.Label.StartsWith("Filament ", StringComparison.Ordinal)).ToList();
+            foreach (var h in heads.Where(h => h.Choices!.Count > 1)) PhoneMaker.Set(new(v.Id, [new(h.Row, "1")]));
+        });
     }
 
     [Fact]

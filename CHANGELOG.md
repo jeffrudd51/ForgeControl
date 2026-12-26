@@ -3,6 +3,18 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.86: Make Anything From Your Phone
+
+### Highlights
+
+- **Make anything from your phone.** Make something on the phone page now has everything the PC has: boxes, vases, hooks, maps, photo panels, gears and the rest, with the same choices and a picture as you change them.
+
+### Changes and fixes
+
+- The wall display has a way back when you open it from the phone page.
+- **Fixed:** The Back button on the phone page is bigger and always takes you back.
+- **Fixed:** Picking another toolhead in Filament painting works again.
+
 ## 0.1.0-alpha.85: Know Your Prints
 
 ### Highlights

@@ -55,9 +55,9 @@ public sealed class PaintingMaker : Maker
         Row("Filaments", _count);
         for (var i = 0; i < 4; i++)
         {
-            var row = new Fil();
+            var (row, n) = (new Fil(), i);
             row.Head = new ComboBox();
-            row.Head.SelectionChanged += (_, _) => { if (!_loading) OnHeadChanged(i); };
+            row.Head.SelectionChanged += (_, _) => { if (!_loading) OnHeadChanged(n); };
             row.Preset = new ComboBox();
             row.Preset.SelectionChanged += (_, _) => { if (!_loading) Changed(); };
             var headLabel = Row($"Filament {i + 1}", row.Head);

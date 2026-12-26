@@ -634,8 +634,8 @@ it out). Its main parts:
   window (sent as is / re-sliced / Z moved, each filament against what's loaded, grams left, 5th+ colors on a free
   head), then **The bed is clear** → **Print**, or **Add to queue**.
 - **Queue:** the plates waiting and printing.
-- **Make something:** a name sign, a keyring or a tool holder, made and sliced from the phone, with a picture of it as you
-  change it.
+- **Make something:** everything **Tools → Make something** has on the PC, with the same choices and a picture of it as you
+  change it. Take the photo for a tool holder or a photo panel right there, then slice it and save it to the Library.
 - **Print journal, To buy, Printer care:** the same lists as on the PC, at the bottom of the Printers tab. **Fix my print**
   takes a photo of a bad print and opens the answer in the Claude tab.
 

@@ -152,7 +152,7 @@ rewritten.
 (test prints and their gcode, a week after the result), `generators` (models made in Tools), `generator` (the
 optional AI), `spools.json` (the spool book, on the server), `humidity\` (one CSV per printer, 60 days),
 `journal\` (a JSON file and pictures per print, on the server), `care.json` (when each care job was done),
-`phone-make` (tool photos from phones, two days),
+`phone-make` (photos and models from phones, two days),
 `alert-log.json` (the last 50 alerts, 3 days), `auto-presets.json`, `claude`.
 
 **Safe writes.** `settings.json` goes to a temp file and is swapped in with `File.Replace`, keeping
@@ -280,6 +280,12 @@ printer, 60 days (on the server; a client asks `/api/humidity`). Stats draws it 
 periods shaded. `DryingGuide` says how to dry each material; with several in one ACE the temperature is the lowest
 and the time the longest, and the dryer window offers it as **Use this**.
 
+### Make something on the phone
+
+`PhoneMaker` opens the PC's own `GeneratorWindow` on the server without showing it, and sends the phone its rows (read from
+the form's controls), its picture and its notes. The phone sends back which row changed. A new maker, or a new row in one,
+is on the phone with no code of its own, as long as it uses the usual controls (list, slider, text, check box, button, file).
+
 ### The journal and care
 
 `PrintJournal` (server or single PC) reads each printer's history when it connects and when a print ends, and reads the
@@ -360,7 +366,7 @@ address and localhost. The phone page pairs the same way and is listed with the 
 | Profiles | `GET /api/profiles`, `…/file`, `POST …/put`, `…/delete` |
 | Spools, humidity | `GET /api/spools`, `POST /api/spools/edit`, `/api/spools/size`, `GET /api/humidity?days=` |
 | Journal, care, shopping | `GET /api/journal`, `/api/journal/picture`, `POST /api/journal/edit`, `GET /api/care`, `POST /api/care/edit`, `GET /api/shopping` |
-| Phone making | `GET /api/phone/make/options`, `POST /api/phone/make/photo`, `…/preview`, `…/start`, `POST /api/phone/fix` |
+| Phone making | `GET /api/phone/make`, `…/view`, `…/picture`, `POST …/open`, `…/set`, `…/file`, `…/start`, `POST /api/phone/fix` |
 | Phone | `GET /api/phone/status`, `POST /api/phone/check`, `/api/phone/action`, `/api/phone/webrtc/{printer}` |
 | Updates | `GET /api/update`: the server's own exe; clients install it with `--update` |
 | Moving | `GET /api/move/manifest`, `…/file`, `…/settings`, `POST /api/move/finish` |

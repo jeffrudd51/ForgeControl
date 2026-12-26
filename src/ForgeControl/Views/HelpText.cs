@@ -267,7 +267,7 @@ public static class HelpText
             "Buttons: Pause, Resume, Cancel (tap twice), the light, and Bed is clear, start next when a plate is waiting.",
             "Library tab: search or pick a collection, open a project, pick a plate and a printer. The check is the PC's Print window's: sent as is or re-sliced, each filament against what's loaded, 5th+ colors moved to a free toolhead. Tick The bed is clear and Print, or Add to queue when the printer is busy. A filament that doesn't match asks for a second tap.",
             "Queue tab: the plates waiting and printing, in order.",
-            "Make something (on the Printers and Slice tabs): a name sign, a keyring or a tool holder, with a picture of it as you change it. For a tool holder, lay the tool on a sheet of paper on a darker table and take the photo from straight above, with all four corners of the sheet in it. Slice it, save it to the Library, and print it from there.",
+            "Make something (on the Printers and Slice tabs): everything Tools → Make something has on the PC, with the same choices and a picture of it as you change it. Choose takes a photo or picks one. Slice it, save it to the Library, and print it from there.",
             "Print journal, To buy and Printer care are at the bottom of the Printers tab. Fix my print in the journal takes a photo and opens the Claude tab with the answer.",
             "Wall display: http://<server>:7130/wall on a spare tablet or TV with Tailscale shows every camera live, the time left and what's next. Pair the device on the phone page once, and set the device itself to keep its screen on.",
             "Alerts on this phone: when phone alerts are on, the Printers tab shows how to get them in the ntfy app.",
