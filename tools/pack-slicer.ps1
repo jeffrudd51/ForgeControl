@@ -28,11 +28,15 @@ $skip = '\.(pdb|lib|exp|ilk)$|^OrcaSlicer_profile_validator\.'
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
 $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
 if (-not $crt) { throw "Can't find the Visual C++ runtime in $vs\VC\Redist." }
+# Support fins: the plugin, its Python packages and their licenses (OrcaSlicer\forge-fins.ps1 says how they are used).
+$fins = Join-Path $Build '..\..\..\..\forge-fins'
+foreach ($need in 'support_fins_orca.py', 'packages\numpy', 'packages\py_mini_racer') { if (-not (Test-Path (Join-Path $fins $need))) { throw "Support fins: $need is missing in $fins." } }
 $sources = @(Get-ChildItem $Build -File | Where-Object { $_.Name -notmatch $skip }) +
            @(Get-ChildItem (Join-Path $Build 'python') -Recurse -File) +
            @(Get-ChildItem ((Get-Item (Join-Path $Build 'resources')).Target | Select-Object -First 1) -Recurse -File) +
            @(Get-ChildItem $crt.FullName -File) +
-           @(Get-Item (Join-Path $Build '..\..\..\LICENSE.txt'))
+           @(Get-Item (Join-Path $Build '..\..\..\LICENSE.txt')) +
+           @(Get-ChildItem $fins -Recurse -File)
 $stamp = '{0}|{1}|{2}' -f $sources.Count, ($sources | Measure-Object Length -Sum).Sum, (($sources | ForEach-Object { $_.LastWriteTimeUtc.Ticks }) | Measure-Object -Maximum).Maximum
 
 if ((Test-Path $zip) -and (Test-Path $stampFile) -and (Get-Content $stampFile -Raw).Trim() -eq $stamp) {
@@ -49,6 +53,8 @@ if ((Test-Path $zip) -and (Test-Path $stampFile) -and (Get-Content $stampFile -R
     if ($LASTEXITCODE -ge 8) { throw "Copying python failed ($LASTEXITCODE)." }
     robocopy (Join-Path $Build 'resources') (Join-Path $stage 'resources') /E /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying resources failed ($LASTEXITCODE)." }
+    robocopy $fins (Join-Path $stage 'resources\forge_fins') /E /XD __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copying the support fins failed ($LASTEXITCODE)." }
     # Not needed by ForgeControl Slicer: Bambu printers' error-code texts (106 MB, only read for Bambu devices; the slicer
     # copes without them) and every translation but English (ForgeControl is in English).
     Remove-Item (Join-Path $stage 'resources\hms') -Recurse -Force -ErrorAction SilentlyContinue

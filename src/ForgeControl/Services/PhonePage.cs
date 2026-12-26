@@ -1326,7 +1326,7 @@ function renderSlice() {
     <div class="card" id="slColours">${v.colours.map((c, i) => colourRow(v, c, i, pr, busy)).join("")}</div>
     <h2>Settings</h2>
     <div class="card"><div class="faint" style="margin-bottom:6px">For this slice only. "As the profile" leaves the print profile's own setting.</div>
-      ${setting("Supports", "supports", [["", "As the profile"], ["off", "Off"], ["normal", "Normal"], ["tree", "Tree"]], busy)}
+      ${setting("Supports", "supports", [["", "As the profile"], ["off", "Off"], ["normal", "Normal"], ["tree", "Tree"], ["fins", "Fins"]], busy)}
       ${setting("Infill", "infill", [["", "As the profile"], ...[5, 10, 15, 20, 25, 30, 40, 50, 75, 100].map(n => [String(n), n + "%"])], busy)}
       ${setting("Walls", "walls", [["", "As the profile"], ...[1, 2, 3, 4, 5, 6].map(n => [String(n), String(n)])], busy)}
       ${setting("Brim", "brim", [["", "As the profile"], ["off", "Off"], ["on", "On"]], busy)}

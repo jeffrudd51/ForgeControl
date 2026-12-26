@@ -3,6 +3,12 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.83: Support Fins
+
+### Highlights
+
+- **Support fins.** ForgeControl Slicer can hold overhangs up with thin walls that snap off, instead of normal supports. They are often quicker and use less filament. Turn on Support fins under Support, with normal supports off, and look at them in the preview. Slicing from your phone has them too. An overhang that is too shallow for a fin gets none, so check the preview.
+
 ## 0.1.0-alpha.82: The Right Size
 
 ### Changes and fixes

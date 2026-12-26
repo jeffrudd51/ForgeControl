@@ -84,7 +84,7 @@ public static class ClaudeTools
                 ["process"] = Str("Process preset name, from slicer_presets"),
                 ["filaments"] = Arr("Filament preset names in the model's filament order (filament 1 first); optional, then the loaded spools' presets are used", "string"),
                 ["toolheads"] = Arr("Toolhead number (0–3) for each filament, in the same order; optional, default T0, T1…", "number"),
-                ["changes"] = new JsonObject { ["type"] = "object", ["description"] = "Process settings to change for this slice only, by the slicer's setting names, e.g. {\"layer_height\": 0.12, \"sparse_infill_density\": \"20%\", \"enable_support\": true}; optional" },
+                ["changes"] = new JsonObject { ["type"] = "object", ["description"] = "Process settings to change for this slice only, by the slicer's setting names, e.g. {\"layer_height\": 0.12, \"sparse_infill_density\": \"20%\", \"enable_support\": true}; support_fins (with enable_support off) holds overhangs up with thin break-off fins instead of supports; optional" },
             },
             "printer", "model_path", "process"),
         Tool("open_in_slicer", "Open a model or project (for example slice_model's project) in ForgeControl's Slicer tab, for the person to look at or change. Opening a project there may ask about the one already open." + Ask,

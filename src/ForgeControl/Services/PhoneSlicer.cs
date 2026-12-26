@@ -27,7 +27,7 @@ public sealed record PhoneSliceOptions(List<PhoneSlicePrinter> Printers, List<st
 public sealed record PhoneSliceModel(string Folder, int Number, string Name, string File, int Plates);
 /// <summary>A colour's toolhead (-1: none, matched when printing) and filament preset.</summary>
 public sealed record PhoneSliceUse(int Head, string Preset);
-/// <summary>Slice it. Supports: "off", "normal", "tree" or null (the profile's own); Brim: "off", "on" or null.</summary>
+/// <summary>Slice it. Supports: "off", "normal", "tree", "fins" or null (the profile's own); Brim: "off", "on" or null.</summary>
 public sealed record PhoneSliceStart(string Printer, string Process, List<PhoneSliceUse> Colours, string? Supports = null,
                                      int? Infill = null, int? Walls = null, string? Brim = null);
 public sealed record PhoneSliceChoose(string Folder);
@@ -191,9 +191,10 @@ public static class PhoneSlicer
         var c = new JsonObject();
         switch (r.Supports)
         {
-            case "off": c["enable_support"] = "0"; break;
+            case "off": c["enable_support"] = "0"; c["support_fins"] = "0"; break;
             case "normal": c["enable_support"] = "1"; c["support_type"] = "normal(auto)"; break;
             case "tree": c["enable_support"] = "1"; c["support_type"] = "tree(auto)"; break;
+            case "fins": c["enable_support"] = "0"; c["support_fins"] = "1"; break;
         }
         if (r.Infill is { } infill) c["sparse_infill_density"] = $"{Math.Clamp(infill, 0, 100)}%";
         if (r.Walls is { } walls) c["wall_loops"] = Math.Clamp(walls, 1, 20).ToString();
@@ -211,6 +212,7 @@ public static class PhoneSlicer
         var parts = new List<string>();
         if (r.Supports is "off") parts.Add("no supports");
         if (r.Supports is "normal" or "tree") parts.Add($"{r.Supports} supports");
+        if (r.Supports is "fins") parts.Add("support fins");
         if (r.Infill is { } i) parts.Add($"{Math.Clamp(i, 0, 100)}% infill");
         if (r.Walls is { } w) parts.Add($"{Math.Clamp(w, 1, 20)} walls");
         if (r.Brim is "off") parts.Add("no brim");

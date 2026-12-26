@@ -65,7 +65,8 @@ public static class ClaudeSlicer
         {
             if (key is "name" or "inherits" or "from" or "compatible_printers" or "compatible_printers_condition")
                 throw new InvalidOperationException($"\"{key}\" can't be changed here.");
-            if (!process.ContainsKey(key) && !knownNames)
+            // (support_fins is ForgeControl Slicer's own: presets made before it, and Snapmaker's, don't have it)
+            if (!process.ContainsKey(key) && !knownNames && key != "support_fins")
                 throw new InvalidOperationException($"The process preset has no setting \"{key}\". Use the slicer's own setting names (layer_height, sparse_infill_density, enable_support, wall_loops…).");
             var text = value switch
             {

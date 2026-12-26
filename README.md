@@ -209,6 +209,8 @@ its updates come with ForgeControl's.
 - **Ready when you are:** it starts hidden with ForgeControl, and the tab opens on **Prepare**. A bar above the slicer
   says where each file went.
 - **Add to Library** makes the plate a Library project. Later saves of it go there too.
+- **Support fins** hold an overhang up with thin walls that snap off, instead of normal supports. Often quicker, with less
+  filament. The switch is in the slicer under **Support**.
 - **Print in the slicer** keeps the plate in your Library, then prints it straight away on the printer picked in the
   slicer. There is nothing to confirm, so clear the bed before you click. If the printer is busy, or a toolhead is empty
   or holds another material, the bar says so and gives you one button: **Add to queue** or **Print anyway**.

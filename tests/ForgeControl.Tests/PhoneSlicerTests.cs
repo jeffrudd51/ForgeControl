@@ -20,6 +20,16 @@ public class PhoneSlicerTests
         // Supports off, and numbers kept in range.
         var off = PhoneSlicer.Changes(new PhoneSliceStart("P", "x", new(), Supports: "off", Infill: 250, Walls: 0, Brim: "on"));
         Assert.Equal("0", off["enable_support"]!.ToString());
+        Assert.Equal("0", off["support_fins"]!.ToString());
+        // Fins instead of supports, never both.
+        var fins = new PhoneSliceStart("P", "x", new(), Supports: "fins");
+        Assert.Equal("""{"enable_support":"0","support_fins":"1"}""", PhoneSlicer.Changes(fins).ToJsonString());
+        Assert.Equal("support fins", PhoneSlicer.Describe(fins));
+        // A profile from before fins has no such setting: it is added. Any other unknown name is still refused.
+        var old = new JsonObject { ["enable_support"] = "1" };
+        ClaudeSlicer.ApplyChanges(old, PhoneSlicer.Changes(fins));
+        Assert.Equal("""{"enable_support":"0","support_fins":"1"}""", old.ToJsonString());
+        Assert.Throws<InvalidOperationException>(() => ClaudeSlicer.ApplyChanges(old, new JsonObject { ["support_fin"] = "1" }));
         Assert.False(off.ContainsKey("support_type"));
         Assert.Equal("100%", off["sparse_infill_density"]!.ToString());
         Assert.Equal("1", off["wall_loops"]!.ToString());
