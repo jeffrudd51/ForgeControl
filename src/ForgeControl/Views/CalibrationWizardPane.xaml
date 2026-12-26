@@ -216,8 +216,14 @@
                         <Expander x:Name="HowBox" Header="How to read it" Margin="0,12,0,0" Visibility="Collapsed">
                             <TextBlock x:Name="HowText" TextWrapping="Wrap" LineHeight="19" Margin="0,4,0,0"/>
                         </Expander>
+                        <!-- Fit and bridges: what the calipers say -->
+                        <StackPanel x:Name="FitBox" Margin="0,14,0,0" Visibility="Collapsed">
+                            <TextBlock Text="What the calipers say, in mm:" Style="{StaticResource Small}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <Grid x:Name="FitGrid"/>
+                        </StackPanel>
                         <TextBlock x:Name="ChoiceHint" Style="{StaticResource Small}" FontWeight="SemiBold" Margin="0,14,0,8" Visibility="Collapsed"/>
                         <StackPanel x:Name="ChoiceList" Visibility="Collapsed"/>
+                        <StackPanel x:Name="FitProfiles" Margin="0,14,0,0" Visibility="Collapsed"/>
 
                         <!-- Pressure advance: or let the printer measure it (MultiACE's own measurement, no test print) -->
                         <Border x:Name="MeasureBox" Margin="0,12,0,0" Padding="12,10" CornerRadius="8" Visibility="Collapsed"

@@ -469,7 +469,7 @@ public partial class CalibrationWizardPane : UserControl
 
         Checklist.Visibility = LiveBox.Visibility = PictureBox.Visibility = HowBox.Visibility = Visibility.Collapsed;
         ChoiceHint.Visibility = ChoiceList.Visibility = Upload.Visibility = AskButton.Visibility = Visibility.Collapsed;
-        MeasureBox.Visibility = Visibility.Collapsed;
+        MeasureBox.Visibility = FitBox.Visibility = FitProfiles.Visibility = Visibility.Collapsed;
         MainButton.IsEnabled = SecondButton.IsEnabled = true;
         MainButton.Visibility = SecondButton.Visibility = Visibility.Visible;
         SkipButton.Visibility = Visibility.Collapsed;
@@ -491,7 +491,7 @@ public partial class CalibrationWizardPane : UserControl
                 if (InSlicer && MainWindow.SlicerTabView == null)
                     Say(Note, $"{SlicerProfiles.SlicerName} isn't set up in ForgeControl on this PC, so there's no Slicer tab.", Colors2.Amber);
                 SecondButton.Content = "Mark done";
-                SecondButton.Visibility = FilamentSide ? Visibility.Visible : Visibility.Collapsed;
+                SecondButton.Visibility = FilamentSide && _step != WizardStep.Fit ? Visibility.Visible : Visibility.Collapsed;   // fit has no value to keep
                 SecondButton.ToolTip = FilamentSide ? "Keep the value the preset has now: it shows as kept, not tested" : null;
                 SkipButton.Visibility = FilamentSide ? Visibility.Visible : Visibility.Collapsed;
                 if (FilamentSide && Kind == CalibrationKind.PressureAdvance) ShowMeasure(problem);
@@ -852,6 +852,7 @@ public partial class CalibrationWizardPane : UserControl
             CalibrationKind.PressureAdvance => "The number over the best corners:",
             CalibrationKind.FlowFine => "The smoothest top, in this finer range:",
             CalibrationKind.Ironing => "The smoothest ironed top:",
+            CalibrationKind.Fit => "The cleanest, straightest underside:",
             _ => "The best block:",
         };
         ChoiceHint.Visibility = ChoiceList.Visibility = Visibility.Visible;
@@ -859,12 +860,125 @@ public partial class CalibrationWizardPane : UserControl
         MainButton.Content = j.Kind == CalibrationKind.ZOffset ? "Save to the printer profile" : "Save to the preset";
         MainButton.IsEnabled = false;
         SecondButton.Content = "Print it again";
+        if (j.Kind == CalibrationKind.Fit) ShowFit();
+    }
+
+    // ---- fit and bridges: calipers, a bridge, and the print profiles to put it in ---------------------
+
+    static readonly (string Label, string Hint)[] FitFields =
+    [
+        ("Block, left to right", "near the top"), ("Block, front to back", "near the top"),
+        ("Small hole", "front left, widest reading"), ("Large hole", "back right, widest reading"),
+        ("Bottom edge, left to right", "with the jaws at the very bottom"),
+    ];
+    readonly List<TextBox> _fitBoxes = new();
+    string? _fitFor;
+
+    void ShowFit()
+    {
+        FitBox.Visibility = FitProfiles.Visibility = Visibility.Visible;
+        MainButton.Content = "Save to the print profiles";
+        StepText.Text = "Measure the block with calipers and type in what they say, then turn the bridges over and pick the cleanest.";
+        // Kept while the same test is shown: a refresh must not throw away what was typed.
+        var typed = _fitFor == _job!.Id ? _fitBoxes.Select(b => b.Text).ToList() : new List<string>();
+        var ticks = _fitFor == _job.Id ? FitTicks().ToDictionary(t => (string)t.Tag, t => t.IsChecked == true) : new Dictionary<string, bool>();
+        _fitFor = _job.Id;
+        FitGrid.Children.Clear();
+        FitGrid.RowDefinitions.Clear();
+        FitGrid.ColumnDefinitions.Clear();
+        FitGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        FitGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+        _fitBoxes.Clear();
+        for (var i = 0; i < FitFields.Length; i++)
+        {
+            FitGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = new StackPanel { Margin = new Thickness(0, 0, 10, 8), VerticalAlignment = VerticalAlignment.Center };
+            label.Children.Add(new TextBlock { Text = FitFields[i].Label, TextWrapping = TextWrapping.Wrap });
+            label.Children.Add(new TextBlock { Text = FitFields[i].Hint, Style = (Style)FindResource("Small") });
+            var box = new TextBox { Text = i < typed.Count ? typed[i] : "", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
+            System.Windows.Automation.AutomationProperties.SetName(box, FitFields[i].Label + ", " + FitFields[i].Hint);
+            box.TextChanged += (_, _) => FitChanged();
+            Grid.SetRow(label, i);
+            Grid.SetRow(box, i);
+            Grid.SetColumn(box, 1);
+            FitGrid.Children.Add(label);
+            FitGrid.Children.Add(box);
+            _fitBoxes.Add(box);
+        }
+        FitProfiles.Children.Clear();
+        FitProfiles.Children.Add(new TextBlock { Text = "Print profiles to correct:", Style = (Style)FindResource("Small"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+        var profiles = FitTest.Profiles(_job.Filament);
+        foreach (var (name, from, take) in profiles)
+        {
+            var tick = new CheckBox
+            {
+                Tag = name, IsChecked = ticks.TryGetValue(name, out var was) ? was : take, Margin = new Thickness(0, 0, 0, 2),
+                Content = new TextBlock { Text = name + (from != null ? $"  (measured with {SlicerProfiles.Pretty(from)})" : ""), TextWrapping = TextWrapping.Wrap },
+            };
+            tick.Click += (_, _) => FitChanged();
+            FitProfiles.Children.Add(tick);
+        }
+        if (profiles.Count == 0)
+            FitProfiles.Children.Add(new TextBlock
+            {
+                Text = "You have no print profiles of your own yet. The result is kept with the filament, and Tools → Process settings wizard uses it when you pick this filament there.",
+                TextWrapping = TextWrapping.Wrap, Style = (Style)FindResource("Small"),
+            });
+    }
+
+    IEnumerable<CheckBox> FitTicks() => FitProfiles.Children.OfType<CheckBox>();
+
+    /// <summary>The result from what is typed and picked, or what is still missing or wrong.</summary>
+    (FitResult? Result, string? Problem) FitNow()
+    {
+        var v = _fitBoxes.Select(b => FitTest.Parse(b.Text)).ToList();
+        for (var i = 0; i < v.Count; i++)
+            if (v[i] == null && _fitBoxes[i].Text.Trim().Length > 0) return (null, $"{FitFields[i].Label}: type a size in mm, like 29.95.");
+        if (v.Any(x => x == null)) return (null, null);
+        var r = new FitReadings(v[0]!.Value, v[1]!.Value, v[2]!.Value, v[3]!.Value, v[4]!.Value);
+        if (FitTest.Problem(r) is { } wrong) return (null, wrong);
+        return _picked is { } p && _job is { } j && (int)p >= 1 && (int)p <= j.Bridges.Count ? (FitTest.Work(r, j.Bridges[(int)p - 1]), null) : (null, null);
+    }
+
+    void FitChanged()
+    {
+        if (_job?.Kind != CalibrationKind.Fit) return;
+        var (result, problem) = FitNow();
+        MainButton.IsEnabled = result != null && (!FitTicks().Any() || FitTicks().Any(t => t.IsChecked == true));
+        if (problem != null) Say(Note, problem, Colors2.Amber);
+        else if (result != null) Say(Note, "Saves: " + result.Shown + ".", (Brush)FindResource("TextFillColorPrimaryBrush"));
+        else Note.Text = "";
+    }
+
+    void SaveFit(CalibrationJob job)
+    {
+        if (FitNow().Result is not { } result) return;
+        var into = FitTicks().Where(t => t.IsChecked == true).Select(t => (string)t.Tag).ToList();
+        var name = OwnWrite(() => Calibration.SaveFit(job, result, into));
+        _job = null;
+        _showStep = false;
+        ForgetPreset();
+        if (name != Preset)
+        {
+            if (PresetBox.Items.Cast<ComboBoxItem>().All(i => (string)i.Tag != name))
+                PresetBox.Items.Add(new ComboBoxItem { Content = SlicerProfiles.Pretty(name), Tag = name });
+            PresetBox.SelectionChanged -= Preset_Changed;
+            PresetBox.SelectedItem = PresetBox.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == name);
+            PresetBox.SelectionChanged += Preset_Changed;
+            ForgetPreset();
+        }
+        _step = NextStep();
+        Refresh();
+        var note = $"Saved{(into.Count > 0 ? " in " + string.Join(", ", into) : " with the filament")}: {result.Shown}.";
+        Say(Note, note, Colors2.Green);
+        if (SummaryCard.Visibility == Visibility.Visible) SummaryNote.Text = note + " " + SummaryNote.Text;
     }
 
     void Pick(double v)
     {
         if (_job is not { } j) return;
         _picked = v;
+        if (j.Kind == CalibrationKind.Fit) { FitChanged(); return; }
         var r = _test != null ? CalibrationWizard.Result(_step, v, j.FirstLayerExtra) : CalibrationWizard.JobResult(j, v);
         if (r is not { } result) { MainButton.IsEnabled = false; return; }
         Say(Note, ChangeLine(j, result), (Brush)FindResource("TextFillColorPrimaryBrush"));
@@ -972,16 +1086,17 @@ public partial class CalibrationWizardPane : UserControl
         var last = DoneDates.Values.DefaultIfEmpty().Max();
         SummaryNote.Text = "Each value came from a test, or was kept as it was, and has a note in the preset saying which." +
                            (last == default ? "" : $" Last saved {last:MMM d}.") + " Click a step above to redo one.";
-        var maxDone = done.Contains(WizardStep.MaxFlow);
-        ExtraButton.Content = maxDone ? "Calibrate another spool" : "Max speed test (optional)";
-        ExtraButton.Tag = maxDone ? "another" : "max";
+        // The optional tests still to do, one at a time; then the next spool.
+        var extra = CalibrationWizard.Steps.Where(s => CalibrationWizard.Optional(s) && !done.Contains(s)).Cast<WizardStep?>().FirstOrDefault();
+        ExtraButton.Content = extra is { } x ? $"{CalibrationWizard.Title(x)} test (optional)" : "Calibrate another spool";
+        ExtraButton.Tag = extra;
     }
 
     void Extra_Click(object sender, RoutedEventArgs e)
     {
-        if (ExtraButton.Tag as string == "max")
+        if (ExtraButton.Tag is WizardStep extra)
         {
-            _step = WizardStep.MaxFlow;
+            _step = extra;
             _showStep = true;
             Refresh();
             return;
@@ -1358,6 +1473,7 @@ public partial class CalibrationWizardPane : UserControl
         if (_job is not { } job || _picked is not { } v) return;
         try
         {
+            if (job.Kind == CalibrationKind.Fit) { SaveFit(job); return; }
             if (job.Kind == CalibrationKind.ZOffset)
             {
                 var change = job.ZSteps[(int)Math.Round(v)];

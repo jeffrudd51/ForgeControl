@@ -168,7 +168,8 @@ public class CalibrationTests
     public void Tests_run_in_the_order_each_builds_on()
     {
         var order = Calibration.Order.ToList();
-        Assert.Equal(Enum.GetValues<CalibrationKind>().Length, order.Distinct().Count());   // every test, once
+        // Every test, once, but Fit: its caliper readings are typed into the wizard.
+        Assert.Equal(Enum.GetValues<CalibrationKind>().Where(k => k != CalibrationKind.Fit).Order(), order.Order());
         Assert.True(order.IndexOf(CalibrationKind.Temperature) < order.IndexOf(CalibrationKind.Flow));
         Assert.True(order.IndexOf(CalibrationKind.Flow) < order.IndexOf(CalibrationKind.PressureAdvance));
         Assert.True(order.IndexOf(CalibrationKind.PressureAdvance) < order.IndexOf(CalibrationKind.Retraction));

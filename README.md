@@ -441,8 +441,9 @@ can make below them. Click one to open it.
   nothing prints until you press Print. Each result step says what to look for, then **Enter what you see** saves the
   value into the preset with a note of where it came from (a built-in preset gets a copy of yours instead). **Ask
   Claude** looks at the print through the camera (and your phone photos) and says what to pick.
-- **Process settings wizard**: pick a layer height, what matters most (best looking, balanced, fastest), how strong,
-  and supports, ironing and brim. It shows what it changes, built on Snapmaker's own U1 preset for that height, and
+- **Process settings wizard**: pick a layer height, what matters most (best looking, balanced, fastest), the
+  filament, how strong, and supports, ironing and brim. The speeds are worked out from how fast that filament melts, and
+  the surface settings for clean walls and seams come with it. It shows what it changes, built on Snapmaker's own U1 preset for that height, and
   saves a named process preset (synced to your other PCs).
 - **Filament path calibration**: measures how far each ACE slot feeds to its toolhead and back, so loads and swaps
   stop short or overshoot less. A toolhead with filament in it is unloaded first. Save for this slot, then restart
@@ -491,7 +492,7 @@ finished.
 
 **Tools → Filament calibration** opens the wizard in the right pane, beside the
 Slicer tab, and takes a spool from new to tuned, step by step: temperature, flow, fine flow, pressure advance,
-retraction, ironing, cooling, and (optional) max speed. Pick the printer and toolhead; the spool's preset is picked for
+retraction, ironing, cooling, and (optional) max speed and fit and bridges. Pick the printer and toolhead; the spool's preset is picked for
 you. **The printer** instead does the first layer (Z offset) and toolhead alignment, which the U1 runs on its own
 screen; the wizard opens that screen and keeps the date for each printer.
 
@@ -507,6 +508,10 @@ screen; the wizard opens that screen and keeps the date for each printer.
 - While the test prints it shows the progress. When it's done it shows a picture taken just before the bed lowered,
   the guide to reading it, and the choices in the order you see them. **Ask Claude** goes through the part against the
   guide and says which to pick.
+- **Fit and bridges** makes parts fit and undersides clean. It prints a small block to measure with calipers and nine
+  numbered bridges. Type in five sizes, pick the cleanest bridge and tick the print profiles to correct: ForgeControl
+  works out the rest. Once for each kind of plastic is enough. On models with painted colors the slicer can't correct
+  hole and outside sizes; the first layer and bridges still are.
 - **Mark done** keeps the value the preset has now and counts that test as done, so a setting that is already good
   needs no print. **Skip** leaves the step for later. Cooling is the exception: if the overhang fan is switched off in
   the preset, the note names the nozzle it is off for (Standard or High Flow), because a fan speed that never runs

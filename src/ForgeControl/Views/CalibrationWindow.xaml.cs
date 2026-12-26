@@ -613,6 +613,12 @@ public partial class CalibrationWindow : Window
                                    "4. Just right: the lines have merged into one even sheet that covers the plate, flat and smooth (on a textured " +
                                    "plate, a slightly matte, textured top with no plate showing), and it comes off in one piece.\n" +
                                    "Pick that square. If the best is square 1 or the last one, save it and run the test again: it centers on the new height.",
+        CalibrationKind.Fit => "Let the parts cool first, and use calipers set to mm.\n" +
+                               "1. Stand the block as it printed, the small hole at the front left. Measure left to right and front to back near the top.\n" +
+                               "2. Measure both holes from above with the inside jaws. Turn them a little and take the widest reading.\n" +
+                               "3. Put the outside jaws at the very bottom edge and measure left to right again: that catches the lip the first layer leaves.\n" +
+                               "4. Keep the bridges in order (the number is on top), then turn them over one at a time. Look for straight, " +
+                               "even lines that touch, with no sagging, loops or gaps. If two look the same, pick the higher number: it prints faster.",
         CalibrationKind.Ironing => "Nine patches, numbered on the tab in front, with ironed tops: 1 has the least ironing flow (4%), 9 the most (26%). " +
                                    "Look at the tops at a low angle under one light. Check each patch:\n" +
                                    "1. Too little: the printed lines still show through the shine.\n" +

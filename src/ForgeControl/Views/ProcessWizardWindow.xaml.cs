@@ -25,9 +25,16 @@ public partial class ProcessWizardWindow : Window
             r.Checked += (_, _) => { _height = height; Changed(this, new RoutedEventArgs()); };
             HeightPanel.Children.Add(r);
         }
+        FilamentBox.Items.Add(AnyFilament);
+        try { foreach (var f in SlicerProfiles.UserNames("filament").Order(StringComparer.OrdinalIgnoreCase)) FilamentBox.Items.Add(f); }
+        catch (Exception ex) { Log.Warn("Print profile wizard: couldn't list the filaments", ex); }
+        FilamentBox.SelectedIndex = 0;
         _ready = true;
         Changed(this, new RoutedEventArgs());
     }
+
+    const string AnyFilament = "Any filament";
+    string Filament => FilamentBox.SelectedItem is string f && f != AnyFilament ? f : "";
 
     ProcessChoices Choices => new(
         _height,
@@ -35,18 +42,27 @@ public partial class ProcessWizardWindow : Window
         StrengthLight.IsChecked == true ? ProcessStrength.Light : StrengthStrong.IsChecked == true ? ProcessStrength.Strong : ProcessStrength.Standard,
         SupportsBox.IsChecked == true,
         BrimOff.IsChecked == true ? BrimChoice.Off : BrimAlways.IsChecked == true ? BrimChoice.Always : BrimChoice.Auto,
-        IroningBox.IsChecked == true);
+        IroningBox.IsChecked == true,
+        Filament,
+        ProcessWizard.MaxFlowOf(Filament).Limit,
+        ProcessWizard.FitOf(Filament));
 
     void Changed(object sender, RoutedEventArgs e)
     {
         if (!_ready) return;
         var c = Choices;
+        FilamentNote.Text = c.Filament.Length == 0
+            ? "Pick one to have the speeds worked out for how fast it melts. For prints that mix filaments, pick the one that melts slowest."
+            : c.MaxFlow <= 0 ? $"{c.Filament} has no melting limit in its profile, so the usual speeds are used."
+            : ProcessWizard.MaxFlowOf(c.Filament).Tested ? $"Its melting limit was tested: {c.MaxFlow.ToString("0.#", Inv)} mm³/s."
+            : $"Its melting limit, {c.MaxFlow.ToString("0.#", Inv)} mm³/s, isn't tested yet. The Max speed step of the calibration wizard finds the real one.";
         var baseName = ProcessWizard.BaseFor(c);
         BaseText.Text = $"Built on {baseName}";
         try
         {
             var flat = SlicerProfiles.Flatten("process", baseName);
             var lines = ProcessWizard.BaseFacts(flat, c).Concat(ProcessWizard.Changes(c, flat).Select(x => x.Shown).Where(s => s.Length > 0));
+            if (c.Fit != null) lines = lines.Append($"Measured with {c.Filament}: {c.Fit.Shown}");
             SummaryText.Text = string.Join("\n", lines.Select(l => "• " + l));
             SaveButton.IsEnabled = true;
             Note.Text = "";

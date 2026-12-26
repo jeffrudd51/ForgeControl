@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace ForgeControl.Services;
 
 /// <summary>One thing the wizard can calibrate for a filament, in the order it runs them.</summary>
-public enum WizardStep { Temperature, Flow, PressureAdvance, Retraction, Cooling, MaxFlow, FlowFine, Ironing }
+public enum WizardStep { Temperature, Flow, PressureAdvance, Retraction, Cooling, MaxFlow, FlowFine, Ironing, Fit }
 
 /// <summary>What the filament is like on the surface: it changes the ranges tried and what to look for.</summary>
 public enum Finish { Basic, Silk, Matte }
@@ -27,18 +27,18 @@ public static class CalibrationWizard
     /// <summary>
     /// The order: temperature first (it changes everything), then flow at that temperature and fine flow around it,
     /// pressure advance once the flow is right, retraction once pressure advance has cut the oozing, ironing on the tops
-    /// (it depends on the flow), the fan, and how fast it can go (optional).
+    /// (it depends on the flow), the fan, how fast it can go, and how parts fit (the last two optional).
     /// </summary>
     public static readonly WizardStep[] Steps =
     {
         WizardStep.Temperature, WizardStep.Flow, WizardStep.FlowFine, WizardStep.PressureAdvance, WizardStep.Retraction,
-        WizardStep.Ironing, WizardStep.Cooling, WizardStep.MaxFlow,
+        WizardStep.Ironing, WizardStep.Cooling, WizardStep.MaxFlow, WizardStep.Fit,
     };
 
     /// <summary>Steps printed by the slicer in the Slicer tab (its own tests); the others are ForgeControl's.</summary>
     public static bool InSlicer(WizardStep s) => s is WizardStep.Temperature or WizardStep.Flow or WizardStep.PressureAdvance;
 
-    public static bool Optional(WizardStep s) => s == WizardStep.MaxFlow;
+    public static bool Optional(WizardStep s) => s is WizardStep.MaxFlow or WizardStep.Fit;
 
     public static CalibrationKind KindOf(WizardStep s) => s switch
     {
@@ -49,6 +49,7 @@ public static class CalibrationWizard
         WizardStep.Retraction => CalibrationKind.Retraction,
         WizardStep.Ironing => CalibrationKind.Ironing,
         WizardStep.Cooling => CalibrationKind.Cooling,
+        WizardStep.Fit => CalibrationKind.Fit,
         _ => CalibrationKind.MaxFlow,
     };
 
@@ -61,6 +62,7 @@ public static class CalibrationWizard
         WizardStep.Retraction => "Retraction",
         WizardStep.Ironing => "Ironing",
         WizardStep.Cooling => "Cooling",
+        WizardStep.Fit => "Fit and bridges",
         _ => "Max speed",
     };
 
@@ -278,6 +280,10 @@ public static class CalibrationWizard
                 }
                 break;
             }
+            case CalibrationKind.Fit:
+                for (var i = 1; i <= j.Bridges.Count; i++)
+                    list.Add(new($"{i}  ({(j.Bridges[i - 1].Flow * 100).ToString("0", Inv)}% flow, {j.Bridges[i - 1].Speed} mm/s)", i));
+                break;
             case CalibrationKind.ZOffset when j.Sheet:
                 for (var i = 0; i < j.ZSteps.Count && i < ZLadder.Looks.Length; i++)
                     list.Add(new(ZLadder.Looks[i].Look, i));
@@ -352,6 +358,7 @@ public static class CalibrationWizard
             WizardStep.FlowFine => F("filament_flow_ratio", "0.####"),   // the same setting as Flow, to more places
             WizardStep.Ironing => F("filament_ironing_flow", "0.#"),
             WizardStep.Cooling => F("overhang_fan_speed", "0"),
+            WizardStep.Fit => null,   // measured, or not known: there is nothing to keep
             _ => F("filament_max_volumetric_speed", "0.#"),
         };
     }
@@ -368,6 +375,7 @@ public static class CalibrationWizard
             WizardStep.Retraction => F("filament_retraction_length", "0.0#") is { } r ? $"{r} mm" : null,
             WizardStep.FlowFine => F("filament_flow_ratio", "0.####") is { } f ? $"flow {f}" : null,
             WizardStep.Ironing => F("filament_ironing_flow", "0.#") is { } i ? $"ironing {i}%" : null,
+            WizardStep.Fit => FitTest.Of(flat) is { } fit ? $"holes {(fit.Hole * 2).ToString("+0.00;−0.00;0", Inv)} mm" : null,
             WizardStep.Cooling => F("overhang_fan_speed", "0") is { } c ? $"fan {c}%" : null,
             _ => F("filament_max_volumetric_speed", "0.#") is { } m ? $"{m} mm³/s" : null,
         };

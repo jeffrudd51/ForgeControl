@@ -17,6 +17,7 @@ public static class CalibrationStatus
         WizardStep.FlowFine => "filament_flow_ratio",
         WizardStep.Ironing => "filament_ironing_flow",
         WizardStep.Cooling => "overhang_fan_speed",
+        WizardStep.Fit => FitTest.NoteKey,   // a note only: its values live in the process presets
         _ => "filament_max_volumetric_speed",
     };
 

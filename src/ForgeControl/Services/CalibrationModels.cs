@@ -152,6 +152,33 @@ public sealed class Mesh
         return this;
     }
 
+    /// <summary>
+    /// A square block (front-left corner <paramref name="x0"/>, <paramref name="y0"/>; it ends at <paramref name="x1"/> along X
+    /// and is as deep as it is wide) with a round hole of <paramref name="r"/> straight down through its middle.
+    /// </summary>
+    public Mesh SquareWithHole(double x0, double y0, double x1, double r, double z0, double z1, int segments = 96)
+    {
+        double half = (x1 - x0) / 2, cx = x0 + half, cy = y0 + half;
+        // The same angles on the hole and on the square round it, so the two join in strips. Multiples of 45° hit the corners.
+        (double X, double Y) In(int i) { var a = 2 * Math.PI * i / segments; return (cx + r * Math.Cos(a), cy + r * Math.Sin(a)); }
+        (double X, double Y) Out(int i)
+        {
+            var a = 2 * Math.PI * i / segments;
+            var (c, s) = (Math.Cos(a), Math.Sin(a));
+            var k = half / Math.Max(Math.Abs(c), Math.Abs(s));
+            return (cx + k * c, cy + k * s);
+        }
+        for (var i = 0; i < segments; i++)
+        {
+            var (a, b, c, d) = (In(i), In((i + 1) % segments), Out(i), Out((i + 1) % segments));
+            Triangle((a.X, a.Y, z1), (c.X, c.Y, z1), (d.X, d.Y, z1)); Triangle((a.X, a.Y, z1), (d.X, d.Y, z1), (b.X, b.Y, z1));
+            Triangle((a.X, a.Y, z0), (d.X, d.Y, z0), (c.X, c.Y, z0)); Triangle((a.X, a.Y, z0), (b.X, b.Y, z0), (d.X, d.Y, z0));
+            Triangle((c.X, c.Y, z0), (d.X, d.Y, z0), (d.X, d.Y, z1)); Triangle((c.X, c.Y, z0), (d.X, d.Y, z1), (c.X, c.Y, z1));
+            Triangle((a.X, a.Y, z0), (b.X, b.Y, z1), (b.X, b.Y, z0)); Triangle((a.X, a.Y, z0), (a.X, a.Y, z1), (b.X, b.Y, z1));
+        }
+        return this;
+    }
+
     /// <summary>A rectangle with rounded corners (counter-clockwise), for <see cref="Prism"/>.</summary>
     public static List<(double X, double Y)> RoundedRect(double x0, double y0, double x1, double y1, double r, int perCorner = 8)
     {

@@ -3,6 +3,18 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.84: Dialed In
+
+### Highlights
+
+- **Better print profiles from the wizard.** Tools → Process settings wizard now works the speeds out from how fast your filament melts. Pick the filament and it stays under its limit, more so on the walls you see.
+- **Parts that fit.** The calibration wizard has a new last step, Fit and bridges. Measure a small block with calipers, pick the cleanest of nine bridges, and ForgeControl corrects hole sizes, outside sizes, the first layer and bridges in the print profiles you choose.
+- **Cleaner surfaces.** Best looking and Balanced now blend the seams on round shapes, start and stop more gently, slow down for small holes and lay a slower first layer.
+
+### Changes and fixes
+
+- **Fixed:** Best looking at 0.20 mm now prints slow outer walls, like the finer heights.
+
 ## 0.1.0-alpha.83: Support Fins
 
 ### Highlights

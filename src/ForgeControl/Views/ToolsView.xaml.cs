@@ -81,8 +81,8 @@ public partial class ToolsView : UserControl
                 var job = j;
                 open.Click += (_, _) =>
                 {
-                    // The slicer's own tests belong to the calibration wizard.
-                    if (job.SlicerMode != null) CalibrationWizardPane.Open(job);
+                    // The slicer's own tests, and the one with calipers, belong to the calibration wizard.
+                    if (job.SlicerMode != null || job.Kind == CalibrationKind.Fit) CalibrationWizardPane.Open(job);
                     else new CalibrationWindow(job) { Owner = Window.GetWindow(this) }.Show();
                 };
                 buttons.Children.Add(open);

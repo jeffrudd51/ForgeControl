@@ -10,8 +10,12 @@ public enum ProcessGoal { Quality, Balanced, Fast }
 public enum ProcessStrength { Light, Standard, Strong }
 public enum BrimChoice { Off, Auto, Always }
 
-/// <summary>What the process wizard was asked for.</summary>
-public sealed record ProcessChoices(double LayerHeight, ProcessGoal Goal, ProcessStrength Strength, bool Supports, BrimChoice Brim, bool Ironing);
+/// <summary>
+/// What the process wizard was asked for. <paramref name="Filament"/> and <paramref name="MaxFlow"/> (mm³/s, 0 when none was
+/// picked): the filament the speeds are worked out for.
+/// </summary>
+public sealed record ProcessChoices(double LayerHeight, ProcessGoal Goal, ProcessStrength Strength, bool Supports, BrimChoice Brim, bool Ironing,
+                                    string Filament = "", double MaxFlow = 0, FitResult? Fit = null);
 
 /// <summary>
 /// The process settings wizard: a few plain choices become a slicer process preset of yours, built on the U1's own
@@ -42,7 +46,7 @@ public static class ProcessWizard
     public static string SuggestedName(ProcessChoices c) =>
         $"{c.LayerHeight.ToString("0.00", Inv)} {c.Goal switch { ProcessGoal.Quality => "HQ", ProcessGoal.Fast => "Fast", _ => "Standard" }}" +
         (c.Strength switch { ProcessStrength.Light => " Light", ProcessStrength.Strong => " Strong", _ => "" }) +
-        (c.Supports ? " Supports" : "") + (c.Ironing ? " Ironed" : "") + " U1";
+        (c.Supports ? " Supports" : "") + (c.Ironing ? " Ironed" : "") + (c.Filament.Length > 0 ? $" for {c.Filament}" : " U1");
 
     /// <summary>The settings it changes from the base (key → value, per-nozzle lists only for the standard nozzle), with a line for each to show.</summary>
     public static List<(string Key, string Value, string Shown)> Changes(ProcessChoices c, JsonObject flatBase)
@@ -52,20 +56,8 @@ public static class ProcessWizard
         string N(double v) => v.ToString("0.##", Inv);
         int Layers(double mm) => (int)Math.Ceiling(mm / h - 0.001);
 
-        // The quality presets slow the outer wall right down for a clean surface; a quality build at a draft height does the same.
-        var hasHq = h <= 0.20;
-        if (c.Goal == ProcessGoal.Quality && !hasHq)
-        {
-            list.Add(("outer_wall_speed", "60", "Outer wall 60 mm/s (clean surface)"));
-            list.Add(("inner_wall_speed", "150", "Inner walls 150 mm/s"));
-            list.Add(("outer_wall_acceleration", "2000", "Outer wall acceleration 2000 mm/s²"));
-        }
-        if (c.Goal == ProcessGoal.Fast)
-        {
-            list.Add(("outer_wall_speed", "250", "Outer wall 250 mm/s"));
-            list.Add(("inner_wall_speed", "350", "Inner walls 350 mm/s"));
-            list.Add(("sparse_infill_speed", "350", "Infill 350 mm/s"));
-        }
+        AddSpeeds(list, c, flatBase);
+        if (c.Goal != ProcessGoal.Fast) AddCleanSurface(list, c);
 
         switch (c.Strength)
         {
@@ -103,6 +95,111 @@ public static class ProcessWizard
         return list;   // every key here is a standard the slicer process setting, whether or not the base lists it
     }
 
+    /// <summary>The filament melted per mm of line (mm²): a line is a rectangle with round ends, as the slicer counts it.</summary>
+    public static double LineArea(double width, double height) => height * (width - height * (1 - Math.PI / 4));
+
+    /// <summary>The fastest a line can go without melting more than <paramref name="share"/> of the filament's limit, in steps of 5 mm/s.</summary>
+    public static int SpeedFor(double wanted, double maxFlow, double share, double width, double height) =>
+        maxFlow <= 0 ? (int)wanted : (int)Math.Min(wanted, Math.Max(10, Math.Floor(maxFlow * share / LineArea(width, height) / 5) * 5));
+
+    // Near its melting limit a filament comes out uneven, which shows as dull bands and gaps. What shows (outer walls, top
+    // surfaces) stays well under it; the rest may come closer.
+    const double SeenShare = 0.75, HiddenShare = 0.9;
+
+    // The U1's resonance avoidance: the slicer moves an outer wall set between these speeds to one end or the other (up to 90
+    // from the upper half, whatever the filament can take), so the wizard picks the end itself.
+    const int BandBottom = 40, BandTop = 90;
+
+    /// <summary>An outer wall speed the U1 really prints at: the band's top when the filament can take it, otherwise its bottom.</summary>
+    public static int OutsideBand(int speed, bool topFits) =>
+        speed is <= BandBottom or >= BandTop ? speed : topFits && speed >= (BandBottom + BandTop) / 2 ? BandTop : BandBottom;
+
+    static void AddSpeeds(List<(string, string, string)> list, ProcessChoices c, JsonObject flatBase)
+    {
+        var h = c.LayerHeight;
+        var fine = h <= 0.12;
+        var (outer, inner, top, solid, infill) = c.Goal switch
+        {
+            ProcessGoal.Quality => (40, h <= 0.08 ? 120 : 150, 80, 150, h <= 0.08 ? 150 : 200),
+            ProcessGoal.Fast => (250, 350, 200, 300, 350),
+            _ => (100, 200, 80, 150, 250),
+        };
+        double Width(string key, double usual) =>
+            double.TryParse(flatBase[key + "_line_width"]?.ToString(), NumberStyles.Float, Inv, out var w) && w is > 0.2 and < 2 ? w : usual;
+        int Speed(string line, double usual, int wanted, double share) => SpeedFor(wanted, c.MaxFlow, share, Width(line, usual), h);
+        outer = OutsideBand(Speed("outer_wall", 0.42, outer, SeenShare),
+            c.MaxFlow <= 0 || BandTop * LineArea(Width("outer_wall", 0.42), h) <= c.MaxFlow * HiddenShare);
+        inner = Speed("inner_wall", 0.45, inner, HiddenShare);
+        top = Speed("top_surface", 0.42, top, SeenShare);
+        solid = Speed("internal_solid_infill", 0.42, solid, HiddenShare);
+        infill = Speed("sparse_infill", 0.45, infill, HiddenShare);
+        list.Add(("outer_wall_speed", outer.ToString(Inv), $"Outer wall {outer} mm/s, inner walls {inner}, top surface {top}, infill {infill}"));
+        list.Add(("inner_wall_speed", inner.ToString(Inv),
+            c.MaxFlow > 0 ? $"Speeds {c.Filament} can melt cleanly (its limit is {c.MaxFlow.ToString("0.#", Inv)} mm³/s)" : ""));
+        list.Add(("top_surface_speed", top.ToString(Inv), ""));
+        list.Add(("internal_solid_infill_speed", solid.ToString(Inv), ""));
+        list.Add(("sparse_infill_speed", infill.ToString(Inv), ""));
+        list.Add(("gap_infill_speed", Math.Min(inner, 150).ToString(Inv), ""));
+        if (c.Goal == ProcessGoal.Fast) return;
+        var (ao, ai, a) = c.Goal == ProcessGoal.Quality ? (fine ? 1500 : 2000, fine ? 3000 : 4000, 4000) : (3000, 5000, 6000);
+        list.Add(("outer_wall_acceleration", ao.ToString(Inv), "Gentler starts and stops (less ringing by corners)"));
+        list.Add(("inner_wall_acceleration", ai.ToString(Inv), ""));
+        list.Add(("default_acceleration", a.ToString(Inv), ""));
+    }
+
+    /// <summary>What keeps a surface clean whatever the speed: a sloped seam on curves, slow small holes, less oozing across walls.</summary>
+    static void AddCleanSurface(List<(string, string, string)> list, ProcessChoices c)
+    {
+        list.Add(("seam_slope_type", "external", "Seams blended in on round shapes, kept on the corners of the others"));
+        list.Add(("seam_slope_conditional", "1", ""));
+        list.Add(("scarf_angle_threshold", "155", ""));
+        list.Add(("staggered_inner_seams", "1", ""));
+        list.Add(("small_perimeter_threshold", "6.5", "Small holes slower, so they come out round"));
+        list.Add(("small_perimeter_speed", c.Goal == ProcessGoal.Quality && c.LayerHeight <= 0.12 ? "75%" : "50%", ""));
+        list.Add(("precise_outer_wall", "1", ""));
+        list.Add(("reduce_crossing_wall", "1", "Travels stay inside the part (fewer strings on the outside)"));
+        list.Add(("slowdown_for_curled_perimeters", "1", "Slower where an overhang curls up"));
+        if (c.Goal == ProcessGoal.Quality)
+        {
+            list.Add(("overhang_1_4_speed", "60", ""));
+            list.Add(("overhang_2_4_speed", "30", ""));
+            list.Add(("overhang_3_4_speed", "10", ""));
+        }
+        list.Add(("initial_layer_speed", "30", "Slower first layer (sticks better)"));
+        list.Add(("initial_layer_infill_speed", "50", ""));
+    }
+
+    // Settings the slicer keeps one of per nozzle type, though Snapmaker's preset has a single value or none.
+    static readonly HashSet<string> PerNozzle = new()
+    {
+        "top_surface_speed", "gap_infill_speed", "outer_wall_acceleration", "inner_wall_acceleration", "default_acceleration", "small_perimeter_speed",
+        "small_perimeter_threshold", "slowdown_for_curled_perimeters", "overhang_1_4_speed", "overhang_2_4_speed", "overhang_3_4_speed",
+        "initial_layer_speed", "initial_layer_infill_speed",
+    };
+
+    /// <summary>What the fit and bridge test found for a filament, or null when it wasn't run.</summary>
+    public static FitResult? FitOf(string filament)
+    {
+        if (filament.Length == 0) return null;
+        try { return FitTest.Of(SlicerProfiles.Flatten("filament", filament)); }
+        catch (Exception ex) { Log.Warn($"Process wizard: couldn't read {filament}", ex); return null; }
+    }
+
+    /// <summary>A filament preset's melting limit (mm³/s, 0 when it has none) and whether a test print found it.</summary>
+    public static (double Limit, bool Tested) MaxFlowOf(string filament)
+    {
+        if (filament.Length == 0) return (0, false);
+        try { return MaxFlowOf(SlicerProfiles.Flatten("filament", filament)); }
+        catch (Exception ex) { Log.Warn($"Process wizard: couldn't read {filament}", ex); return (0, false); }
+    }
+
+    public static (double Limit, bool Tested) MaxFlowOf(JsonObject flat)
+    {
+        static string First(JsonNode? n) => (n is JsonArray a ? a.FirstOrDefault() : n)?.ToString() ?? "";
+        var ok = double.TryParse(First(flat["filament_max_volumetric_speed"]), NumberStyles.Float, Inv, out var v) && v > 0;
+        return (ok ? v : 0, ok && First(flat["filament_notes"]).Contains("filament_max_volumetric_speed:"));
+    }
+
     /// <summary>What the base preset already gives, for the summary (walls, infill, speeds).</summary>
     public static List<string> BaseFacts(JsonObject flatBase, ProcessChoices c)
     {
@@ -113,8 +210,6 @@ public static class ProcessWizard
             facts.Add($"{S("wall_loops")} walls");
             facts.Add($"{S("sparse_infill_density")} {S("sparse_infill_pattern")} infill");
         }
-        if (c.Goal != ProcessGoal.Fast && !(c.Goal == ProcessGoal.Quality && c.LayerHeight > 0.20))
-            facts.Add($"Outer wall {S("outer_wall_speed")} mm/s");
         return facts;
     }
 
@@ -160,8 +255,14 @@ public static class ProcessWizard
                     variants != null && i < variants.Count && !variants[i].Contains("Standard") ? v?.ToString() ?? value : value)).ToArray();
                 preset[key] = new JsonArray(copy);
             }
+            else if (PerNozzle.Contains(key) && variants is { Count: > 0 })
+                preset[key] = new JsonArray(variants.Select(v =>
+                    (JsonNode?)JsonValue.Create(v.Contains("Standard") ? value : flat[key]?.ToString() ?? value)).ToArray());
             else preset[key] = value;
         }
+        if (c.Fit != null) FitTest.Apply(preset, flat, c.Fit, c.Filament);
+        if (variants is { Count: > 0 }) preset["print_extruder_variant"] = flat["print_extruder_variant"]!.DeepClone();
+        if (flat["print_extruder_id"] is { } ids) preset["print_extruder_id"] = ids.DeepClone();
         return (preset, flat);
     }
 }

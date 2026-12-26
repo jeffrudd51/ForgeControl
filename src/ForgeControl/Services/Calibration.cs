@@ -9,7 +9,7 @@ using ForgeControl.ViewModels;
 namespace ForgeControl.Services;
 
 // New kinds go at the end: saved jobs store the number.
-public enum CalibrationKind { Flow, PressureAdvance, Temperature, MaxFlow, Retraction, Ironing, ZOffset, FlowFine, Cooling }
+public enum CalibrationKind { Flow, PressureAdvance, Temperature, MaxFlow, Retraction, Ironing, ZOffset, FlowFine, Cooling, Fit }
 
 /// <summary>One temperature tower band: printed from <c>From</c> to <c>To</c> mm at <c>Temp</c> °C.</summary>
 public sealed record TempBand(double From, double To, int Temp);
@@ -82,8 +82,12 @@ public sealed class CalibrationJob
     public double[]? MeshMin { get; set; }
     public double[]? MeshMax { get; set; }
 
+    /// <summary>Fit and bridges: what each numbered bridge was sliced with (bridge 1 first).</summary>
+    public List<BridgeTry> Bridges { get; set; } = new();
+
     public string Title => Kind switch
     {
+        CalibrationKind.Fit => "Fit and bridges",
         CalibrationKind.Flow => "Flow",
         CalibrationKind.FlowFine => "Fine flow",
         CalibrationKind.Cooling => "Cooling",
@@ -121,6 +125,7 @@ public static class Calibration
     /// that temperature (overhangs and bridges need both); flow is measured at that temperature, coarse then fine;
     /// pressure advance assumes the flow is right; it also cuts oozing, so retraction comes after it; max flow at the
     /// final temperature; ironing (looks only, depends on flow) last.
+    /// Fit and bridges is not here: its caliper readings are typed into the calibration wizard.
     /// </summary>
     public static readonly CalibrationKind[] Order =
     {
@@ -157,6 +162,9 @@ public static class Calibration
         CalibrationKind.ZOffset => "One 150 × 150 mm sheet, a single layer at your current height. How it looks overall sets the Z offset; " +
                                    "a corner or edge that looks different from the rest points to the bed or its mesh instead. " +
                                    "Claude can look at it with you. Sets the Z offset in your printer profile.",
+        CalibrationKind.Fit => "For parts that fit together and clean undersides. A small block with two holes to measure with calipers, " +
+                               "and nine numbered bridges to pick the cleanest from. ForgeControl works out the corrections and puts them " +
+                               "in the print profiles you choose. Do it after flow: too much or too little plastic changes every size.",
         _ => "A single-wall vase that prints faster as it goes up, with heights numbered on the front. Find the number where the " +
              "wall first goes rough, thin or gappy. Sets the max volumetric speed (how fast this filament can melt).",
     };
@@ -257,8 +265,9 @@ public static class Calibration
         SlicerProfiles.Reload();
         var machine = SlicerProfiles.Flatten("machine", machineName);
         ApplyTestNozzles(machine, printerName, nozzles, head);
-        var process = SlicerProfiles.Flatten("process", BaseProcess);
         var fil = SlicerProfiles.Flatten("filament", filament);
+        // Fit depends on how the outer wall is printed, so that test prints the way a good-looking part does.
+        var process = kind == CalibrationKind.Fit ? QualityProcess(fil) : SlicerProfiles.Flatten("process", BaseProcess);
         // Without a bed type the slicer uses its own default, Cool Plate.
         machine["curr_bed_type"] = ProjectConverter.BedType("", machineName, new[] { fil });
 
@@ -293,8 +302,16 @@ public static class Calibration
         Set(process, "enable_support", "0");
 
         var models = new List<string>();
+        string? partsList = null;
         switch (kind)
         {
+            case CalibrationKind.Fit:
+                job.Bridges = FitTest.Bridges.ToList();
+                // No corrections at all: what the calipers find is then the whole error, whatever the profiles hold.
+                foreach (var key in new[] { "xy_hole_compensation", "xy_contour_compensation", "elefant_foot_compensation" }) process[key] = "0";
+                (partsList, models) = FitTest.Write(work);
+                break;
+
             case CalibrationKind.Flow or CalibrationKind.FlowFine:
                 // Coarse: −8% to +8% in 2% steps. Fine: −2% to +2% in 0.5% steps, around the flow saved from the coarse one.
                 job.Factors = kind == CalibrationKind.Flow
@@ -482,8 +499,13 @@ public static class Calibration
         var outDir = Path.Combine(work, "out");
         Directory.CreateDirectory(outDir);
         var args = new List<string> { "--load-settings", $"{machineFile};{processFile}", "--load-filaments", filamentFile,
-                                      "--arrange", "1", "--slice", "0", "--outputdir", outDir };
-        args.AddRange(models);
+                                      "--slice", "0", "--outputdir", outDir };
+        if (partsList != null) args.AddRange(new[] { "--load-assemble-list", partsList });   // the list asks for arranging itself
+        else
+        {
+            args.AddRange(new[] { "--arrange", "1" });
+            args.AddRange(models);
+        }
         await ProjectConverter.RunSlicerAsync("slicing the test print", work, ct, args.ToArray());
         var sliced = Directory.EnumerateFiles(outDir, "*.gcode").FirstOrDefault()
                      ?? throw new InvalidOperationException($"{SlicerProfiles.SlicerName} didn't slice the test print. Its log (00000.log) is in {work}.");
@@ -502,7 +524,7 @@ public static class Calibration
             CalibrationKind.Temperature => PerLayer(lines, z => $"M104 S{BandAt(job.Bands, z).Temp}"),
             CalibrationKind.Retraction => Retractions(lines, z => RetractAt(job.Retracts, z)),
             CalibrationKind.Ironing => ScaleIroning(lines, name => PatchIndex(name) is int i && i >= 1 && i <= job.IroningFlows.Count ? job.IroningFlows[i - 1] / 10 : null),
-            CalibrationKind.ZOffset => lines,
+            CalibrationKind.ZOffset or CalibrationKind.Fit => lines,
             _ => RampSpeed(lines, z => job.Start + job.PerMm * Math.Max(0, z - job.FromZ), job.FromZ, maxSpeed),
         };
         await Task.Run(() => File.WriteAllLines(adjusted, result), ct);
@@ -520,6 +542,16 @@ public static class Calibration
         Save(job);
         Log.Info($"Calibration: {job.Title} test for {SlicerProfiles.Pretty(filament)} on {printerName} T{head} made ({job.Minutes:0} min, {job.Grams:0.#} g)");
         return job;
+    }
+
+    /// <summary>The process wizard's best-looking 0.20 mm settings for a filament, flattened.</summary>
+    static JsonObject QualityProcess(JsonObject filament)
+    {
+        var (preset, flat) = ProcessWizard.Build("fit test", new ProcessChoices(0.20, ProcessGoal.Quality, ProcessStrength.Standard, false,
+                                                 BrimChoice.Off, false, "this filament", ProcessWizard.MaxFlowOf(filament).Limit));
+        foreach (var (key, value) in preset)
+            if (key != "inherits") flat[key] = value?.DeepClone();
+        return flat;
     }
 
     /// <summary>
@@ -816,6 +848,24 @@ public static class Calibration
         return name;
     }
 
+    /// <summary>
+    /// Saves a fit test: into the process presets picked, and as a note in the filament preset, which marks the step done
+    /// and gives the numbers to process presets made later. Returns the filament preset's name.
+    /// </summary>
+    public static string SaveFit(CalibrationJob job, FitResult result, IEnumerable<string> processes)
+    {
+        foreach (var p in processes) FitTest.Save(p, result, job.Filament);
+        var (file, name, preset) = PresetFor(job.Filament);
+        EditNotes(preset, FitTest.NoteKey, FitTest.Note(result, $"fit test, on {job.Printer} T{job.Head}, {DateTime.Now:yyyy-MM-dd}"));
+        WritePreset(file, preset);
+        SlicerProfiles.Reload();
+        FilamentPicks.Forget();
+        job.Saved = DateTime.Now;
+        job.SavedAs = name;
+        Save(job);
+        return name;
+    }
+
     /// <summary>Puts a value in a preset (every per-extruder entry) and its source in filament_notes, replacing an older note for it.</summary>
     public static void WriteValue(JsonObject preset, string key, string value, string note, string? extraKey = null, string? extraValue = null)
     {
@@ -911,7 +961,7 @@ public static class Calibration
     /// stays beside it as <c>.bak</c>. A crash or a full disk in the middle can't leave a half-written preset, which
     /// would lose the calibration for every spool that uses it.
     /// </summary>
-    static void WritePreset(string file, JsonObject preset)
+    internal static void WritePreset(string file, JsonObject preset)
     {
         var json = preset.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         var tmp = file + ".tmp";
