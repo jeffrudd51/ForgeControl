@@ -3,6 +3,17 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.87: Smoother Walls
+
+### Highlights
+
+- **Wall speed test.** Find the speeds that leave fine lines on your printer's walls. Print a small tower, tick the blocks that show them, and every print on that printer skips those speeds. It's in Tools → Filament calibration → The printer.
+
+### Changes and fixes
+
+- The process wizard keeps outer walls out of the speeds your own printers skip.
+- **Fixed:** The slicer no longer speeds a wall up past what the filament can melt.
+
 ## 0.1.0-alpha.86: Make Anything From Your Phone
 
 ### Highlights

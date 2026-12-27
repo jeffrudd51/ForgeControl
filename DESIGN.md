@@ -237,6 +237,11 @@ saved), kept in `calibration\jobs.json`; the last 20 stay.
   looks the same everywhere, the look picks the Z offset change; a corner or edge that differs is the bed or its
   mesh. It belongs to the printer, once, not to each spool. Toolhead alignment is the printer's own screen
   calibration, and only the date is kept.
+- **Wall speed** (`WallSpeed`) is the printer's too. The tower is sliced once, then `Calibration.OuterWallSpeed` gives each
+  block's outer wall its speed. The ticked blocks become `min_`/`max_resonance_avoidance_speed` in the printer profile, from
+  the clean speed below them to the clean one above. `NoTop` (500) means nothing faster was clean, so walls go to the low
+  end. The process wizard keeps new presets out of the range of every printer (`BandForAll`). Our slicer raises a wall to
+  the top of the range only when the filament can melt that much (`apply-forge-patch.ps1`, `GCode.cpp`).
 - **What counts as done** (`CalibrationStatus.Done`): a result saved on this PC (`Calibration.DoneFor`) *or* a note
   in the preset's `filament_notes` that a step was saved or kept. The note is what carries a step to another PC. A
   kept value (`KeepValue`) writes only the note, so the value stays as it was. Fine flow saves the same setting as

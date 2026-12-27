@@ -15,7 +15,8 @@ public enum BrimChoice { Off, Auto, Always }
 /// picked): the filament the speeds are worked out for.
 /// </summary>
 public sealed record ProcessChoices(double LayerHeight, ProcessGoal Goal, ProcessStrength Strength, bool Supports, BrimChoice Brim, bool Ironing,
-                                    string Filament = "", double MaxFlow = 0, FitResult? Fit = null);
+                                    string Filament = "", double MaxFlow = 0, FitResult? Fit = null,
+                                    (int Min, int Max)? SkipSpeeds = null);
 
 /// <summary>
 /// The process settings wizard: a few plain choices become a slicer process preset of yours, built on the U1's own
@@ -107,12 +108,12 @@ public static class ProcessWizard
     const double SeenShare = 0.75, HiddenShare = 0.9;
 
     // The U1's resonance avoidance: the slicer moves an outer wall set between these speeds to one end or the other (up to 90
-    // from the upper half, whatever the filament can take), so the wizard picks the end itself.
+    // from the upper half), so the wizard picks the end itself. These are Snapmaker's; a wall speed test measures the printer's own.
     const int BandBottom = 40, BandTop = 90;
 
     /// <summary>An outer wall speed the U1 really prints at: the band's top when the filament can take it, otherwise its bottom.</summary>
-    public static int OutsideBand(int speed, bool topFits) =>
-        speed is <= BandBottom or >= BandTop ? speed : topFits && speed >= (BandBottom + BandTop) / 2 ? BandTop : BandBottom;
+    public static int OutsideBand(int speed, bool topFits, int bottom = BandBottom, int top = BandTop) =>
+        speed <= bottom || speed >= top ? speed : topFits && speed >= (bottom + top) / 2 ? top : bottom;
 
     static void AddSpeeds(List<(string, string, string)> list, ProcessChoices c, JsonObject flatBase)
     {
@@ -127,8 +128,9 @@ public static class ProcessWizard
         double Width(string key, double usual) =>
             double.TryParse(flatBase[key + "_line_width"]?.ToString(), NumberStyles.Float, Inv, out var w) && w is > 0.2 and < 2 ? w : usual;
         int Speed(string line, double usual, int wanted, double share) => SpeedFor(wanted, c.MaxFlow, share, Width(line, usual), h);
+        var (low, high) = c.SkipSpeeds ?? (BandBottom, BandTop);
         outer = OutsideBand(Speed("outer_wall", 0.42, outer, SeenShare),
-            c.MaxFlow <= 0 || BandTop * LineArea(Width("outer_wall", 0.42), h) <= c.MaxFlow * HiddenShare);
+            high < WallSpeed.NoTop && c.MaxFlow <= 0 || high * LineArea(Width("outer_wall", 0.42), h) <= c.MaxFlow * HiddenShare, low, high);
         inner = Speed("inner_wall", 0.45, inner, HiddenShare);
         top = Speed("top_surface", 0.42, top, SeenShare);
         solid = Speed("internal_solid_infill", 0.42, solid, HiddenShare);

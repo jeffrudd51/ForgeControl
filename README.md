@@ -523,7 +523,9 @@ finished.
 Slicer tab, and takes a spool from new to tuned, step by step: temperature, flow, fine flow, pressure advance,
 retraction, ironing, cooling, and (optional) max speed and fit and bridges. Pick the printer and toolhead; the spool's preset is picked for
 you. **The printer** instead does the first layer (Z offset) and toolhead alignment, which the U1 runs on its own
-screen; the wizard opens that screen and keeps the date for each printer.
+screen; the wizard opens that screen and keeps the date for each printer. **Wall speed** (optional) finds the speeds that
+leave fine upright lines on your printer's walls: tick the blocks of a small tower that show them, and every print on
+that printer skips those speeds, whatever the filament.
 
 - Each step goes **Set up › Print › Read › Save**. Temperature, flow and pressure advance are the slicer's own tests,
   set up and sliced in the Slicer tab: check the preview, then click **Use this test and print** in the wizard (or

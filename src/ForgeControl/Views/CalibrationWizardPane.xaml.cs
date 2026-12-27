@@ -33,7 +33,9 @@ public partial class CalibrationWizardPane : UserControl
     bool _waiting;          // asked the slicer for a test; its Print comes here
     bool _making;           // making one of ForgeControl's own tests
     bool _showStep;         // everything's done, but a step was picked to redo (or the optional one)
-    bool _align;            // printer mode: the toolhead alignment step is showing
+    enum PrinterStep { FirstLayer, Align, WallSpeed }
+    PrinterStep _printerStep;   // printer mode: the step that's showing
+    bool _align => _printerStep == PrinterStep.Align;
     bool _measuring;        // the printer is measuring pressure advance itself (Measure on the printer)
     bool _wasPrinting;      // the test was seen printing (to notice it finishing)
     double? _picked;        // the choice picked in the read phase
@@ -63,8 +65,9 @@ public partial class CalibrationWizardPane : UserControl
     public void Prepare(CalibrationJob job)
     {
         var p = ((App)Application.Current).Printers.FirstOrDefault(x => x.Name == job.Printer);
-        Prepare(p, job.Head, printerMode: job.Kind == CalibrationKind.ZOffset);
-        if (job.Kind != CalibrationKind.ZOffset)
+        Prepare(p, job.Head, printerMode: ForPrinter(job.Kind));
+        if (ForPrinter(job.Kind)) _printerStep = job.Kind == CalibrationKind.WallSpeed ? PrinterStep.WallSpeed : PrinterStep.FirstLayer;
+        else
         {
             if (PresetBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == job.Filament) is { } item) PresetBox.SelectedItem = item;
             _step = CalibrationWizard.Steps.FirstOrDefault(s => CalibrationWizard.KindOf(s) == job.Kind, _step);
@@ -106,8 +109,12 @@ public partial class CalibrationWizardPane : UserControl
     string? Preset => (PresetBox.SelectedItem as ComboBoxItem)?.Tag as string;
     bool FilamentSide => FilamentMode.IsChecked == true;
 
+    /// <summary>The tests that belong to the printer, not to a filament.</summary>
+    static bool ForPrinter(CalibrationKind k) => k is CalibrationKind.ZOffset or CalibrationKind.WallSpeed;
+
     /// <summary>The test the current step runs.</summary>
-    CalibrationKind Kind => FilamentSide ? CalibrationWizard.KindOf(_step) : CalibrationKind.ZOffset;
+    CalibrationKind Kind => FilamentSide ? CalibrationWizard.KindOf(_step)
+        : _printerStep == PrinterStep.WallSpeed ? CalibrationKind.WallSpeed : CalibrationKind.ZOffset;
     bool InSlicer => FilamentSide && CalibrationWizard.InSlicer(_step);
 
     // ---- choosing what to calibrate -------------------------------------------------------------
@@ -118,7 +125,7 @@ public partial class CalibrationWizardPane : UserControl
         CancelWaiting();
         _job = null;
         _showStep = false;
-        _align = false;
+        _printerStep = PrinterStep.FirstLayer;
         Refresh();
     }
 
@@ -205,8 +212,11 @@ public partial class CalibrationWizardPane : UserControl
     }
 
     /// <summary>The printer's last saved first-layer test, or null.</summary>
-    DateTime? ZDone() =>
-        Printer is { } p ? Calibration.Jobs().Where(j => j.Kind == CalibrationKind.ZOffset && j.Saved != null && j.Printer == p.Name)
+    DateTime? ZDone() => PrinterDone(CalibrationKind.ZOffset);
+
+    /// <summary>When this printer's own test was last saved, or null.</summary>
+    DateTime? PrinterDone(CalibrationKind kind) =>
+        Printer is { } p ? Calibration.Jobs().Where(j => j.Kind == kind && j.Saved != null && j.Printer == p.Name)
                                          .Select(j => j.Saved).Max() : null;
 
     /// <summary>When the printer's own toolhead alignment was last marked done here, or null.</summary>
@@ -306,7 +316,7 @@ public partial class CalibrationWizardPane : UserControl
         else
         {
             Header.Text = $"Calibrate {p?.Name ?? "the printer"}";
-            SubHeader.Text = "The first layer and the toolheads, for every filament on this printer";
+            SubHeader.Text = "The first layer, the toolheads and the walls, for every filament on this printer";
             Swatch.Visibility = Visibility.Collapsed;
             var n = (ZDone() != null ? 1 : 0) + (AlignDone() != null ? 1 : 0);
             OverallBar.Value = n / 2.0;
@@ -325,10 +335,13 @@ public partial class CalibrationWizardPane : UserControl
         {
             var z = ZDone();
             var a = AlignDone();
-            StepList.Children.Add(StepRow(1, "First layer (Z offset)", z != null, !_align, z is { } d ? $"✓ {d:MMM d}" : "",
-                () => { if (!_align) return; _align = false; Refresh(); }, first: true));
+            StepList.Children.Add(StepRow(1, "First layer (Z offset)", z != null, _printerStep == PrinterStep.FirstLayer, z is { } d ? $"✓ {d:MMM d}" : "",
+                () => ShowPrinterStep(PrinterStep.FirstLayer), first: true));
             StepList.Children.Add(StepRow(2, "Toolhead alignment", a != null, _align, a is { } ad ? $"✓ {ad:MMM d}" : "on the printer",
-                () => { if (_align) return; CancelWaiting(); _align = true; Refresh(); }, last: true));
+                () => ShowPrinterStep(PrinterStep.Align)));
+            var w = PrinterDone(CalibrationKind.WallSpeed);
+            StepList.Children.Add(StepRow(3, "Wall speed", w != null, _printerStep == PrinterStep.WallSpeed, w is { } wd ? $"✓ {wd:MMM d}" : "optional",
+                () => ShowPrinterStep(PrinterStep.WallSpeed), last: true));
             return;
         }
         var done = DoneSteps;
@@ -357,6 +370,15 @@ public partial class CalibrationWizardPane : UserControl
                 Refresh();
             }, first: i == 0, last: i == CalibrationWizard.Steps.Length - 1));
         }
+    }
+
+    void ShowPrinterStep(PrinterStep step)
+    {
+        if (_printerStep == step) return;
+        CancelWaiting();
+        _printerStep = step;
+        _job = null;
+        Refresh();
     }
 
     /// <summary>
@@ -439,7 +461,7 @@ public partial class CalibrationWizardPane : UserControl
         var kind = Kind;
         return Calibration.Jobs()
             .Where(j => j.Saved == null && j.Kind == kind && j.Printer == p.Name && j.Made > DateTime.Now.AddDays(-7) && File.Exists(j.Gcode)
-                        && (kind == CalibrationKind.ZOffset ? j.Sheet : j.Filament == Preset && j.Head == Head)
+                        && (kind == CalibrationKind.ZOffset ? j.Sheet : kind == CalibrationKind.WallSpeed || j.Filament == Preset && j.Head == Head)
                         && (!InSlicer || j.SlicerMode != null))
             .OrderByDescending(j => j.Made).FirstOrDefault();
     }
@@ -476,8 +498,10 @@ public partial class CalibrationWizardPane : UserControl
         SecondButton.ToolTip = null;
         if (phase is not (Phase.Read or Phase.Printing)) Note.Text = "";
 
-        StepTitle.Text = FilamentSide ? CalibrationWizard.Title(_step) + (CalibrationWizard.Optional(_step) ? " (optional)" : "") : "First layer (Z offset)";
-        StepCount.Text = FilamentSide ? CalibrationWizard.Optional(_step) ? "" : $"STEP {Array.IndexOf(CalibrationWizard.Steps, _step) + 1} OF {CalibrationWizard.Steps.Count(s => !CalibrationWizard.Optional(s))}" : "STEP 1 OF 2";
+        StepTitle.Text = FilamentSide ? CalibrationWizard.Title(_step) + (CalibrationWizard.Optional(_step) ? " (optional)" : "")
+            : Kind == CalibrationKind.WallSpeed ? "Wall speed (optional)" : "First layer (Z offset)";
+        StepCount.Text = FilamentSide ? CalibrationWizard.Optional(_step) ? "" : $"STEP {Array.IndexOf(CalibrationWizard.Steps, _step) + 1} OF {CalibrationWizard.Steps.Count(s => !CalibrationWizard.Optional(s))}"
+            : Kind == CalibrationKind.WallSpeed ? "" : "STEP 1 OF 3";
         DrawPhases(phase);
         Watch(phase is Phase.Ready or Phase.Printing or Phase.Read ? JobPrinter : null);
 
@@ -553,7 +577,7 @@ public partial class CalibrationWizardPane : UserControl
         Phases.Children.Clear();
         Watch(null);
         StepTitle.Text = "Toolhead alignment";
-        StepCount.Text = "STEP 2 OF 2";
+        StepCount.Text = "STEP 2 OF 3";
         var p = Printer;
         var done = AlignDone();
         StepText.Text = NoBreak(
@@ -683,9 +707,20 @@ public partial class CalibrationWizardPane : UserControl
                                            "The right value gives sharp corners and even walls.",
         CalibrationKind.ZOffset => Calibration.Describe(CalibrationKind.ZOffset),
         var k => Calibration.Describe(k),
-    } + (InSlicer ? " It's set up and sliced in the Slicer tab with this spool's preset; you check the preview, then carry on here."
+    } + (Kind == CalibrationKind.WallSpeed ? WallNow() : "") + (InSlicer ? " It's set up and sliced in the Slicer tab with this spool's preset; you check the preview, then carry on here."
                   : FilamentSide ? " ForgeControl makes it here for this spool and toolhead, then prints it as soon as the checks pass."
                   : " ForgeControl makes it here with the spool on T0, then prints it as soon as the checks pass.");
+
+    /// <summary>What the printer's profile skips now, for the wall speed step.</summary>
+    string WallNow()
+    {
+        try
+        {
+            return Printer is { } p && SlicerProfiles.MachineFor(p) is { } m && WallSpeed.BandOf(SlicerProfiles.Flatten("machine", m)) is { } b
+                ? $" {p.Name} skips {b.Min} to {(b.Max >= WallSpeed.NoTop ? "everything faster" : b.Max + " mm/s")} now{(PrinterDone(CalibrationKind.WallSpeed) == null ? ", which is Snapmaker's guess for every U1" : "")}." : "";
+        }
+        catch { return ""; }
+    }
 
     void DrawPhases(Phase phase)
     {
@@ -802,7 +837,7 @@ public partial class CalibrationWizardPane : UserControl
     void ShowRead()
     {
         var j = _job!;
-        StepText.Text = "Look at it in good light, using the guide below, and pick the best. Not sure? Ask Claude: it looks through " +
+        StepText.Text = $"Look at it in good light, using the guide below, and {(j.Kind == CalibrationKind.WallSpeed ? "tick what you see" : "pick the best")}. Not sure? Ask Claude: it looks through " +
                         (JobPrinter?.HasUsbCamera == true ? "both of the printer's cameras" : "the printer's camera") + " for you.";
         // The picture from just before the bed lowered, when it's of this print.
         if (JobPrinter?.FinishPicture is { } pic && j.Printed is { } printed && pic.At > printed)
@@ -853,14 +888,58 @@ public partial class CalibrationWizardPane : UserControl
             CalibrationKind.FlowFine => "The smoothest top, in this finer range:",
             CalibrationKind.Ironing => "The smoothest ironed top:",
             CalibrationKind.Fit => "The cleanest, straightest underside:",
+            CalibrationKind.WallSpeed => "Top block first. Tick every block that shows lines on any side:",
             _ => "The best block:",
         };
         ChoiceHint.Visibility = ChoiceList.Visibility = Visibility.Visible;
         AskButton.Visibility = Visibility.Visible;
-        MainButton.Content = j.Kind == CalibrationKind.ZOffset ? "Save to the printer profile" : "Save to the preset";
+        MainButton.Content = ForPrinter(j.Kind) ? "Save to the printer profile" : "Save to the preset";
         MainButton.IsEnabled = false;
         SecondButton.Content = "Print it again";
         if (j.Kind == CalibrationKind.Fit) ShowFit();
+        if (j.Kind == CalibrationKind.WallSpeed) ShowWalls(j);
+    }
+
+    // ---- wall speed: tick every block with lines -----------------------------------------------------
+
+    void ShowWalls(CalibrationJob j)
+    {
+        CheckBox Tick(string text, int speed)
+        {
+            var t = new CheckBox { Content = text, Tag = speed, Margin = new Thickness(4, 0, 0, 2) };
+            t.Click += (_, _) =>
+            {
+                // "None" and the blocks rule each other out.
+                if (t.IsChecked == true)
+                    foreach (var o in WallTicks().Where(o => (int)o.Tag == 0 != (speed == 0))) o.IsChecked = false;
+                WallsChanged();
+            };
+            return t;
+        }
+        for (var i = j.Speeds.Count - 1; i >= 0; i--)
+            ChoiceList.Children.Add(Tick($"{j.Speeds[i].Speed} mm/s{(i == 0 ? "  (bottom)" : i == j.Speeds.Count - 1 ? "  (top)" : "")}", j.Speeds[i].Speed));
+        ChoiceList.Children.Add(Tick("None: every block is smooth", 0));
+    }
+
+    IEnumerable<CheckBox> WallTicks() => ChoiceList.Children.OfType<CheckBox>();
+
+    /// <summary>The speeds ticked as showing lines (empty for "None"), or null when nothing is ticked yet.</summary>
+    List<int>? BadWalls()
+    {
+        var on = WallTicks().Where(t => t.IsChecked == true).Select(t => (int)t.Tag).ToList();
+        return on.Count == 0 ? null : on.Where(s => s > 0).ToList();
+    }
+
+    void WallsChanged()
+    {
+        MainButton.IsEnabled = false;
+        if (_job is not { } j || BadWalls() is not { } bad) { Note.Text = ""; return; }
+        try
+        {
+            Say(Note, "Saves: " + WallSpeed.Work(j.Speeds, bad).Shown + ".", (Brush)FindResource("TextFillColorPrimaryBrush"));
+            MainButton.IsEnabled = true;
+        }
+        catch (InvalidOperationException e) { Say(Note, e.Message, Colors2.Amber); }
     }
 
     // ---- fit and bridges: calipers, a bridge, and the print profiles to put it in ---------------------
@@ -1385,7 +1464,7 @@ public partial class CalibrationWizardPane : UserControl
         var p = Printer!;
         var head = Head;
         var kind = Kind;
-        // The first layer prints with the spool on T0 and its preset (any filament shows the height).
+        // The printer's own tests print with the spool on T0 and its preset (any filament shows the height).
         var preset = FilamentSide ? Preset : FilamentPicks.PresetFor(FilamentCheck.LoadedFor(p, 0)) ?? ProjectConverter.Filaments().FirstOrDefault();
         if (preset == null) { Say(Note, "There's no filament preset to print it with.", Colors2.Amber); return; }
         (double, double)? range = null;
@@ -1470,6 +1549,23 @@ public partial class CalibrationWizardPane : UserControl
 
     async Task SaveAsync()
     {
+        if (_job is { Kind: CalibrationKind.WallSpeed } walls)
+        {
+            if (BadWalls() is not { } bad) return;
+            try
+            {
+                var saved = WallSpeed.Save(walls, bad);
+                _job = null;
+                Refresh();
+                Say(Note, $"Saved in \"{SlicerProfiles.Pretty(walls.Machine ?? "")}\": {saved.Shown}. Plates sliced from now on use it.", Colors2.Green);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Calibration wizard: couldn't save the wall speeds", ex);
+                Say(Note, "It wasn't saved: " + PlainError.Text(ex), Colors2.Red);
+            }
+            return;
+        }
         if (_job is not { } job || _picked is not { } v) return;
         try
         {
@@ -1560,7 +1656,7 @@ public partial class CalibrationWizardPane : UserControl
             pictures.AddRange(Directory.EnumerateFiles(folder, j.Id + "-photo-*"));
             var cameras = jp?.HasUsbCamera == true ? "two cameras: the printer's own chamber camera (\"built-in\") and a USB camera (\"usb\"), which look from different places"
                                                    : "the printer's own chamber camera";
-            var choices = ChoiceList.Children.OfType<RadioButton>().Select(r => (r.Content as TextBlock)?.Text).OfType<string>().ToList();
+            var choices = ChoiceList.Children.OfType<ContentControl>().Select(r => (r.Content as TextBlock)?.Text ?? r.Content as string).OfType<string>().ToList();
             var prompt =
                 $"Please help me read my {j.Title.ToLowerInvariant()} calibration test from ForgeControl's calibration wizard. Printer {j.Printer}, " +
                 $"toolhead T{j.Head}, filament {SlicerProfiles.Pretty(j.Filament)}. Our goal is the best print quality this filament can give" +
@@ -1576,8 +1672,8 @@ public partial class CalibrationWizardPane : UserControl
                       "just before the bed lowered at the end of the print; \"now\" ones are from this moment (the bed may be lowered, so the part can " +
                       "be further away). Use every view: compare what each camera shows of the same part."
                     : "There are no pictures: ask me to describe the print.") + "\n\n" +
-                "Please go through the print part by part against those checks, saying what you see and which way it's off. Then tell me which choice " +
-                "to pick, and why. If you can't tell from the pictures, say what photo would settle it. Don't change any settings or start prints: I'll " +
+                "Please go through the print part by part against those checks, saying what you see and which way it's off. Then tell me which " +
+                (j.Kind == CalibrationKind.WallSpeed ? "blocks to tick" : "choice to pick") + ", and why. If you can't tell from the pictures, say what photo would settle it. Don't change any settings or start prints: I'll " +
                 "pick it in the wizard.";
             var shown = $"Read my {j.Title.ToLowerInvariant()} test ({j.Printer} T{j.Head}, {pictures.Count} picture{(pictures.Count == 1 ? "" : "s")})";
             if (Application.Current.MainWindow is MainWindow mw && mw.AskClaude(shown, prompt))

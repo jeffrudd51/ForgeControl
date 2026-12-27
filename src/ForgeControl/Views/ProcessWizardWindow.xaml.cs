@@ -45,7 +45,11 @@ public partial class ProcessWizardWindow : Window
         IroningBox.IsChecked == true,
         Filament,
         ProcessWizard.MaxFlowOf(Filament).Limit,
-        ProcessWizard.FitOf(Filament));
+        ProcessWizard.FitOf(Filament),
+        _skip);
+
+    // The wall speeds your printers skip, read once: the choices are worked out again on every click.
+    readonly (int Min, int Max)? _skip = WallSpeed.BandForAll();
 
     void Changed(object sender, RoutedEventArgs e)
     {

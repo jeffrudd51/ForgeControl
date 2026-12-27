@@ -9,7 +9,7 @@ using ForgeControl.ViewModels;
 namespace ForgeControl.Services;
 
 // New kinds go at the end: saved jobs store the number.
-public enum CalibrationKind { Flow, PressureAdvance, Temperature, MaxFlow, Retraction, Ironing, ZOffset, FlowFine, Cooling, Fit }
+public enum CalibrationKind { Flow, PressureAdvance, Temperature, MaxFlow, Retraction, Ironing, ZOffset, FlowFine, Cooling, Fit, WallSpeed }
 
 /// <summary>One temperature tower band: printed from <c>From</c> to <c>To</c> mm at <c>Temp</c> °C.</summary>
 public sealed record TempBand(double From, double To, int Temp);
@@ -85,9 +85,13 @@ public sealed class CalibrationJob
     /// <summary>Fit and bridges: what each numbered bridge was sliced with (bridge 1 first).</summary>
     public List<BridgeTry> Bridges { get; set; } = new();
 
+    /// <summary>Wall speed: each block's outer wall speed (bottom block first).</summary>
+    public List<SpeedBand> Speeds { get; set; } = new();
+
     public string Title => Kind switch
     {
         CalibrationKind.Fit => "Fit and bridges",
+        CalibrationKind.WallSpeed => "Wall speed",
         CalibrationKind.Flow => "Flow",
         CalibrationKind.FlowFine => "Fine flow",
         CalibrationKind.Cooling => "Cooling",
@@ -125,7 +129,8 @@ public static class Calibration
     /// that temperature (overhangs and bridges need both); flow is measured at that temperature, coarse then fine;
     /// pressure advance assumes the flow is right; it also cuts oozing, so retraction comes after it; max flow at the
     /// final temperature; ironing (looks only, depends on flow) last.
-    /// Fit and bridges is not here: its caliper readings are typed into the calibration wizard.
+    /// Fit and bridges is not here (its caliper readings are typed into the calibration wizard), nor is wall speed (the
+    /// wizard's printer side: several blocks can be ticked).
     /// </summary>
     public static readonly CalibrationKind[] Order =
     {
@@ -165,6 +170,9 @@ public static class Calibration
         CalibrationKind.Fit => "For parts that fit together and clean undersides. A small block with two holes to measure with calipers, " +
                                "and nine numbered bridges to pick the cleanest from. ForgeControl works out the corrections and puts them " +
                                "in the print profiles you choose. Do it after flow: too much or too little plastic changes every size.",
+        CalibrationKind.WallSpeed => "At some speeds a printer's motors and belts leave fine upright lines on a wall. This hollow tower prints " +
+                                     "its outer wall 10 mm/s faster each block up, with the speed on the front. Tick the blocks that show lines, and " +
+                                     "every print on this printer skips those speeds, whatever the filament. A dark or shiny PLA shows them best.",
         _ => "A single-wall vase that prints faster as it goes up, with heights numbered on the front. Find the number where the " +
              "wall first goes rough, thin or gappy. Sets the max volumetric speed (how fast this filament can melt).",
     };
@@ -266,8 +274,8 @@ public static class Calibration
         var machine = SlicerProfiles.Flatten("machine", machineName);
         ApplyTestNozzles(machine, printerName, nozzles, head);
         var fil = SlicerProfiles.Flatten("filament", filament);
-        // Fit depends on how the outer wall is printed, so that test prints the way a good-looking part does.
-        var process = kind == CalibrationKind.Fit ? QualityProcess(fil) : SlicerProfiles.Flatten("process", BaseProcess);
+        // These two depend on how the outer wall is printed, so they print the way a good-looking part does.
+        var process = kind is CalibrationKind.Fit or CalibrationKind.WallSpeed ? QualityProcess(fil) : SlicerProfiles.Flatten("process", BaseProcess);
         // Without a bed type the slicer uses its own default, Cool Plate.
         machine["curr_bed_type"] = ProjectConverter.BedType("", machineName, new[] { fil });
 
@@ -474,6 +482,28 @@ public static class Calibration
             }
         }
 
+        if (kind == CalibrationKind.WallSpeed)
+        {
+            var speeds = WallSpeed.Speeds(ProcessWizard.MaxFlowOf(fil).Limit);
+            job.Speeds = WallSpeed.Bands(speeds);
+            job.TopZ = speeds.Count * WallSpeed.Band;
+            job.Machine = machineName;
+            var file = Path.Combine(work, "wall_speed.stl");
+            WallSpeed.Model(speeds).WriteStl(file);
+            models.Add(file);
+            Set(process, "layer_height", "0.2");
+            Set(process, "wall_loops", "2");
+            Set(process, "top_shell_layers", "0");
+            Set(process, "bottom_shell_layers", "2");
+            Set(process, "sparse_infill_density", "0%");
+            Set(process, "seam_position", "back");
+            // The blocks' average, so the slicer's time is about right (each gets its own speed afterwards).
+            Set(process, "outer_wall_speed", Math.Round(speeds.Count / speeds.Sum(s => 1.0 / s)).ToString(Inv));
+            // Every block at exactly the speed on its front: nothing slows a layer down, and nothing is skipped yet.
+            Set(fil, "slow_down_for_layer_cooling", "0");
+            Set(machine, "resonance_avoidance", "0");
+        }
+
         if (kind == CalibrationKind.ZOffset)
         {
             // One 150 mm sheet, one layer at the profile's own height, centred on the bed: the whole area at once.
@@ -525,6 +555,7 @@ public static class Calibration
             CalibrationKind.Retraction => Retractions(lines, z => RetractAt(job.Retracts, z)),
             CalibrationKind.Ironing => ScaleIroning(lines, name => PatchIndex(name) is int i && i >= 1 && i <= job.IroningFlows.Count ? job.IroningFlows[i - 1] / 10 : null),
             CalibrationKind.ZOffset or CalibrationKind.Fit => lines,
+            CalibrationKind.WallSpeed => OuterWallSpeed(lines, z => WallSpeed.SpeedAt(job.Speeds, z), maxSpeed),
             _ => RampSpeed(lines, z => job.Start + job.PerMm * Math.Max(0, z - job.FromZ), job.FromZ, maxSpeed),
         };
         await Task.Run(() => File.WriteAllLines(adjusted, result), ct);
@@ -690,8 +721,21 @@ public static class Calibration
     /// Max flow test: from <paramref name="fromZ"/> up, each extruding move is given the feed rate that melts
     /// <paramref name="flowAt"/>(height) mm³/s. The slicer's own speed comes back on the next move it didn't set one for.
     /// </summary>
-    public static IEnumerable<string> RampSpeed(IEnumerable<string> lines, Func<double, double> flowAt, double fromZ, double maxMmPerS = 500)
+    public static IEnumerable<string> RampSpeed(IEnumerable<string> lines, Func<double, double> flowAt, double fromZ, double maxMmPerS = 500) =>
+        // Never past the printer's top speed (the vase's first and last turns taper the flow to nothing).
+        SetSpeed(lines, (_, z, dist, e) => z >= fromZ ? Math.Min(dist * flowAt(z) / (e * FilamentArea), maxMmPerS) : null);
+
+    /// <summary>Wall speed test: each outer wall move gets the speed for its height (mm/s; null keeps the slicer's).</summary>
+    public static IEnumerable<string> OuterWallSpeed(IEnumerable<string> lines, Func<double, double?> speedAt, double maxMmPerS = 500) =>
+        SetSpeed(lines, (type, z, _, _) => type == "Outer wall" && speedAt(z) is { } v ? Math.Min(v, maxMmPerS) : null);
+
+    /// <summary>
+    /// Gives extruding moves a speed of their own (mm/s, or null to keep the slicer's), from the line's type, its height, its
+    /// length and the filament it pushes. The slicer's own speed comes back on the next move it didn't set one for.
+    /// </summary>
+    static IEnumerable<string> SetSpeed(IEnumerable<string> lines, Func<string, double, double, double, double?> speedFor)
     {
+        var type = "";
         double x = 0, y = 0, z = 0;
         string slicerF = "";
         var changed = false;
@@ -701,6 +745,7 @@ public static class Calibration
             var line = raw;
             if (line.StartsWith("G91")) relative = true;
             else if (line.StartsWith("G90")) relative = false;
+            if (line.StartsWith(";TYPE:")) type = line[6..].Trim();
             if (!IsMove(line)) { yield return line; continue; }
             double? nx = null, ny = null, nz = null, e = null;
             string? f = null;
@@ -720,10 +765,9 @@ public static class Calibration
             var (px, py, pz) = (x, y, z);
             (x, y, z) = relative ? (x + (nx ?? 0), y + (ny ?? 0), z + (nz ?? 0)) : (nx ?? x, ny ?? y, nz ?? z);
             var dist = Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py) + (z - pz) * (z - pz));
-            if (line.StartsWith("G1 ") && e is > 0 && dist > 0 && z >= fromZ)
+            if (line.StartsWith("G1 ") && e is > 0 && dist > 0 && speedFor(type, z, dist, e.Value) is { } speed)
             {
-                // mm/min; never past the printer's top speed (the vase's first and last turns taper the flow to nothing).
-                var feed = Math.Min(dist * flowAt(z) / (e.Value * FilamentArea) * 60, maxMmPerS * 60);
+                var feed = speed * 60;   // mm/min
                 var noF = Regex.Replace(line, @"\sF-?\d*\.?\d+", "");
                 var comment = noF.IndexOf(';');
                 line = comment < 0 ? $"{noF} F{feed.ToString("0", Inv)}" : $"{noF[..comment].TrimEnd()} F{feed.ToString("0", Inv)} {noF[comment..]}";

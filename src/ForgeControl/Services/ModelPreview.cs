@@ -145,9 +145,14 @@ public static class ModelPreview
             var models = Models(parts, out var center, out var extent);
             if (extent <= 0) return Array.Empty<byte>();
             var look = Look(yaw, pitch);
+            // A blocky model is wider seen from a corner than its longest side: make room for all of it.
+            var (right, up) = Frame(look);
+            var reach = parts.SelectMany(p => p.Mesh.Faces.SelectMany(t => t).Select(v => new Point3D(v.X + p.OffsetX, v.Y, v.Z) - center))
+                             .Max(d => Math.Max(Math.Abs(Vector3D.DotProduct(d, right)), Math.Abs(Vector3D.DotProduct(d, up))));
+            var zoom = Math.Min(1, extent * 1.2 / (reach * 2 * 1.04));
             // Drawn at twice the size and scaled down, so the edges are smooth (an off-screen 3D render has no anti-aliasing).
             var big = size * 2;
-            var viewport = new System.Windows.Controls.Viewport3D { Camera = Camera(center, extent, look), Width = big, Height = big };
+            var viewport = new System.Windows.Controls.Viewport3D { Camera = Camera(center, extent, look, zoom), Width = big, Height = big };
             viewport.Children.Add(new ModelVisual3D { Content = Lights(look) });
             viewport.Children.Add(new ModelVisual3D { Content = models });
             viewport.Measure(new Size(big, big));

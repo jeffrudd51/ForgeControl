@@ -619,6 +619,12 @@ public partial class CalibrationWindow : Window
                                "3. Put the outside jaws at the very bottom edge and measure left to right again: that catches the lip the first layer leaves.\n" +
                                "4. Keep the bridges in order (the number is on top), then turn them over one at a time. Look for straight, " +
                                "even lines that touch, with no sagging, loops or gaps. If two look the same, pick the higher number: it prints faster.",
+        CalibrationKind.WallSpeed => $"A hollow tower. The outer wall goes from {j.Speeds.FirstOrDefault()?.Speed} mm/s at the bottom to " +
+                                     $"{j.Speeds.LastOrDefault()?.Speed} mm/s at the top, 10 mm/s faster each block, with the speed on the front.\n" +
+                                     "1. Hold it under one lamp and turn it slowly, so the light slides along each side. Look at all of them, the slanted one too.\n" +
+                                     "2. Look for fine upright lines, evenly spaced along the whole wall. Tick every block that has them on any side.\n" +
+                                     "3. Ripples only next to a corner are something else (vibration), and so is a change in shine from block to block. Leave those out.\n" +
+                                     "If you can only just see them, compare with the smoothest block and tick the ones that are clearly worse.",
         CalibrationKind.Ironing => "Nine patches, numbered on the tab in front, with ironed tops: 1 has the least ironing flow (4%), 9 the most (26%). " +
                                    "Look at the tops at a low angle under one light. Check each patch:\n" +
                                    "1. Too little: the printed lines still show through the shine.\n" +
