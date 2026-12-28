@@ -49,9 +49,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" CornerRadius="8" Padding="12,9" BorderThickness="1"
+                        <Border x:Name="Bd" CornerRadius="4" Padding="12,9" BorderThickness="1"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                Background="{DynamicResource LookPanelBrush}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition/>
@@ -60,7 +60,7 @@
                                 <ContentPresenter VerticalAlignment="Center"/>
                                 <Border x:Name="Tick" Grid.Column="1" Width="19" Height="19" CornerRadius="9.5" Margin="10,0,0,0"
                                         Background="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed">
-                                    <TextBlock Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="10" Foreground="White"
+                                    <TextBlock Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="10" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                             </Grid>
@@ -88,7 +88,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="6" Background="Transparent">
+                        <Border x:Name="Bd" CornerRadius="3" Background="Transparent">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -131,7 +131,7 @@
                 <DockPanel Margin="0,12,0,0">
                     <Ellipse x:Name="Swatch" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,4,10,0" VerticalAlignment="Top"
                              Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="0.5" Visibility="Collapsed"/>
-                    <TextBlock x:Name="Header" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="Header" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
                 <TextBlock x:Name="SubHeader" Style="{StaticResource Small}" Margin="0,2,0,0"/>
 
@@ -181,14 +181,14 @@
                 </Expander>
 
                 <!-- The current step -->
-                <Border x:Name="StepCard" Padding="16,14" CornerRadius="10" Margin="0,8,0,0" BorderThickness="1"
+                <Border x:Name="StepCard" Padding="16,14" CornerRadius="4" Margin="0,8,0,0" BorderThickness="1"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                        Background="{DynamicResource LookPanelBrush}">
                     <StackPanel>
                         <DockPanel>
                             <TextBlock x:Name="StepCount" DockPanel.Dock="Right" Style="{StaticResource Meta}"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="StepTitle" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="StepTitle" FontSize="19" FontStretch="SemiCondensed" FontWeight="SemiBold"/>
                         </DockPanel>
                         <!-- Set up · Print · Read · Save -->
                         <StackPanel x:Name="Phases" Orientation="Horizontal" Margin="0,10,0,0"/>
@@ -204,7 +204,7 @@
                         </StackPanel>
 
                         <!-- The finished print, from just before the bed lowered -->
-                        <Border x:Name="PictureBox" Margin="0,12,0,0" CornerRadius="8" ClipToBounds="True" Background="Black" Visibility="Collapsed">
+                        <Border x:Name="PictureBox" Margin="0,12,0,0" CornerRadius="4" ClipToBounds="True" Background="Black" Visibility="Collapsed">
                             <Grid>
                                 <Image x:Name="FinishImage" Stretch="Uniform" MaxHeight="260"/>
                                 <Border VerticalAlignment="Bottom" Background="#99000000" Padding="10,5">
@@ -226,7 +226,7 @@
                         <StackPanel x:Name="FitProfiles" Margin="0,14,0,0" Visibility="Collapsed"/>
 
                         <!-- Pressure advance: or let the printer measure it (MultiACE's own measurement, no test print) -->
-                        <Border x:Name="MeasureBox" Margin="0,12,0,0" Padding="12,10" CornerRadius="8" Visibility="Collapsed"
+                        <Border x:Name="MeasureBox" Margin="0,12,0,0" Padding="12,10" CornerRadius="4" Visibility="Collapsed"
                                 BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                             <DockPanel>
                                 <Button x:Name="MeasureButton" DockPanel.Dock="Right" Padding="14,5" Margin="12,0,0,0" VerticalAlignment="Center"
@@ -240,20 +240,20 @@
                 </Border>
 
                 <!-- All done: what the preset now holds -->
-                <Border x:Name="SummaryCard" Padding="16,14" CornerRadius="10" Margin="0,8,0,0" Visibility="Collapsed" BorderThickness="1"
+                <Border x:Name="SummaryCard" Padding="16,14" CornerRadius="4" Margin="0,8,0,0" Visibility="Collapsed" BorderThickness="1"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                        Background="{DynamicResource LookPanelBrush}">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal">
                             <Border Width="26" Height="26" CornerRadius="13" Background="{StaticResource BrandEmberBrush}" Margin="0,1,10,0"
                                     VerticalAlignment="Top">
-                                <TextBlock Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="White"
+                                <TextBlock Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <TextBlock x:Name="SummaryTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="SummaryTitle" FontSize="19" FontStretch="SemiCondensed" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                         </StackPanel>
                         <TextBlock x:Name="SummaryText" TextWrapping="Wrap" LineHeight="19" Margin="0,10,0,0"/>
-                        <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="8" BorderThickness="1"
+                        <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="4" BorderThickness="1"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                             <Grid x:Name="SummaryGrid"/>
                         </Border>
@@ -275,7 +275,7 @@
         <!-- The action bar: what happened, and the one next thing to do -->
         <Border x:Name="Footer" Grid.Row="2" Padding="18,12" BorderThickness="0,1,0,0"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                Background="{DynamicResource LookPanelBrush}">
             <StackPanel>
                 <TextBlock x:Name="Note" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,8" FontSize="12.5"
                            Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource TextToVis}}"/>

@@ -3,6 +3,23 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.88: A Look of Its Own
+
+### Highlights
+
+- **A new look, dark or light.** Every screen is redrawn, with colored spools that shrink as the filament runs down and the finish time in big letters. Pick Dark, Light or Same as Windows in Settings → Look. The phone page and wall display match.
+- **A clear view of the camera.** Nothing is written over the picture any more. With a USB camera plugged in, Small picture shows the other camera in a corner: click to swap them.
+- **See the queue as a timeline.** The Queue tab shows what prints on each printer and when it should be done. Show as a list brings back the list.
+- **Start later.** Pick a time and a print starts by itself, so it can run overnight. Use Start later in the print window or the clock in the Queue tab, with the printer's bed clear.
+- **Dry a spool on the bed.** A Snapmaker U1's heated bed can dry a spool that isn't in an ACE. Choose Dryer (or Dry a spool, without an ACE) on the printer card, pick the filament, and the temperature and time fill in.
+
+### Changes and fixes
+
+- Warnings are a number beside Alerts now. Choose which ones you get, or none, in Settings → Notifications.
+- Import in the Library takes files or a whole folder.
+- The Queue tab is clear when nothing is waiting.
+- Click a spool on the Spools tab to see and change everything about it in one window.
+
 ## 0.1.0-alpha.87: Smoother Walls
 
 ### Highlights

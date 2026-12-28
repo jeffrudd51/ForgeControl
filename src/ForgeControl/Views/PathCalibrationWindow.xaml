@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Filament path calibration" Width="600" SizeToContent="Height" MinWidth="460" ResizeMode="CanResizeWithGrip"
-        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24,18,24,20">
-            <TextBlock Text="Filament path calibration" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="Filament path calibration" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0"
                        Text="Measures how far each ACE slot feeds to reach its toolhead, how far it pulls back for a swap, and the way back. The printer measures; you only mark where the filament clears the toolhead (or the hub, if there is one)."/>
 
@@ -29,7 +29,7 @@
             <Separator Margin="0,14,0,12"/>
 
             <!-- The step -->
-            <TextBlock x:Name="StepTitle" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock x:Name="StepTitle" FontSize="19" FontStretch="SemiCondensed" FontWeight="SemiBold"/>
             <TextBlock x:Name="StepText" TextWrapping="Wrap" Margin="0,6,0,0"/>
             <ProgressBar x:Name="TipBar" Height="8" Margin="0,12,0,0" Minimum="0" Maximum="100"/>
             <TextBlock x:Name="TipText" Style="{StaticResource Caption}" Margin="0,4,0,0"/>

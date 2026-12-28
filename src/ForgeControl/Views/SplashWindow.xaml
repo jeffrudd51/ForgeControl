@@ -3,29 +3,29 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ForgeControl" Width="608" SizeToContent="Height" ResizeMode="NoResize" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" UseLayoutRounding="True"
-        ShowInTaskbar="True" WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/Assets/app.ico"
+        ShowInTaskbar="True" WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/Assets/Brand.xaml"/>
+                <ResourceDictionary Source="/ForgeControl;component/Assets/Brand.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <FontFamily x:Key="Display">Segoe UI Variable Display, Segoe UI</FontFamily>
-            <FontFamily x:Key="Text">Segoe UI Variable Text, Segoe UI</FontFamily>
+            <FontFamily x:Key="Display">Bahnschrift SemiBold Condensed, Bahnschrift, Segoe UI</FontFamily>
+            <FontFamily x:Key="Text">Bahnschrift, Segoe UI</FontFamily>
         </ResourceDictionary>
     </Window.Resources>
 
     <!-- Room around the card for its shadow -->
     <Grid Margin="24">
-        <Border CornerRadius="16">
+        <Border CornerRadius="6">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270" Opacity="0.45" Color="Black"/>
             </Border.Effect>
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#161B26" Offset="0"/>
-                    <GradientStop Color="#0E1118" Offset="0.6"/>
-                    <GradientStop Color="#0A0C11" Offset="1"/>
+                    <GradientStop Color="#23282B" Offset="0"/>
+                    <GradientStop Color="#191D1F" Offset="0.6"/>
+                    <GradientStop Color="#141819" Offset="1"/>
                 </LinearGradientBrush>
             </Border.Background>
         </Border>
@@ -109,9 +109,9 @@
 
             <!-- Version and edition, top right -->
             <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-8,-12,0" Padding="10,4"
-                    CornerRadius="10" Background="#14FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
+                    CornerRadius="4" Background="#14FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
                 <TextBlock x:Name="VersionText" Text="0.1.0" FontFamily="{StaticResource Text}" FontSize="11.5"
-                           Foreground="#9AA3B5"/>
+                           Foreground="#A9ACA6"/>
             </Border>
 
             <!-- Mark and wordmark -->

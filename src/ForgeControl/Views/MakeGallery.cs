@@ -17,10 +17,10 @@ public static class MakeGallery
         target.Children.Clear();
         foreach (var group in MakeWindow.Groups)
         {
-            var block = new StackPanel { Margin = new Thickness(0, 0, 18, 6) };
+            var block = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
             block.Children.Add(new TextBlock
             {
-                Text = group.Heading, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(6, 8, 0, 2),
+                Text = group.Heading, Style = (Style)target.FindResource("PartHead"), Margin = new Thickness(0, 8, 0, 10),
             });
             var row = new WrapPanel();
             foreach (var make in group.Makes) row.Children.Add(Tile(target, make, owner));
@@ -32,18 +32,12 @@ public static class MakeGallery
     static Button Tile(FrameworkElement res, MakeWindow.Make make, Func<Window?> owner)
     {
         var panel = new StackPanel();
-        // The picture is a rounded border's background, so its corners are clipped.
         panel.Children.Add(new Border
         {
-            Height = 106, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, 0, 0, 8),
+            Height = 172, CornerRadius = new CornerRadius(1, 1, 0, 0),
             Background = new ImageBrush(new BitmapImage(new Uri($"pack://application:,,,/ForgeControl;component/Assets/{make.Picture}"))) { Stretch = Stretch.UniformToFill },
         });
-        panel.Children.Add(new TextBlock { Text = make.Title, FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        panel.Children.Add(new TextBlock
-        {
-            Text = make.About, Style = (Style)res.FindResource("Caption"), TextWrapping = TextWrapping.Wrap,
-            TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 34, Margin = new Thickness(0, 3, 0, 0),
-        });
+        panel.Children.Add(new TextBlock { Text = make.Title, FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 13, 14, 0) });
         var tile = new Button { Style = (Style)res.FindResource("MakeTile"), Content = panel, ToolTip = make.About };
         System.Windows.Automation.AutomationProperties.SetName(tile, make.Title);
         // Owned by the main window: closing the picker window must not close the make window.

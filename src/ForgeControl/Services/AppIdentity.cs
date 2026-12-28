@@ -45,7 +45,7 @@ public static class AppIdentity
         var icon = Path.Combine(AppSettings.LocalFolder, "app.png");
         Directory.CreateDirectory(AppSettings.LocalFolder);
         // Rewritten whenever the icon changes, so notifications show the current logo
-        using (var src = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.png"))!.Stream)
+        using (var src = Application.GetResourceStream(new Uri("pack://application:,,,/ForgeControl;component/Assets/app.png"))!.Stream)
         using (var ms = new MemoryStream())
         {
             src.CopyTo(ms);

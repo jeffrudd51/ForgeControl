@@ -3,10 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:ForgeControl.Views"
         Title="ForgeControl Setup" Width="700" Height="640" MinWidth="540" MinHeight="480"
-        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/Assets/app.ico">
+        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <Window.Resources>
         <Style x:Key="H" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontSize" Value="30"/>
+            <Setter Property="FontStretch" Value="Condensed"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Margin" Value="0,0,0,6"/>
         </Style>
@@ -130,7 +131,7 @@
                         Style="{DynamicResource AccentButtonStyle}" Click="Next_Click" IsDefault="True"/>
                 <Button x:Name="BackButton" DockPanel.Dock="Right" Content="Back" Padding="16,6" Margin="8,0,0,0" Click="Back_Click"/>
                 <Button DockPanel.Dock="Right" Content="Quit" Padding="16,6" Click="Quit_Click" IsCancel="True"/>
-                <TextBlock x:Name="ErrorText" DockPanel.Dock="Right" Foreground="#FFE5484D" TextWrapping="Wrap" MaxWidth="300"
+                <TextBlock x:Name="ErrorText" DockPanel.Dock="Right" Foreground="{DynamicResource LookBadBrush}" TextWrapping="Wrap" MaxWidth="300"
                            VerticalAlignment="Center" Margin="0,0,12,0"/>
             </DockPanel>
         </Border>

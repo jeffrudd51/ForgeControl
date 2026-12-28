@@ -14,25 +14,29 @@ public static class WallPage
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101114">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111416">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#dde1e0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="icon" href="/phone/icon.png">
 <title>ForgeControl wall display</title>
 <style>
+:root { --bg: #dde1e0; --card: #f7f8f7; --line: #c6ccca; --ink: #1d2224; --ink2: #525b5d; --amber: #8a5a00; --red: #b3261e; --green: #1f7040;
+  --heat: linear-gradient(90deg, #ff4f2b, #ff8a2e, #ffc04a); --big: Bahnschrift, "DIN Condensed", "Roboto Condensed", "sans-serif-condensed", system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111416; --card: #1e2326; --line: #3a4144; --ink: #eeeae0; --ink2: #b4b6b0; --amber: #e9b949; --red: #ff7b72; --green: #7cc594; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; background: #101114; color: #fff; overflow: hidden; font: 1.9vmin/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; font: 1.9vmin/1.35 Bahnschrift, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
 body { display: flex; flex-direction: column; padding: 1.6vmin; gap: 1.4vmin; }
 header { display: flex; align-items: baseline; gap: 2vmin; padding: 0 .6vmin; }
-#clock { font-size: 5vmin; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
-#date { color: #a9adb6; font-size: 2.4vmin; flex: 1; }
-#state { color: #ffb4a8; font-size: 2.2vmin; }
-#back { color: #60cdff; text-decoration: none; font-size: 40px; line-height: 48px; width: 48px; text-align: center; align-self: center; margin: -8px 0 -8px -8px; }
-#full { font: inherit; color: #cfd3db; background: #24262c; border: 1px solid #383b43; border-radius: 1vmin; padding: 1vmin 2vmin; cursor: pointer; }
+#clock { font: 600 6vmin/1 var(--big); font-stretch: condensed; font-variant-numeric: tabular-nums; line-height: 1; }
+#date { color: var(--ink2); font-size: 2.4vmin; flex: 1; }
+#state { color: var(--red); font-size: 2.2vmin; }
+#back { color: var(--ink); text-decoration: none; font-size: 40px; line-height: 48px; width: 48px; text-align: center; align-self: center; margin: -8px 0 -8px -8px; }
+#full { font: inherit; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: .4vmin; padding: 1vmin 2vmin; cursor: pointer; }
 #grid { flex: 1; min-height: 0; display: grid; gap: 1.4vmin; }
-.p { background: #1b1d22; border-radius: 1.6vmin; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: .3vmin solid transparent; }
-.p.bad { border-color: #ff6b5e; } .p.wait { border-color: #ffc14d; } .p.done { border-color: #5ed08a; }
+.p { background: var(--card); border-radius: .5vmin; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: .2vmin solid var(--line); }
+.p.bad { border-color: var(--red); } .p.wait { border-color: var(--amber); } .p.done { border-color: var(--green); }
 .cam { flex: 0 1 auto; aspect-ratio: 16 / 9; min-height: 0; background: #000; position: relative; }
 .cam img, .cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .cam img:not([src]) { visibility: hidden; }
@@ -40,20 +44,20 @@ header { display: flex; align-items: baseline; gap: 2vmin; padding: 0 .6vmin; }
 #grid.tall .p { flex-direction: row; align-items: center; } #grid.tall .cam { flex: 0 0 60%; } #grid.tall .txt { flex: 1; min-width: 0; } #grid.tall .top { flex-wrap: wrap; gap: 0 .75em; } #grid.tall .name { flex-basis: 100%; }
 .txt { padding: .75em .95em .85em; font-size: calc(1.9vmin * var(--k, 1)); }
 .top { display: flex; align-items: baseline; gap: .75em; }
-.name { font-size: 1.55em; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st { color: #a9adb6; white-space: nowrap; }
-.bad .st { color: #ff8f85; } .wait .st { color: #ffc14d; } .done .st, .run .st { color: #5ed08a; }
-.job { color: #cfd3db; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .3vmin; min-height: 1.35em; }
-.big { display: flex; align-items: baseline; gap: .9em; margin-top: .2em; min-height: 2.65em; font-size: 1.2em; flex-wrap: wrap; color: #a9adb6; }
-.big b { font-size: 2em; font-weight: 600; color: #fff; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.bar { height: .5em; border-radius: .25em; background: #33363e; overflow: hidden; margin-top: .5em; }
-.bar div { height: 100%; background: #60cdff; width: 0; }
-.err { color: #ff8f85; }
-.next { color: #a9adb6; margin-top: .4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.35em; }
-footer { color: #a9adb6; font-size: 2.2vmin; padding: 0 .6vmin; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-footer b { color: #fff; font-weight: 600; }
-#msg { flex: 1; display: grid; place-items: center; text-align: center; font-size: 3vmin; color: #cfd3db; }
-#msg a { color: #60cdff; }
+.name { font: 600 1.9em/1.1 var(--big); font-stretch: condensed; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st { color: var(--ink2); white-space: nowrap; }
+.bad .st { color: var(--red); } .wait .st { color: var(--amber); } .done .st { color: var(--green); }
+.job { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .3vmin; min-height: 1.35em; }
+.big { display: flex; align-items: baseline; gap: 0 .9em; margin-top: .2em; min-height: 3.6em; font-size: 1.2em; flex-wrap: wrap; color: var(--ink2); }
+.big b { font: 600 1.9em/1.1 var(--big); font-stretch: condensed; white-space: nowrap; flex-basis: 100%; color: var(--ink); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.bar { height: .5em; background: var(--line); overflow: hidden; margin-top: .5em; }
+.bar div { height: 100%; background: var(--heat); width: 0; }
+.err { color: var(--red); }
+.next { color: var(--ink2); margin-top: .4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.35em; }
+footer { color: var(--ink2); font-size: 2.2vmin; padding: 0 .6vmin; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+footer b { color: var(--ink); font-weight: 600; }
+#msg { flex: 1; display: grid; place-items: center; text-align: center; font-size: 3vmin; color: var(--ink); }
+#msg a { color: var(--ink); }
 </style>
 </head>
 <body>
@@ -128,7 +132,8 @@ function draw(s, queue) {
     $(".name", c).textContent = p.name;
     $(".st", c).textContent = !p.online ? "Offline" : !p.job && finished ? "Finished" : p.status || "Ready";
     $(".job", c).textContent = p.job || (finished && !p.job ? s.pending.find(j => j.printer === p.name).name : "");
-    $(".big", c).innerHTML = p.job ? `<b>${Math.round(p.progress <= 1 ? p.progress * 100 : p.progress)}%</b>${p.timeLeft ? `<span>${esc(p.timeLeft)}</span>` : ""}${p.eta ? `<span>${esc(p.eta)}</span>` : ""}` : "";
+    const pct = Math.round(p.progress <= 1 ? p.progress * 100 : p.progress);
+    $(".big", c).innerHTML = p.job ? `<b>${esc(p.eta || pct + "%")}</b>${p.eta ? `<span>${pct}%</span>` : ""}${p.timeLeft ? `<span>${esc(p.timeLeft)}</span>` : ""}` : "";
     $(".bar", c).style.visibility = p.job ? "" : "hidden";
     $(".bar div", c).style.width = (p.progress <= 1 ? p.progress * 100 : p.progress) + "%";
     const next = $(".next", c); next.className = "next" + (err ? " err" : ""); next.textContent = err || (p.nextUp ? "Next: " + p.nextUp.replace(/^Next( up)?:\s*/i, "") : "");

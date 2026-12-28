@@ -165,6 +165,61 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         ApplyCameraChoice();
     });
 
+    // ---- the other camera as a small picture ------------------------------------------------------
+
+    CameraFeed? _small;
+    readonly object _smallViewer = new();
+    ImageSource? _smallFrame;
+
+    /// <summary>Two cameras and the small picture is turned on.</summary>
+    public bool SmallShown => HasUsbCamera && IsU1 && _config.SmallPicture;
+    /// <summary>Turned on or off for this printer (it shows while a USB camera answers).</summary>
+    public bool SmallPicture
+    {
+        get => _config.SmallPicture;
+        set
+        {
+            if (_config.SmallPicture == value) return;
+            _config.SmallPicture = value;
+            App.Settings.Save();
+            OnPropertyChanged(nameof(SmallPicture));
+            UpdateSmall();
+        }
+    }
+    /// <summary>The corner it sits in: 0 top left, 1 top right, 2 bottom left, 3 bottom right.</summary>
+    public int SmallCorner
+    {
+        get => _config.SmallCorner is >= 0 and <= 3 ? _config.SmallCorner : 2;
+        set
+        {
+            if (_config.SmallCorner == value) return;
+            _config.SmallCorner = value;
+            App.Settings.Save();
+            OnPropertyChanged(nameof(SmallCorner));
+        }
+    }
+    public ImageSource? SmallFrame { get => _smallFrame; private set => Set(ref _smallFrame, value); }
+
+    void OnSmallFrame(System.Windows.Media.Imaging.BitmapSource f) => SmallFrame = f;
+
+    /// <summary>Plays the other camera only while its small picture shows, so a second video costs nothing until it's wanted.</summary>
+    void UpdateSmall()
+    {
+        var want = SmallShown && _watching ? CameraFeed.For(Host, _webPort, Name, _cam.Path == CameraFeed.Usb ? CameraFeed.BuiltIn : CameraFeed.Usb, _config.Kind) : null;
+        if (!ReferenceEquals(want, _small))
+        {
+            if (_small != null) { _small.FrameReady -= OnSmallFrame; _small.RemoveViewer(_smallViewer); }
+            _small = want;
+            SmallFrame = want?.LastFrame;
+            if (want != null) { want.FrameReady += OnSmallFrame; want.AddViewer(_smallViewer, 640); }
+        }
+        OnPropertyChanged(nameof(SmallShown));
+    }
+
+    /// <summary>The camera picked in the switch: the printer's own, or the USB one.</summary>
+    public bool ShowsBuiltIn { get => _cam.Path != CameraFeed.Usb; set { if (value && !ShowsBuiltIn) SwitchCameraCommand.Execute(null); } }
+    public bool ShowsUsb { get => _cam.Path == CameraFeed.Usb; set { if (value && !ShowsUsb) SwitchCameraCommand.Execute(null); } }
+
     async Task CheckUsbCameraAsync()
     {
         if (!IsOnline || !IsU1) { HasUsbCamera = false; return; }
@@ -183,7 +238,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     void ApplyCameraChoice()
     {
         var want = IsU1 && _config.UsbCamera && HasUsbCamera ? CameraFeed.Usb : CameraFeed.BuiltIn;
-        if (_cam.Path == want) return;
+        if (_cam.Path == want) { UpdateSmall(); return; }
         _cam.RemoveViewer(this);
         _cam.FrameReady -= OnFrame;
         _cam.LiveChanged -= OnLive;
@@ -195,6 +250,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         UpdateCamera();
         OnPropertyChanged(nameof(CameraSourceText));
         OnPropertyChanged(nameof(CameraSwitchTip));
+        OnPropertyChanged(nameof(ShowsBuiltIn));
+        OnPropertyChanged(nameof(ShowsUsb));
     }
 
     System.Windows.Threading.DispatcherTimer? _aceTimer;
@@ -223,7 +280,9 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     long _fpsWindow = Environment.TickCount64;
     string _fpsText = "";
     /// <summary>"11 fps": frames actually drawn per second.</summary>
-    public string CameraFpsText { get => _fpsText; private set => Set(ref _fpsText, value); }
+    public string CameraFpsText { get => _fpsText; private set { if (Set(ref _fpsText, value)) OnPropertyChanged(nameof(NameTip)); } }
+    /// <summary>The address and how fast the camera draws, for a look at the name.</summary>
+    public string NameTip => _fpsText.Length > 0 ? $"{Host}\nCamera: {_fpsText}" : Host;
     string _camDetail = "";
     /// <summary>The LIVE badge's tooltip: stream type, packets resent, frames skipped, play-out delay.</summary>
     public string CameraDetail { get => _camDetail; private set => Set(ref _camDetail, value); }
@@ -261,6 +320,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
             _cam.RemoveViewer(this);
             CameraLive = false;
         }
+        UpdateSmall();
     }
 
     // ---- status -------------------------------------------------------------------------
@@ -274,12 +334,38 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     public string StatusText { get => _status; private set => Set(ref _status, value); }
     public Brush StatusBrush { get => _statusBrush; private set => Set(ref _statusBrush, value); }
+    string _statusKind = "";
+    /// <summary>"warn" or "bad" when the state needs you, else empty: a printer that is fine stays quiet.</summary>
+    public string StatusKind { get => _statusKind; private set => Set(ref _statusKind, value); }
+    string _headline = "";
+    /// <summary>The one thing to know, in big letters: when it's done, or what it waits for.</summary>
+    public string Headline { get => _headline; private set => Set(ref _headline, value); }
+
+    void SayHeadline()
+    {
+        Headline = !IsOnline ? "" : JobState == "paused" ? "Paused" : HasJob ? (EtaText.Length > 0 ? EtaText : "Working out the time")
+                 : HasNextUp ? (StartNextCommand == null ? "" : NextUpText.StartsWith("Starts ") ? "Keep the bed clear" : "Clear the bed")
+                 : JobState == "error" ? "Stopped with an error" : "Ready for the next print";
+        // The headline says it already.
+        CanStartNext = HasNextUp && StartNextCommand != null;
+        JobLine = HasJob || HasNextUp ? "" : JobSubtitle;
+    }
+    bool _canStartNext;
+    public bool CanStartNext { get => _canStartNext; private set => Set(ref _canStartNext, value); }
+    string _jobLine = "";
+    /// <summary>The small line of an idle printer: how the last print ended.</summary>
+    public string JobLine { get => _jobLine; private set => Set(ref _jobLine, value); }
+
+    /// <summary>The look was switched: colors picked in code are picked again.</summary>
+    internal void LookChanged() => Update();
     public bool IsOnline { get => _online; private set { Set(ref _online, value); OnPropertyChanged(nameof(CameraWaitText)); } }
     /// <summary>What the camera's place says while there is no picture.</summary>
     public string CameraWaitText => IsOnline ? "Camera connecting…" : "The printer is offline. ForgeControl keeps trying.";
     public string JobTitle { get => _jobTitle; private set => Set(ref _jobTitle, value); }
     public string JobSubtitle { get => _jobSubtitle; private set => Set(ref _jobSubtitle, value); }
     public string TimeLeftText { get => _timeLeft; private set => Set(ref _timeLeft, value); }
+    /// <summary>When the running print is expected to end.</summary>
+    public DateTime? EndsAt { get; private set; }
     public string EtaText { get => _eta; private set => Set(ref _eta, value); }
     public double Progress { get => _progress; private set => Set(ref _progress, value); }
     public bool HasJob { get => _hasJob; private set => Set(ref _hasJob, value); }
@@ -304,7 +390,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     public string JobState { get; private set; } = "";
     public event Action? Changed;
 
-    JsonObject? Obj(string name) => _mr.State.TryGetValue(name, out var o) ? o : null;
+    internal JsonObject? Obj(string name) => _mr.State.TryGetValue(name, out var o) ? o : null;
 
     /// <summary>A Klipper object as last reported (e.g. "heater_bed", "extruder1"), or null. UI thread only.</summary>
     public JsonObject? Status(string name) => Obj(name);
@@ -363,25 +449,31 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
             var layer = J.Num(info?["current_layer"]);
             var layers = J.Num(info?["total_layer"]);
             JobTitle = jobName;
-            JobSubtitle = $"{progress:P0}" + (layers is > 0 ? $" · Layer {layer ?? 0:0} / {layers:0}" : "");
+            JobSubtitle = $"{progress:P0}" + (layers is > 0 ? $", layer {layer ?? 0:0} of {layers:0}" : "");
             WatchForFinish(state, layer, layers, progress);
 
             var dur = J.Num(ps?["print_duration"]) ?? 0;
             double? left = progress > 0.05 ? dur / progress - dur
                          : _slicerEstimate > 0 ? Math.Max(0, _slicerEstimate - dur) : (double?)null;
             TimeLeftText = left is { } l ? $"{Fmt.Duration(l)} left" : "Estimating…";
-            EtaText = left is { } l2 && state == "printing" ? $"Done ≈ {DateTime.Now.AddSeconds(l2):h:mm tt}" : "";
+            EndsAt = left is { } l1 ? DateTime.Now.AddSeconds(l1) : null;
+            EtaText = left is { } l2 && state == "printing" ? $"Done {DateTime.Now.AddSeconds(l2):h:mm tt}" : "";
         }
         else
         {
             Progress = 0;
             TimeLeftText = EtaText = "";
+            EndsAt = null;
             JobTitle = !online ? "" : state == "error" ? "Stopped with an error" : "Ready for the next print";
             JobSubtitle = online && jobName.Length > 0 && state is "complete" or "cancelled" or "error"
                 ? $"Last: {jobName} ({(state == "complete" ? "finished" : state == "cancelled" ? "cancelled" : "failed")})" : "";
             var msg = J.Str(ps?["message"]);
             if (online && state == "error" && msg is { Length: > 0 }) JobSubtitle = msg;
         }
+
+        StatusKind = _mr.Link switch { LinkState.Offline => "bad", LinkState.KlipperNotReady => "warn",
+                                       LinkState.Online when state == "error" => "bad", LinkState.Online when state == "paused" => "warn", _ => "" };
+        SayHeadline();
 
         // Temperatures
         var bed = Obj("heater_bed");
@@ -396,6 +488,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         {
             var name = i == 0 ? "extruder" : $"extruder{i}";
             Tools[i].Update(Obj(name), online && activeExtruder == name, taskConfig, i, !IsKobra);
+            Tools[i].IsPrinting = online && state == "printing" && activeExtruder == name;
         }
 
         // ACE units: MultiACE's ace object on a U1, or Rinkhals' Happy Hare mmu object on a Kobra.
@@ -920,14 +1013,44 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(DontKeepCommand));
     }
 
-    public void SetNextUp(string? text, Action? startNext, Action? openQueue)
+    string _nextTitle = "", _nextDetail = "";
+    /// <summary>"Next: Wrapping Paper Clip".</summary>
+    public string NextTitle { get => _nextTitle; private set => Set(ref _nextTitle, value); }
+    /// <summary>"6m, then 3 more waiting".</summary>
+    public string NextDetail { get => _nextDetail; private set => Set(ref _nextDetail, value); }
+    ImageSource? _nextPicture;
+    public ImageSource? NextPicture { get => _nextPicture; private set => Set(ref _nextPicture, value); }
+    /// <summary>Gives the next plate a start time, or null when it can't have one from here.</summary>
+    public Action<System.Windows.FrameworkElement>? StartNextLater { get; private set; }
+    public bool HasStartLater => StartNextLater != null;
+
+    static readonly System.Text.RegularExpressions.Regex NextLine = new(
+        @"^(?:Next|Starts (?<at>.+?)): (?<what>.+?)(?: \((?<dur>[^()]+)\))?(?: · (?<more>\d+) more waiting)?\. (?:Clear|Keep) the bed", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>The next-plate line as the card shows it, in two parts (a client gets it from the server as one).</summary>
+    internal static (string Title, string Detail) NextParts(string text)
+    {
+        var m = NextLine.Match(text);
+        if (!m.Success) return (text, "");
+        var (at, dur, more) = (m.Groups["at"].Value, m.Groups["dur"].Value, m.Groups["more"].Value);
+        var detail = at.Length > 0 ? $"Starts by itself {(char.IsDigit(at[0]) ? "at " : "")}{at}" + (dur.Length > 0 ? $", takes {dur}" : "")
+                   : dur + (more.Length > 0 ? (dur.Length > 0 ? ", then " : "") + $"{more} more waiting" : "");
+        return ("Next: " + m.Groups["what"].Value, detail);
+    }
+
+    public void SetNextUp(string? text, Action? startNext, Action? openQueue, ImageSource? picture = null, Action<System.Windows.FrameworkElement>? later = null)
     {
         NextUpText = text ?? "";
+        (NextTitle, NextDetail) = NextParts(NextUpText);
+        NextPicture = picture;
+        StartNextLater = later;
+        OnPropertyChanged(nameof(HasStartLater));
         HasNextUp = text != null;
         StartNextCommand = startNext == null ? null : new RelayCommand(startNext);
         OpenQueueCommand = openQueue == null ? null : new RelayCommand(openQueue);
         OnPropertyChanged(nameof(StartNextCommand));
         OnPropertyChanged(nameof(OpenQueueCommand));
+        SayHeadline();
     }
 
     /// <summary>The print ended. Finished: keep it for Save / Don't save. Failed or cancelled: nothing is kept.</summary>
@@ -1012,6 +1135,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
 
     public void EnqueueMove(string label, string script)
     {
+        if (BedDrying) { ErrorText = SpoolOnBed; return; }
         if (Moves.Any(m => m.Script == script && m.Status is "waiting" or "running")) return;   // already queued
         Moves.Add(new MoveJob { Label = label, Script = script });
         UpdateMovesText();
@@ -1035,7 +1159,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Not printing, online: loads, unloads and ejects can be queued.</summary>
-    public bool CanMoveFilament => IsOnline && PrintState is not ("printing" or "paused");
+    public bool CanMoveFilament => IsOnline && PrintState is not ("printing" or "paused") && !BedDrying;
 
     /// <summary>Winds a spool out of its slot (a head it feeds is unloaded first).</summary>
     public void EnqueueEject(int ace, int slot)
@@ -1352,7 +1476,13 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     static readonly System.Net.Http.HttpClient Upload = new() { Timeout = TimeSpan.FromMinutes(30) };
 
     /// <summary>Free to start a print: online, not printing or paused, MultiACE not moving filament.</summary>
-    public bool CanStartPrint => IsOnline && PrintState is not ("printing" or "paused") && !AceMoving;
+    public bool CanStartPrint => IsOnline && PrintState is not ("printing" or "paused") && !AceMoving && !BedDrying;
+
+    string _bedDry = "";
+    /// <summary>"Drying on the bed: 50° · 3 h left" while a spool lies on the bed, else "".</summary>
+    public string BedDryText { get => _bedDry; set { if (Set(ref _bedDry, value)) OnPropertyChanged(nameof(BedDrying)); } }
+    public bool BedDrying => _bedDry.Length > 0;
+    const string SpoolOnBed = "A spool is drying on the bed: filament moves wait until it's off.";
 
     /// <summary>Size of a file on the printer (gcodes root), or null if it isn't there.</summary>
     public async Task<long?> FileSizeAsync(string path)

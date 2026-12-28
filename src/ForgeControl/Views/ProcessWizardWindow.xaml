@@ -5,7 +5,7 @@
         WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <Window.Resources>
         <Style x:Key="Group" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="19"/><Setter Property="FontStretch" Value="SemiCondensed"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Margin" Value="0,14,0,6"/>
         </Style>
@@ -16,7 +16,7 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="24,16,24,20">
-        <TextBlock Text="Process settings wizard" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock Text="Process settings wizard" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"
                    Text="Makes a slicer process preset for the U1 (0.4 mm nozzle) from a few choices. It's built on Snapmaker's own preset for that layer height, with speeds and surface settings worked out for what you pick."/>
 
@@ -54,7 +54,7 @@
         </WrapPanel>
 
         <TextBlock Text="The preset" Style="{StaticResource Group}"/>
-        <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+        <Border Padding="12,10" CornerRadius="3" Background="{DynamicResource LookPanelBrush}">
             <StackPanel>
                 <TextBlock x:Name="BaseText" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="SummaryText" TextWrapping="Wrap" Margin="0,6,0,0"/>

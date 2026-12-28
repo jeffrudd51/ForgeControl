@@ -208,8 +208,9 @@ public static class HubClient
 
     public static Task<PrintReply> StartNextAsync(string printer) => PostAsync<PrintReply>("/api/runs/next", new PrinterRequest(printer), slow: true);
     public static Task<List<QueueItem>> QueueListAsync() => SendAsync<List<QueueItem>>(HttpMethod.Get, "/api/queue/list");
-    public static Task<SaveReply> QueueEditAsync(string action, string folder, int plate, string? printer = null) =>
-        PostAsync<SaveReply>("/api/queue/edit", new QueueEditRequest(action, folder, plate, printer));
+    public static Task<SaveReply> QueueEditAsync(string action, string folder, int plate, string? printer = null, DateTime? at = null) =>
+        PostAsync<SaveReply>("/api/queue/edit", new QueueEditRequest(action, folder, plate, printer, at?.ToUniversalTime()));
+    public static Task<SaveReply> BedDryAsync(string printer, int temp, int hours) => PostAsync<SaveReply>("/api/beddry", new BedDryRequest(printer, temp, hours));
     public static Task<PrintReply> QueueStartAsync(string folder, int plate, string printer) =>
         PostAsync<PrintReply>("/api/queue/start", new QueueStartRequest(folder, plate, printer), slow: true);
     /// <summary>This PC renamed the printer at <paramref name="host"/>: the server renames it too (or says why not).</summary>
@@ -426,7 +427,7 @@ public static class HubClient
             return new PrinterConfig
             {
                 Name = m?.Name ?? h.Name, Host = h.Host, MoonrakerPort = h.MoonrakerPort, WebPort = h.WebPort,
-                UsbCamera = m?.UsbCamera ?? h.UsbCamera, PhotoFolder = m?.PhotoFolder, Kind = h.Kind,
+                UsbCamera = m?.UsbCamera ?? h.UsbCamera, SmallPicture = m?.SmallPicture ?? false, SmallCorner = m?.SmallCorner ?? 2, PhotoFolder = m?.PhotoFolder, Kind = h.Kind,
                 // The plug is set on the server when it has one; a plug set only on this PC is kept.
                 PlugHost = !string.IsNullOrEmpty(h.PlugHost) ? h.PlugHost : m?.PlugHost,
             };

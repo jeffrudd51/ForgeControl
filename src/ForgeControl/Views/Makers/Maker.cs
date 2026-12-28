@@ -184,7 +184,7 @@ public abstract class Maker
                              SmallChange = step, LargeChange = step * 5, VerticalAlignment = VerticalAlignment.Center };
         System.Windows.Automation.AutomationProperties.SetName(s, label);
         string Say(double v) => $"{v.ToString(fmt, Inv)} {unit}".TrimEnd();
-        var shown = new TextBlock { Text = Say(value), Width = unit.Length > 2 ? 86 : 56, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+        var shown = new TextBlock { Text = Say(value), Width = unit.Length > 2 ? 98 : 60, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
         s.ValueChanged += (_, _) => { shown.Text = Say(s.Value); Changed(); };
         var row = new DockPanel();
         DockPanel.SetDock(shown, Dock.Right);

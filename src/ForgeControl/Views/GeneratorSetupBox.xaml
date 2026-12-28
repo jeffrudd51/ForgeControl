@@ -4,7 +4,7 @@
     <!-- Its own copy of Settings' section heading: a box is built before it's placed in a window, so it can't use the window's. -->
     <UserControl.Resources>
         <Style x:Key="Group" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontSize" Value="19"/><Setter Property="FontStretch" Value="SemiCondensed"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Margin" Value="0,0,0,8"/>
         </Style>
@@ -13,7 +13,7 @@
         <TextBlock Text="3D generator" Style="{StaticResource Group}"/>
         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Lets Claude make realistic models: it draws a picture of what you ask for, then turns the picture into a detailed 3D model to print. The picture is always drawn on this PC. The model is made here, or on a server, which leaves this PC's graphics card free."/>
-        <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+        <Border Padding="12,10" CornerRadius="3" Background="{DynamicResource LookPanelBrush}">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="SetUpButton" Content="Set up" Padding="14,5" Margin="8,0,0,0" Click="SetUp_Click"

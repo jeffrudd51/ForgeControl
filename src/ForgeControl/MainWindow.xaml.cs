@@ -158,6 +158,8 @@ public partial class MainWindow : Window
         if (SlicerView.SlicerExe != null) SlicerTab.Visibility = Visibility.Visible;   // prototype: only with a slicer set up
         _printers = printers;
         _cardWidth = App.Settings.PrinterCardWidth;
+        Look.Changed += LookChanged;
+        Closed += (_, _) => Look.Changed -= LookChanged;
         PrinterList.ItemsSource = printers;
         // The cards are made after this: give each one its width as it appears.
         PrinterList.ItemContainerGenerator.StatusChanged += (_, _) =>
@@ -238,58 +240,81 @@ public partial class MainWindow : Window
             return true;
         }
 
-        var offline = _printers.Where(p => !p.IsOnline && _seenOnline.Contains(p.Name)
+        var on = App.Settings.Warnings;
+        var offline = _printers.Where(p => on.Offline && !p.IsOnline && _seenOnline.Contains(p.Name)
                                            && now - _openedAt > TimeSpan.FromMinutes(2)).Where(p => Show("offline:" + p.Name)).ToList();
         if (offline.Count == 1) items.Add(($"{offline[0].Name} is offline", "printers"));
         else if (offline.Count > 1) items.Add(($"{offline.Count} printers are offline", "printers"));
-        var toSave = _printers.Where(p => p.HasPending).ToList().Count(p => Show("save:" + p.Name));
+        var toSave = _printers.Where(p => on.ToSave && p.HasPending).ToList().Count(p => Show("save:" + p.Name));
         if (toSave == 1) items.Add(("A finished print is waiting to be saved", "printers"));
         else if (toSave > 1) items.Add(($"{toSave} finished prints are waiting to be saved", "printers"));
         if (!App.Settings.IsClient)
         {
-            var low = App.Spools?.All.Where(s => s.Low).ToList().Count(s => Show("spool:" + s.Code)) ?? 0;
+            var low = App.Spools?.All.Where(s => on.LowSpool && s.Low).ToList().Count(s => Show("spool:" + s.Code)) ?? 0;
             if (low > 0) items.Add(($"{low} spool{(low == 1 ? "" : "s")} running low", "spools"));
-            if (App.Care?.View(now) is { } care)
+            if (on.Care && App.Care?.View(now) is { } care)
                 foreach (var c in care)
                 {
                     var due = c.Rows.Where(r => r.Due).ToList().Count(r => Show($"care:{c.Name}:{r.Key}"));
                     if (due > 0) items.Add(($"{c.Name}: {due} care job{(due == 1 ? "" : "s")} due", "care"));
                 }
-            if (BackupRunner.Attention(App.Settings, now) is { } backup && Show(AttentionDismissals.BackupKey(backup))) items.Add((backup, "backup"));
-            if (FreeSpace() is { } free and < 5 && Show("disk")) items.Add(($"The Library disk has {free:0.#} GB free", "settings"));
+            if (on.Backup && BackupRunner.Attention(App.Settings, now) is { } backup && Show(AttentionDismissals.BackupKey(backup))) items.Add((backup, "backup"));
+            if (on.Disk && FreeSpace() is { } free and < 5 && Show("disk")) items.Add(($"The Library disk has {free:0.#} GB free", "settings"));
         }
 
         // Not in the first minutes: the printers and their finished prints are still coming in.
         if (now - _openedAt > TimeSpan.FromMinutes(2) && AttentionDismissals.Prune(closed, current, now)) App.Settings.Save();
 
+        _attention = items;
         AttentionItems.Children.Clear();
-        foreach (var (text, go) in items)
-        {
-            var button = new Button
-            {
-                Content = text, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 1, 8, 1),
-                Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = go switch
-                {
-                    "spools" => "Open the Spools tab",
-                    "care" => "Open Printer care in the Stats tab",
-                    "backup" or "settings" => "Open Settings",
-                    _ => "Show the printers",
-                },
-            };
-            button.Click += (_, _) =>
-            {
-                if (go == "spools") SpoolsTab.IsChecked = true;
-                else if (go == "care") { StatsTab.IsChecked = true; Stats.ShowCare(); }
-                else if (go is "backup" or "settings") SettingsRequested?.Invoke();
-                else ShowPrinters();
-            };
-            AttentionItems.Children.Add(button);
-        }
+        if (on.Bar) foreach (var (text, go) in items) AttentionItems.Children.Add(AttentionButton(text, go));
         // Not over the slicer: it needs the room, and the Printers tab shows the same.
-        AttentionBar.Visibility = items.Count > 0 && !SlicerShown ? Visibility.Visible : Visibility.Collapsed;
+        AttentionBar.Visibility = on.Bar && items.Count > 0 && !SlicerShown ? Visibility.Visible : Visibility.Collapsed;
+        ShowAlerts();
     }
+
+    /// <summary>What needs attention now, for the Alerts list and its number.</summary>
+    List<(string Text, string Go)> _attention = new();
+
+    /// <summary>A warning as a line to click: it goes where the thing is put right.</summary>
+    Button AttentionButton(string text, string go)
+    {
+        var button = new Button
+        {
+            Content = text, Style = (Style)FindResource("WordButton"), Margin = new Thickness(0, 0, 26, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            ToolTip = go switch
+            {
+                "spools" => "Open the Spools tab",
+                "care" => "Open Printer care in the Stats tab",
+                "backup" or "settings" => "Open Settings",
+                _ => "Show the printers",
+            },
+        };
+        button.SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
+        button.Click += (_, _) =>
+        {
+            AlertsPopup.IsOpen = false;
+            if (go == "spools") SpoolsTab.IsChecked = true;
+            else if (go == "care") { StatsTab.IsChecked = true; Stats.ShowCare(); }
+            else if (go is "backup" or "settings") SettingsRequested?.Invoke();
+            else ShowPrinters();
+        };
+        return button;
+    }
+
+    /// <summary>Light or dark was switched while the window is open: what code drew in the old colors is drawn again.</summary>
+    void LookChanged()
+    {
+        foreach (var p in _printers) p.LookChanged();
+        Stats.Repaint();
+        SpoolList.Repaint();
+        Queue.Repaint();
+        Tools.Reload();
+        ShowAttention();
+    }
+
+    /// <summary>The warnings picked in Settings changed.</summary>
+    public void WarningsChanged() => ShowAttention();
 
     /// <summary>A care job was marked done: its item leaves the bar straight away.</summary>
     public void CareChanged() => ShowAttention();
@@ -415,31 +440,25 @@ public partial class MainWindow : Window
 
     // ---- alerts: the bell between Claude and ? --------------------------------------------------
 
-    static readonly System.Windows.Media.Brush AlertRed = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xD1, 0x34, 0x38));
+    static System.Windows.Media.Brush AlertRed => (System.Windows.Media.Brush)Application.Current.FindResource("LookBadBrush");
 
-    /// <summary>Red with a count while alerts came in that haven't been looked at; a plain button like ? otherwise.</summary>
+    /// <summary>A number while something is new or needs you, in red when a printer has trouble; just the word otherwise.</summary>
     void ShowAlerts()
     {
-        var n = AlertLog.Unseen;
-        if (n > 0)
+        var unseen = AlertLog.Unseen;
+        var warnings = App.Settings.Warnings.Bar ? 0 : _attention.Count;
+        var n = unseen + warnings;
+        AlertsBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AlertsCount.Text = n > 9 ? "9+" : n.ToString();
+        AlertsBadge.SetResourceReference(Border.BackgroundProperty, AlertLog.Items.Take(unseen).Any(a => Bad(a.Kind)) ? "LookBadBrush" : "AccentFillColorDefaultBrush");
+        AlertsButton.ToolTip = n == 0 ? "Alerts" : string.Join(", ", new[]
         {
-            AlertsButton.Background = AlertRed;
-            AlertsButton.BorderBrush = AlertRed;
-            AlertsIcon.Foreground = System.Windows.Media.Brushes.White;
-            AlertsCount.Text = n > 9 ? "9+" : n.ToString();
-            AlertsCount.Visibility = Visibility.Visible;
-            AlertsButton.ToolTip = $"{n} new alert{(n == 1 ? "" : "s")}";
-        }
-        else
-        {
-            AlertsButton.ClearValue(BackgroundProperty);
-            AlertsButton.ClearValue(BorderBrushProperty);
-            AlertsIcon.ClearValue(TextBlock.ForegroundProperty);
-            AlertsCount.Visibility = Visibility.Collapsed;
-            AlertsButton.ToolTip = AlertLog.Items.Count > 0 ? "Alerts" : "Alerts (none lately)";
-        }
+            unseen > 0 ? $"{unseen} new alert{(unseen == 1 ? "" : "s")}" : "", warnings > 0 ? $"{warnings} thing{(warnings == 1 ? "" : "s")} to look at" : "",
+        }.Where(x => x.Length > 0));
         if (AlertsPopup.IsOpen) FillAlerts();
     }
+
+    static bool Bad(AlertKind k) => k is AlertKind.Failed or AlertKind.Problem or AlertKind.Offline or AlertKind.Paused;
 
     void Alerts_Click(object sender, RoutedEventArgs e)
     {
@@ -453,6 +472,16 @@ public partial class MainWindow : Window
     void FillAlerts()
     {
         AlertsList.Children.Clear();
+        if (_attention.Count > 0 && !App.Settings.Warnings.Bar)
+        {
+            var box = new StackPanel { Margin = new Thickness(14, 0, 14, 10) };
+            foreach (var (text, go) in _attention) box.Children.Add(AttentionButton(text, go));
+            var hide = new Button { Content = "Hide these", Style = (Style)FindResource("WordButton"), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+                                    ToolTip = "They come back if they happen again. Pick which ones you get in Settings, Notifications." };
+            hide.Click += AttentionClose_Click;
+            box.Children.Add(hide);
+            AlertsList.Children.Add(box);
+        }
         AlertsClearButton.Visibility = AlertLog.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (AlertLog.Items.Count == 0)
         {
@@ -467,7 +496,7 @@ public partial class MainWindow : Window
         for (var i = 0; i < AlertLog.Items.Count; i++)
         {
             var a = AlertLog.Items[i];
-            var bad = a.Kind is AlertKind.Failed or AlertKind.Problem or AlertKind.Offline or AlertKind.Paused;
+            var bad = Bad(a.Kind);
             var row = new DockPanel { Margin = new Thickness(0) };
             // New ones get a coloured bar on the left; problems in red.
             row.Children.Add(new Border
@@ -484,7 +513,7 @@ public partial class MainWindow : Window
                 {
                     img.BeginInit(); img.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
                     img.UriSource = new Uri(path); img.DecodePixelWidth = 160; img.EndInit(); img.Freeze();
-                    var pic = new Border { Width = 80, Height = 45, CornerRadius = new CornerRadius(4), Margin = new Thickness(8, 2, 0, 2),
+                    var pic = new Border { Width = 80, Height = 45, CornerRadius = new CornerRadius(2), Margin = new Thickness(8, 2, 0, 2),
                                            Background = System.Windows.Media.Brushes.Black, ClipToBounds = true,
                                            Child = new Image { Source = img, Stretch = System.Windows.Media.Stretch.UniformToFill } };
                     DockPanel.SetDock(pic, Dock.Right);
@@ -498,8 +527,8 @@ public partial class MainWindow : Window
                 Text = a.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
                 Foreground = bad ? AlertRed : (System.Windows.Media.Brush)FindResource("TextFillColorPrimaryBrush"),
             });
-            if (a.Body.Length > 0) text.Children.Add(new TextBlock { Text = a.Body, TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 1, 0, 0) });
-            text.Children.Add(new TextBlock { Text = $"{a.Printer}  ·  {When(a.At)}", Style = (Style)FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0) });
+            if (a.Body.Length > 0) text.Children.Add(new TextBlock { Text = a.Body, TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = (System.Windows.Media.Brush)FindResource("TextFillColorPrimaryBrush"), Margin = new Thickness(0, 1, 0, 0) });
+            text.Children.Add(new TextBlock { Text = $"{a.Printer}, {When(a.At)}", Style = (Style)FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0) });
             row.Children.Add(text);
 
             var item = new Button
@@ -646,7 +675,7 @@ public partial class MainWindow : Window
     void ShowQueueCount()
     {
         var n = App.QueueCount;
-        QueueBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        QueueCountText.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         QueueCountText.Text = n.ToString();
         System.Windows.Automation.AutomationProperties.SetName(QueueTab, n > 0 ? $"Queue view, {n} waiting" : "Queue view");
     }
@@ -654,7 +683,6 @@ public partial class MainWindow : Window
     // ---- the top bar in a narrow window --------------------------------------------------------
 
     bool _barQueued;
-    double _tabNames;    // how much the tabs' names add to their icons, as last measured with the names showing
 
     void FitTopBarSoon()
     {
@@ -663,36 +691,22 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitTopBar);
     }
 
-    IEnumerable<TextBlock> TabNames() =>
-        TabsBar.Children.OfType<RadioButton>().Append<System.Windows.Controls.Primitives.ToggleButton>(ClaudeToggle)
-            .Select(b => ((StackPanel)b.Content).Children.OfType<TextBlock>().ElementAt(1));
-
-    /// <summary>Everything in one row with the tabs' names; else the counts go, then the names; else the buttons get their own row.</summary>
+    /// <summary>Tabs and words in one row; tighter when that is too wide; else the words get their own row under the tabs.</summary>
     void FitTopBar()
     {
         _barQueued = false;
         var room = TopBar.ActualWidth;
         if (room <= 0) return;
-        var shown = ClaudeToggle.Visibility == Visibility.Visible;
-        var named = TabNames().First().Visibility == Visibility.Visible;
-        if (named) _tabNames = TabNames().Where((_, i) => i < TabsBar.Children.Count ? TabsBar.Children[i].Visibility == Visibility.Visible : shown).Sum(n => n.DesiredSize.Width + 8);
-        var summary = SummaryText.Visibility == Visibility.Visible ? SummaryText.DesiredSize.Width : 0;
-        if (summary > 0) _summaryWidth = summary;
-        var icons = BarFit.Width(TabsBar) + BarFit.Width(ActionsBar) - summary - (named ? _tabNames : 0);
-        var names = icons + _tabNames + 12 <= room;
-        var counts = names && icons + _tabNames + _summaryWidth + 24 <= room;
-        foreach (var n in TabNames())
-        {
-            n.Visibility = names ? Visibility.Visible : Visibility.Collapsed;
-            if (((StackPanel)n.Parent).Children[0] is TextBlock icon) icon.Margin = new Thickness(0, 2, names ? 8 : 0, 0);
-        }
-        SummaryText.Visibility = counts ? Visibility.Visible : Visibility.Collapsed;
-        var below = !names && icons > room;
+        var tabs = TabsBar.Children.OfType<RadioButton>().ToList();
+        var shown = tabs.Count(x => x.Visibility == Visibility.Visible);
+        var gap = tabs[0].Margin.Right;
+        var bare = BarFit.Width(TabsBar) + BarFit.Width(ActionsBar) + 20 - gap * shown;
+        var want = bare + 30 * shown <= room ? 30 : bare + 16 * shown <= room ? 16 : 22;
+        if (gap != want) foreach (var x in tabs) x.Margin = new Thickness(0, 0, want, 0);
+        var below = bare + want * shown > room;
         DockPanel.SetDock(ActionsBar, below ? Dock.Bottom : Dock.Right);
-        ActionsBar.Margin = below ? new Thickness(-8, 6, 0, 0) : default;
+        ActionsBar.Margin = below ? new Thickness(0, 2, 0, 8) : default;
     }
-
-    double _summaryWidth;
 
     void UpdateCameraVisibility()
     {
@@ -965,6 +979,6 @@ public partial class MainWindow : Window
         var parts = new List<string> { $"{online} of {_printers.Count} online" };
         if (printing > 0) parts.Add($"{printing} printing");
         if (paused > 0) parts.Add($"{paused} paused");
-        SummaryText.Text = _printers.Count == 0 ? "" : string.Join("  ·  ", parts);
+        PrintersTab.ToolTip = _printers.Count == 0 ? "Printers" : string.Join(", ", parts);
     }
 }

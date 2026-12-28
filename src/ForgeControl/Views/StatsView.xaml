@@ -7,14 +7,15 @@
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="Padding" Value="18,14"/>
             <Setter Property="Margin" Value="8"/>
         </Style>
         <Style x:Key="TileValue" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="30"/>
+            <Setter Property="FontSize" Value="52"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,4,0,2"/>
+            <Setter Property="FontStretch" Value="Condensed"/>
+            <Setter Property="Margin" Value="0,-4,0,-2"/>
         </Style>
         <Style x:Key="ColHead" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
             <Setter Property="Margin" Value="0,0,0,6"/>
@@ -22,11 +23,11 @@
     </UserControl.Resources>
 
     <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="22,4,22,8">
-            <RadioButton x:Name="NumbersPage" Content="Numbers" GroupName="StatsPage" IsChecked="True" Margin="0,0,18,0" Checked="Page_Changed"/>
-            <RadioButton x:Name="JournalPage" Content="Journal" GroupName="StatsPage" Margin="0,0,18,0" Checked="Page_Changed"
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="24,18,24,10">
+            <RadioButton x:Name="NumbersPage" Style="{StaticResource Segment}" Content="Numbers" GroupName="StatsPage" IsChecked="True" Checked="Page_Changed"/>
+            <RadioButton x:Name="JournalPage" Style="{StaticResource Segment}" Content="Journal" GroupName="StatsPage" Checked="Page_Changed"
                          ToolTip="Every print with its picture, its settings and your thumb"/>
-            <RadioButton x:Name="CarePage" GroupName="StatsPage" Checked="Page_Changed" ToolTip="What each printer needs cleaned, greased or swapped">
+            <RadioButton x:Name="CarePage" Style="{StaticResource Segment}" GroupName="StatsPage" Checked="Page_Changed" ToolTip="What each printer needs cleaned, greased or swapped">
                 <TextBlock x:Name="CareTitle" Text="Printer care"/>
             </RadioButton>
         </StackPanel>
@@ -34,7 +35,7 @@
         <v:JournalView x:Name="Journal" Visibility="Collapsed"/>
         <v:CareView x:Name="Care" Visibility="Collapsed"/>
     <ScrollViewer x:Name="Numbers" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="14,0,14,14">
+        <StackPanel Margin="16,0,16,14">
             <!-- Range and refresh -->
             <!-- Same toolbar layout as the Gallery: what you're looking at on the left, actions on the right -->
             <DockPanel Margin="8,4,8,4">
@@ -42,42 +43,42 @@
                         AutomationProperties.Name="Refresh stats">
                     <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;"/>
                 </Button>
-                <ComboBox x:Name="RangeBox" DockPanel.Dock="Left" Width="170" Margin="0,0,12,0" SelectionChanged="Range_Changed"
-                          AutomationProperties.Name="Time range" ToolTip="Time range">
-                    <ComboBoxItem Tag="30" Content="Last 30 days"/>
-                    <ComboBoxItem Tag="90" Content="Last 90 days" IsSelected="True"/>
-                    <ComboBoxItem Tag="365" Content="Last 12 months"/>
-                    <ComboBoxItem Tag="0" Content="All time"/>
-                </ComboBox>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <RadioButton Style="{StaticResource Segment}" Tag="30" Content="30 days" GroupName="StatsRange" Checked="Range_Changed"/>
+                    <RadioButton Style="{StaticResource Segment}" Tag="90" Content="90 days" GroupName="StatsRange" IsChecked="True" Checked="Range_Changed"/>
+                    <RadioButton Style="{StaticResource Segment}" Tag="365" Content="A year" GroupName="StatsRange" Checked="Range_Changed"/>
+                    <RadioButton Style="{StaticResource Segment}" Tag="0" Content="All" GroupName="StatsRange" Checked="Range_Changed"/>
+                </StackPanel>
+                <TextBlock x:Name="RangeTitle" DockPanel.Dock="Left" Text="Last 90 days" Style="{StaticResource PageHead}" Margin="0,0,18,0"/>
                 <TextBlock x:Name="StatusText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="None"/>
             </DockPanel>
 
             <!-- Headline numbers -->
-            <UniformGrid x:Name="Tiles" Columns="4" Margin="0,4,0,0">
-                <Border Style="{StaticResource Card}">
+            <UniformGrid x:Name="Tiles" Columns="4" Margin="8,8,8,8">
+                <Border Style="{StaticResource Card}" Margin="0,0,-1,-1" CornerRadius="0" Padding="24,18">
                     <StackPanel>
-                        <TextBlock Text="Prints" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="prints" FontSize="17" FontWeight="SemiBold"/>
                         <TextBlock x:Name="PrintsValue" Text="—" Style="{StaticResource TileValue}"/>
                         <TextBlock x:Name="PrintsSub" Style="{StaticResource Caption}"/>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource Card}">
+                <Border Style="{StaticResource Card}" Margin="0,0,-1,-1" CornerRadius="0" Padding="24,18">
                     <StackPanel>
-                        <TextBlock Text="Hours printing" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="hours printing" FontSize="17" FontWeight="SemiBold"/>
                         <TextBlock x:Name="HoursValue" Text="—" Style="{StaticResource TileValue}"/>
                         <TextBlock x:Name="HoursSub" Style="{StaticResource Caption}"/>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource Card}">
+                <Border Style="{StaticResource Card}" Margin="0,0,-1,-1" CornerRadius="0" Padding="24,18">
                     <StackPanel>
-                        <TextBlock Text="Filament used" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="of filament" FontSize="17" FontWeight="SemiBold"/>
                         <TextBlock x:Name="FilamentValue" Text="—" Style="{StaticResource TileValue}"/>
                         <TextBlock x:Name="FilamentSub" Style="{StaticResource Caption}"/>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource Card}">
+                <Border Style="{StaticResource Card}" Margin="0,0,-1,-1" CornerRadius="0" Padding="24,18">
                     <StackPanel>
-                        <TextBlock Text="Finished" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="finished" FontSize="17" FontWeight="SemiBold"/>
                         <TextBlock x:Name="FinishedValue" Text="—" Style="{StaticResource TileValue}"/>
                         <TextBlock x:Name="FinishedSub" Style="{StaticResource Caption}"/>
                     </StackPanel>
@@ -91,7 +92,7 @@
                         <ToggleButton x:Name="TableToggle" DockPanel.Dock="Right" Content="Show numbers" Padding="10,3"
                                       Checked="TableToggle_Changed" Unchecked="TableToggle_Changed"/>
                         <WrapPanel x:Name="Legend" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                        <TextBlock x:Name="ChartTitle" Text="Hours printing" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ChartTitle" Text="Hours printing" Style="{StaticResource PartHead}" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Canvas x:Name="Chart" Height="240" ClipToBounds="False" SizeChanged="Chart_SizeChanged" Background="Transparent"/>
                     <ItemsControl x:Name="ChartTable" Visibility="Collapsed" Margin="0,10,0,0"/>
@@ -102,14 +103,14 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
-                        <ComboBox x:Name="HumidityRange" DockPanel.Dock="Right" Width="120" SelectionChanged="HumidityRange_Changed"
+                        <ComboBox x:Name="HumidityRange" DockPanel.Dock="Right" Width="150" SelectionChanged="HumidityRange_Changed"
                                   AutomationProperties.Name="Humidity range">
                             <ComboBoxItem Content="Last 24 hours" Tag="1"/>
                             <ComboBoxItem Content="Last 7 days" Tag="7" IsSelected="True"/>
                             <ComboBoxItem Content="Last 30 days" Tag="30"/>
                         </ComboBox>
                         <WrapPanel x:Name="HumidityLegend" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                        <TextBlock Text="ACE humidity" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="ACE humidity" Style="{StaticResource PartHead}" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Canvas x:Name="HumidityChart" Height="200" ClipToBounds="False" SizeChanged="HumidityChart_SizeChanged" Background="Transparent"/>
                     <TextBlock x:Name="HumidityNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
@@ -119,7 +120,7 @@
             <!-- Per printer -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="By printer" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <TextBlock Text="By printer" Style="{StaticResource PartHead}" Margin="0,0,0,10"/>
                     <Grid x:Name="PrinterTable"/>
                 </StackPanel>
             </Border>
@@ -127,7 +128,7 @@
             <!-- Gallery projects -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="Most printed Library projects" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <TextBlock Text="Most printed Library projects" Style="{StaticResource PartHead}" Margin="0,0,0,10"/>
                     <Grid x:Name="ProjectTable"/>
                     <TextBlock x:Name="ProjectsEmpty" Style="{StaticResource Caption}" Visibility="Collapsed"
                                Text="No Library projects were printed in this range."/>

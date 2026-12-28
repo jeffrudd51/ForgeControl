@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Licenses" Width="920" Height="700" MinWidth="460" MinHeight="520"
-        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico" ShowInTaskbar="False">
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico" ShowInTaskbar="False">
     <DockPanel Margin="24,20,24,18">
         <StackPanel DockPanel.Dock="Top">
-            <TextBlock Text="Licenses" FontSize="24" FontWeight="SemiBold"/>
+            <TextBlock Text="Licenses" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
             <TextBlock TextWrapping="Wrap" Margin="0,8,0,12"
                        Text="ForgeControl and ForgeControl Slicer are free, open-source software under the GNU Affero General Public License, version 3. You may use, share and change them; if you share a changed version, share its source code too. There is no warranty."/>
             <WrapPanel Margin="0,0,0,8">

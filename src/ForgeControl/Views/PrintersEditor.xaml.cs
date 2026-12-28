@@ -76,6 +76,7 @@ public partial class PrintersEditor : UserControl
                 MoonrakerPort = PrinterKind.IsKobra(kind) ? 7125 : keep?.MoonrakerPort ?? 7125,
                 WebPort = PrinterKind.IsKobra(kind) ? 80 : keep?.WebPort ?? 80,
                 PhotoFolder = keep?.PhotoFolder,
+                UsbCamera = keep?.UsbCamera ?? false, SmallPicture = keep?.SmallPicture ?? false, SmallCorner = keep?.SmallCorner ?? 2,
                 PlugHost = keep?.PlugHost,
             });
         }

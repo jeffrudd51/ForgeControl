@@ -36,6 +36,9 @@ public partial class SettingsWindow : Window
         QuietStartBox.ItemsSource = times;
         QuietEndBox.ItemsSource = times;
         DataContext = settings.Notifications;
+        WarningsPanel.DataContext = settings.Warnings;
+        (settings.Warnings.Bar ? WarnBarBox : WarnCountBox).IsChecked = true;
+        (settings.Look switch { Look.Dark => LookDark, Look.Light => LookLight, _ => LookSystem }).IsChecked = true;
 
         CloseToTrayBox.IsChecked = settings.CloseToTray;
         TrashPhotosBox.IsChecked = settings.TrashPhotosAfterSuccess;
@@ -90,6 +93,34 @@ public partial class SettingsWindow : Window
         Closed += (_, _) => { App.RoleChanged -= ShowRole; App.RoleChanged -= ShowUpdates; UpdateFeed.Checked -= ShowUpdates; App.UpdateChanged -= OnUpdateChanged; Apply(); };
     }
 
+    // ---- the look, and what counts as a warning ------------------------------------------------
+
+    void Look_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string mode }) return;
+        _settings.Look = mode;
+        _settings.Save();
+        Look.Apply(mode);
+    }
+
+    void Warning_Click(object sender, RoutedEventArgs e) => WarningsPicked();
+
+    void WarningsOff_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.Warnings.AllOff();
+        WarningsPanel.DataContext = null;   // plain settings: they don't say when they change
+        WarningsPanel.DataContext = _settings.Warnings;
+        WarningsPicked();
+    }
+
+    void WarnShow_Click(object sender, RoutedEventArgs e) { _settings.Warnings.Bar = WarnBarBox.IsChecked == true; WarningsPicked(); }
+
+    void WarningsPicked()
+    {
+        _settings.Save();
+        (Application.Current.MainWindow as MainWindow)?.WarningsChanged();
+    }
+
     // ---- the printer cards' size ---------------------------------------------------------------
 
     internal const string OwnCardSize = "own";
@@ -109,20 +140,21 @@ public partial class SettingsWindow : Window
 
     // ---- pages -------------------------------------------------------------------------------
 
-    sealed record PageItem(string Title, string Icon, FrameworkElement Panel);
+    sealed record PageItem(string Title, FrameworkElement Panel);
     static int _lastPage;   // reopening Settings shows the page you were on
 
     void BuildPages()
     {
         var pages = new List<PageItem>
         {
-            new("Notifications", "", NotificationsPage),
-            new("Printers & Library", "", PrintersPage),
-            new("Server & clients", "", ServerPage),
-            new("Claude", "", ClaudePage),
-            new("Startup & updates", "", AppPage),
-            new("Diagnostics", "", DiagnosticsPage),
-            new("Help", "", HelpPage),
+            new("Notifications", NotificationsPage),
+            new("Look", LookPage),
+            new("Printers & Library", PrintersPage),
+            new("Server & clients", ServerPage),
+            new("Claude", ClaudePage),
+            new("Startup & updates", AppPage),
+            new("Diagnostics", DiagnosticsPage),
+            new("Help", HelpPage),
         };
         PageList.ItemsSource = pages;
         PageList.SelectedIndex = Math.Clamp(_lastPage, 0, pages.Count - 1);
@@ -136,9 +168,9 @@ public partial class SettingsWindow : Window
     /// <summary>Opens Settings on its Help page.</summary>
     public static void OpenHelp(Window owner, AppSettings settings, IReadOnlyList<PrinterViewModel> printers, Notifier notifier)
     {
-        _lastPage = 6;
+        _lastPage = 7;
         Open(owner, settings, printers, notifier);
-        if (_open != null) _open.PageList.SelectedIndex = 6;
+        if (_open != null) _open.PageList.SelectedIndex = 7;
     }
 
     readonly List<(Border Card, string Text)> _helpCards = [];
@@ -198,9 +230,9 @@ public partial class SettingsWindow : Window
     /// <summary>Opens Settings on its Diagnostics page (e.g. from a problem notice).</summary>
     public static void OpenDiagnostics(Window owner, AppSettings settings, IReadOnlyList<PrinterViewModel> printers, Notifier notifier)
     {
-        _lastPage = 5;
+        _lastPage = 6;
         Open(owner, settings, printers, notifier);
-        if (_open != null) _open.PageList.SelectedIndex = 5;
+        if (_open != null) _open.PageList.SelectedIndex = 6;
     }
 
     // ---- diagnostics ------------------------------------------------------------------------

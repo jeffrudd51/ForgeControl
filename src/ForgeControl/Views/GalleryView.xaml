@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:s="clr-namespace:ForgeControl.Services"
              xmlns:v="clr-namespace:ForgeControl.Views">
-    <Grid Margin="22,4,22,14">
+    <Grid Margin="24,18,24,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -12,7 +12,7 @@
         </Grid.RowDefinitions>
 
         <!-- Select mode: what's ticked, and what to do with all of them -->
-        <Border x:Name="SelectBar" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,12" Padding="14,8" CornerRadius="6"
+        <Border x:Name="SelectBar" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,12" Padding="14,8" CornerRadius="3"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="1">
             <DockPanel>
@@ -39,7 +39,7 @@
         </Border>
 
         <!-- A new download to add: shown until it's added or set aside -->
-        <Border x:Name="DownloadBar" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,12" Padding="14,10" CornerRadius="6"
+        <Border x:Name="DownloadBar" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,12" Padding="14,10" CornerRadius="3"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="1">
             <DockPanel>
@@ -56,7 +56,7 @@
             </DockPanel>
         </Border>
 
-        <DockPanel x:Name="ToolBar" Margin="0,0,0,12">
+        <DockPanel x:Name="ToolBar" Margin="0,0,0,16">
             <WrapPanel x:Name="ToolBarButtons" DockPanel.Dock="Right">
             <Button Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
                     AutomationProperties.Name="Refresh library">
@@ -66,24 +66,26 @@
                           Checked="Select_Changed" Unchecked="Select_Changed"
                           ToolTip="Tick several projects, then put them in a collection at once (Ctrl+click a card also ticks it)"
                           AutomationProperties.Name="Select several">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE762;" Margin="0,2,6,0"/>
-                    <TextBlock Text="Select"/>
-                </StackPanel>
+                <TextBlock Text="Select"/>
             </ToggleButton>
             <Button x:Name="FolderButton" Click="OpenFolder_Click" Padding="12,5" Margin="8,0,0,0" ToolTip="Open the Library folder"
                     AutomationProperties.Name="Open the Library folder">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE838;" Margin="0,2,6,0"/>
-                    <TextBlock Text="Folder"/>
-                </StackPanel>
+                <TextBlock Text="Folder"/>
             </Button>
-            <Button Click="ImportFolder_Click" Padding="12,5" Margin="8,0,0,0"
-                    ToolTip="Import a folder and its subfolders: pick which projects to add; ones already in the Library are skipped"
-                    AutomationProperties.Name="Import folder">
+            <Button x:Name="ImportButton" Click="Import_Click" Padding="12,5" Margin="8,0,0,0"
+                    ToolTip="Bring files or a whole folder into the Library"
+                    AutomationProperties.Name="Import files or a folder">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem x:Name="ImportFilesItem" Header="Files…" Click="NewProject_Click"
+                                  ToolTip="One or several: sliced files, projects to convert for the U1, or shared ForgeControl projects"/>
+                        <MenuItem x:Name="ImportFolderItem" Header="A folder…" Click="ImportFolder_Click"
+                                  ToolTip="A folder and its subfolders: pick which projects to add; ones already in the Library are skipped"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B7;" Margin="0,2,6,0"/>
-                    <TextBlock Text="Import folder…"/>
+                    <TextBlock Text="Import"/>
+                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE70D;" FontSize="10" Margin="6,3,0,0"/>
                 </StackPanel>
             </Button>
             <Button x:Name="FindButton" Click="FindModels_Click" Padding="12,5" Margin="8,0,0,0"
@@ -98,7 +100,6 @@
                     </ContextMenu>
                 </Button.ContextMenu>
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE774;" Margin="0,2,6,0"/>
                     <TextBlock Text="Find models"/>
                     <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE70D;" FontSize="10" Margin="6,3,0,0"/>
                 </StackPanel>
@@ -106,10 +107,7 @@
             <Button Click="NewProject_Click" Padding="12,5" Margin="8,0,0,0"
                     Style="{DynamicResource AccentButtonStyle}" ToolTip="Make a project from sliced files (one or many plates)"
                     AutomationProperties.Name="New project">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE710;" Margin="0,2,6,0"/>
-                    <TextBlock Text="New project"/>
-                </StackPanel>
+                <TextBlock Text="New project"/>
             </Button>
             </WrapPanel>
             <Button x:Name="BackButton" DockPanel.Dock="Left" Click="Back_Click" Padding="10,5" Margin="0,0,8,0" Visibility="Collapsed"
@@ -119,6 +117,7 @@
                     <TextBlock Text="All projects"/>
                 </StackPanel>
             </Button>
+            <TextBlock x:Name="PageTitle" DockPanel.Dock="Left" Text="Library" Style="{StaticResource PageHead}" Margin="0,-4,18,0"/>
             <ComboBox x:Name="CollectionBox" DockPanel.Dock="Left" Width="190" Margin="0,0,10,0" SelectionChanged="Collection_Changed"
                       AutomationProperties.Name="Collection" ToolTip="Show one collection (right-click a card → Collections to put it in one, or Select to do several at once)"/>
             <ComboBox x:Name="SortBox" DockPanel.Dock="Left" Width="180" Margin="0,0,10,0" SelectionChanged="Sort_Changed"
@@ -141,10 +140,10 @@
 
         <ScrollViewer x:Name="Scroller" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <Grid>
-                <ItemsControl x:Name="Cards" Margin="-6,0">
+                <ItemsControl x:Name="Cards">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel/>
+                            <v:TilePanel Min="224" Gap="16"/>
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplateSelector>
@@ -152,43 +151,35 @@
                             <!-- A collection as a folder: up to four of its projects' pictures -->
                             <v:LibraryTemplateSelector.Folder>
                                 <DataTemplate>
-                                    <Button Style="{StaticResource TileButton}" Width="232" Margin="6" Click="Folder_Click"
+                                    <Button Style="{StaticResource PictureTile}" Click="Folder_Click"
                                             AutomationProperties.Name="{Binding Name, StringFormat='{}{0} collection'}" ToolTip="Open this collection">
-                                        <StackPanel Margin="12">
-                                            <Grid Height="200">
-                                                <!-- The folder's tab -->
-                                                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Width="86" Height="18" CornerRadius="6,6,0,0"
-                                                        Background="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.55"/>
-                                                <Border Margin="0,12,0,0" CornerRadius="0,6,6,6" Padding="6"
-                                                        Background="{DynamicResource SubtleFillColorTertiaryBrush}"
-                                                        BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="0,3,0,0">
-                                                    <ItemsControl ItemsSource="{Binding Preview}">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate><UniformGrid Columns="2" Rows="2"/></ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Border Margin="3" CornerRadius="4" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                                                                    <Image Source="{Binding Cover}" Stretch="Uniform" Margin="4"/>
-                                                                </Border>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </Border>
-                                            </Grid>
-                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B7;" Margin="0,3,8,0"
-                                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" MaxWidth="180"/>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Bottom" Margin="14,11,14,14">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="17" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Sub}" Style="{StaticResource Caption}" FontSize="14" Margin="0,1,0,0"/>
                                             </StackPanel>
-                                            <TextBlock Text="{Binding Sub}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
-                                        </StackPanel>
+                                            <Rectangle DockPanel.Dock="Bottom" Height="9" Fill="{DynamicResource ControlStrokeColorDefaultBrush}"/>
+                                            <Border Height="228" Background="{DynamicResource LookTopBrush}" Padding="20,24">
+                                                <ItemsControl ItemsSource="{Binding Preview}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><UniformGrid Columns="2" Rows="2"/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Margin="3" CornerRadius="2" Background="{DynamicResource PictureBackBrush}">
+                                                                <Image Source="{Binding Cover}" Stretch="Uniform" Margin="4"/>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Border>
+                                        </DockPanel>
                                     </Button>
                                 </DataTemplate>
                             </v:LibraryTemplateSelector.Folder>
                             <v:LibraryTemplateSelector.Project>
                         <DataTemplate>
-                            <Button Style="{StaticResource TileButton}" Width="232" Margin="6" Click="Card_Click"
+                            <Button Style="{StaticResource PictureTile}" Click="Card_Click"
                                     AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Tip}">
                                 <Button.ContextMenu>
                                     <ContextMenu>
@@ -206,64 +197,40 @@
                                         <MenuItem Header="Delete…" Click="Delete_Click"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>
-                                <StackPanel Margin="12">
-                                    <Grid Height="200">
-                                        <!-- Multi-plate projects: a little stack of plates behind the picture -->
-                                        <Border Margin="14,0,0,14" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                                Visibility="{Binding IsMulti, Converter={StaticResource BoolToVis}}"/>
-                                        <Border Margin="7,0,7,7" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                                Visibility="{Binding IsMulti, Converter={StaticResource BoolToVis}}"/>
-                                        <Border x:Name="Front" CornerRadius="6" Background="{DynamicResource SubtleFillColorTertiaryBrush}">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsMulti}" Value="True">
-                                                            <Setter Property="Margin" Value="0,14,14,0"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
-                                            <Image Source="{Binding Cover}" Stretch="Uniform" Margin="8"/>
-                                        </Border>
-                                        <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" CornerRadius="4" Padding="7,2"
-                                                Background="#CC000000" Visibility="{Binding IsMulti, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock Text="{Binding PlatesBadge}" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
-                                        </Border>
-                                        <!-- Ticked in select mode: an accent frame and a check -->
-                                        <Border CornerRadius="6" BorderThickness="3" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Bottom" Margin="14,11,14,14">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="17" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Sub}" Style="{StaticResource Caption}" FontSize="14" Margin="0,1,0,0"/>
+                                        <TextBlock Text="{Binding RatingText}" Foreground="{DynamicResource LookWarnBrush}" FontWeight="SemiBold" Margin="0,4,0,0"
+                                                   Visibility="{Binding RatingVisibility}" ToolTip="Your rating of its latest rated print"/>
+                                        <TextBlock Text="Fix in the slicer" ToolTip="{Binding Project.ToFix}" Foreground="{DynamicResource LookWarnBrush}" FontWeight="SemiBold"
+                                                   Margin="0,4,0,0" Visibility="{Binding FixVisibility}"/>
+                                        <Button Content="Print again" Click="Again_Click" HorizontalAlignment="Stretch" Padding="8,5" Margin="0,9,0,0"
+                                                Visibility="{Binding AgainVisibility}" ToolTip="With the settings it last printed with: pick the printer, and the toolheads if its filaments don't match"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='Print {0} again'}"/>
+                                    </StackPanel>
+                                    <!-- The project's filament colors, as a stripe -->
+                                    <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Dots}" Height="9" Background="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate><Rectangle Height="9" Fill="{Binding}"/></DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid Height="228" Background="{DynamicResource PictureBackBrush}">
+                                        <Image Source="{Binding Cover}" Stretch="Uniform" Margin="12"/>
+                                        <!-- Ticked in select mode: a frame and a check -->
+                                        <Border BorderThickness="3" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
                                                 Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}"/>
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Width="26" Height="26" CornerRadius="13"
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Width="28" Height="28" CornerRadius="2"
                                                 Background="{DynamicResource AccentFillColorDefaultBrush}"
                                                 Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE73E;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE73E;" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
                                         </Border>
                                     </Grid>
-                                    <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis">
-                                        <Run Text="{Binding Number, Mode=OneWay}" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}"/>
-                                    </TextBlock>
-                                    <TextBlock Text="{Binding Sub}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
-                                    <TextBlock Text="{Binding RatingText}" Foreground="#FFF2A900" FontWeight="SemiBold" FontSize="13" Margin="0,4,0,0"
-                                               Visibility="{Binding RatingVisibility}" ToolTip="Your rating of its latest rated print"/>
-                                    <TextBlock Text="Fix in the slicer" ToolTip="{Binding Project.ToFix}" Foreground="#FFF2A900" FontSize="12" FontWeight="SemiBold"
-                                               Margin="0,4,0,0" Visibility="{Binding FixVisibility}"/>
-                                    <Button Content="Print again" Click="Again_Click" HorizontalAlignment="Stretch" Padding="8,4" Margin="0,8,0,0"
-                                            Visibility="{Binding AgainVisibility}" ToolTip="With the settings it last printed with: pick the printer, and the toolheads if its filaments don't match"
-                                            AutomationProperties.Name="{Binding Name, StringFormat='Print {0} again'}"/>
-                                    <!-- The project's filament colors -->
-                                    <ItemsControl ItemsSource="{Binding Dots}" Margin="0,8,0,0">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Ellipse Width="14" Height="14" Margin="0,0,4,2" Fill="{Binding}" Stroke="#60808080"/>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
+                                </DockPanel>
                             </Button>
                         </DataTemplate>
                             </v:LibraryTemplateSelector.Project>

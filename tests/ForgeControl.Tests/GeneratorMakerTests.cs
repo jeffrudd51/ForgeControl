@@ -34,7 +34,7 @@ public class GeneratorMakerTests
     {
         Exception? failed = null;
         var madeParts = new List<string>();
-        var thread = new Thread(() =>
+        PrinterCardUiTests.UiHost.RunWaiting(() =>
         {
             try
             {
@@ -63,10 +63,7 @@ public class GeneratorMakerTests
                 }
             }
             catch (Exception e) { failed = e; }
-        }) { IsBackground = true, Name = "maker test" };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        if (!thread.Join(TimeSpan.FromMinutes(3))) throw new XunitException("The makers did not finish in three minutes.");
+        });
         if (failed != null) throw new XunitException("A maker failed with its default rows: " + failed);
         // The makers that need nothing but their defaults made parts: every other kind says what it needs first.
         Assert.Equal(Enum.GetValues<GeneratorKind>().Count(k => NeedFirst(k) == null), madeParts.Count);

@@ -9,7 +9,8 @@ using ForgeControl.ViewModels;
 
 namespace ForgeControl.Views;
 
-/// <summary>An ACE unit's dryer: start/stop a run, and the auto-dry (humidity) settings. MultiACE's own commands.</summary>
+/// <summary>An ACE unit's dryer: start/stop a run, and the auto-dry (humidity) settings, with MultiACE's own commands. On a U1
+/// also a spool on the bed (<see cref="BedDryer"/>), which is all there is without an ACE (ace -1).</summary>
 public partial class DryerWindow : Window
 {
     static readonly Dictionary<(PrinterViewModel, int), DryerWindow> OpenWindows = new();
@@ -39,13 +40,19 @@ public partial class DryerWindow : Window
         w.Show();
     }
 
-    DryerWindow(PrinterViewModel p, int ace)
+    internal DryerWindow(PrinterViewModel p, int ace)
     {
         InitializeComponent();
         WindowHelper.KeepOwnerInFront(this);
         _p = p;
         _ace = ace;
-        Title = $"{p.Name} · ACE dryer";
+        Title = $"{p.Name} · {(ace < 0 ? "dry a spool" : "ACE dryer")}";
+        AcePart.Visibility = ace < 0 ? Visibility.Collapsed : Visibility.Visible;
+        BedPart.Visibility = p.IsU1 ? Visibility.Visible : Visibility.Collapsed;
+        BedTemp.ItemsSource = BedTemps.Select(t => $"{t} °C").ToList();
+        BedHours.ItemsSource = BedHourChoices.Select(h => $"{h} h").ToList();
+        BedMaterial.ItemsSource = new[] { "PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC", "PVA" };
+        BedMaterial.SelectedIndex = 0;
 
         TempBox.ItemsSource = Temps.Select(t => $"{t} °C").ToList();
         HoursBox.ItemsSource = Hours.Select(h => $"{h} h").ToList();
@@ -59,12 +66,60 @@ public partial class DryerWindow : Window
 
     static int Nearest(int[] list, int v) => list.OrderBy(x => Math.Abs(x - v)).First();
 
+    static readonly int[] BedTemps = { 35, 40, 45, 50, 55, 60, 65, 70 }, BedHourChoices = { 2, 4, 6, 8, 10, 12 };
+
+    /// <summary>A filament fills in how to dry it on a bed.</summary>
+    void BedMaterial_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (BedMaterial.SelectedItem is not string m) return;
+        var (temp, hours) = BedDryer.Advise(m);
+        BedTemp.SelectedIndex = Array.IndexOf(BedTemps, Nearest(BedTemps, temp));
+        BedHours.SelectedIndex = Array.IndexOf(BedHourChoices, Nearest(BedHourChoices, hours));
+    }
+
+    void BedReady_Click(object sender, RoutedEventArgs e) => RefreshBed();
+
+    void RefreshBed()
+    {
+        var on = _p.BedDrying;
+        BedState.Text = _p.BedDryText;
+        BedState.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        BedSetup.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        BedGo.Content = on ? "Stop drying" : "Heat the bed";
+        BedGo.IsEnabled = !_busy && (on || (_p.CanStartPrint && BedReady.IsChecked == true));
+    }
+
+    async void BedGo_Click(object sender, RoutedEventArgs e)
+    {
+        var on = _p.BedDrying;
+        var (temp, hours) = on ? (0, 0) : (BedTemps[Math.Max(0, BedTemp.SelectedIndex)], BedHourChoices[Math.Max(0, BedHours.SelectedIndex)]);
+        _busy = true; Refresh(false);
+        try
+        {
+            if (App.Settings.IsClient)
+            {
+                if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.88"))
+                    throw new InvalidOperationException($"{App.Settings.HubName ?? "The server"} runs an older ForgeControl that can't do this. Update it first.");
+                await HubClient.BedDryAsync(_p.Name, temp, hours);
+                App.SyncPendingSoon();
+            }
+            else if (on) await App.BedDry.StopAsync(_p.Name);
+            else await App.BedDry.StartAsync(_p.Name, temp, hours);
+            BedReady.IsChecked = false;
+            Status(on ? "Stopped: the bed is off." : $"The bed heats to {temp} °C for {hours} h.");
+        }
+        catch (Exception ex) { Status("Bed: " + PlainError.Text(ex), true); }
+        finally { _busy = false; Refresh(false); }
+    }
+
     void OnChanged() => Refresh(fillFields: false);
 
     JsonObject? Unit => (_p.Ace?["aces"] as JsonArray)?.ElementAtOrDefault(_ace) as JsonObject;
 
     void Refresh(bool fillFields)
     {
+        RefreshBed();
+        if (_ace < 0) { HeaderTitle.Text = _p.Name; return; }
         var u = Unit;
         var model = J.Str(u?["model"]) ?? "ACE";
         HeaderTitle.Text = $"{model}{((_p.Ace?["aces"] as JsonArray)?.Count > 1 ? $" #{_ace + 1}" : "")} · {_p.Name}";

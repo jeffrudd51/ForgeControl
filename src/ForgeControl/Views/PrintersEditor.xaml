@@ -5,14 +5,14 @@
         <Grid Margin="0,0,0,4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="2*"/>
-                <ColumnDefinition Width="3*"/>
+                <ColumnDefinition Width="3.6*"/>
                 <ColumnDefinition Width="2*"/>
                 <ColumnDefinition Width="Auto" SharedSizeGroup="TestCol"/>
                 <ColumnDefinition Width="Auto" SharedSizeGroup="RemoveCol"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="Name" Style="{StaticResource Caption}"/>
             <TextBlock Grid.Column="1" Text="Printer" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
-            <TextBlock Grid.Column="2" Text="IP address of the printer" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
+            <TextBlock Grid.Column="2" Text="Its IP address" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
         </Grid>
         <ItemsControl x:Name="Rows">
             <ItemsControl.ItemTemplate>
@@ -21,7 +21,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="2*"/>
-                                <ColumnDefinition Width="3*"/>
+                                <ColumnDefinition Width="3.6*"/>
                                 <ColumnDefinition Width="2*"/>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="TestCol"/>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="RemoveCol"/>

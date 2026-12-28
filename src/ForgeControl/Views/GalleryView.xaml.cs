@@ -29,7 +29,6 @@ public partial class GalleryView : UserControl
         public string Name => Project.Name.Length > 0 ? Project.Name : Project.FolderName;
         public string FolderName => Project.FolderName;
         public bool IsMulti => Project.Plates.Count > 1;
-        public string PlatesBadge => $"{Project.Plates.Count} plates";
         public string Sub { get; init; } = "";
         public List<Brush> Dots { get; init; } = new();
         /// <summary>Client: this card comes from the server (changes go through it).</summary>
@@ -64,6 +63,13 @@ public partial class GalleryView : UserControl
         public string Sub => Projects.Count == 1 ? "1 project" : $"{Projects.Count} projects";
     }
 
+    /// <summary>"#15, 2 plates, none printed": its number, then the rest.</summary>
+    static string Said(ProjectInfo p, string sub)
+    {
+        var s = sub.Replace(" · ", ", ").Replace($", {DateTime.Now.Year}", "").Replace(", 0 printed", ", none printed");
+        return $"#{p.Number}" + (s.Length > 0 ? ", " + char.ToLowerInvariant(s[0]) + s[1..] : "");
+    }
+
     static Brush Dot(FilamentInfo f) => (Brush?)Colors2.FromHex(f.Color) ?? Colors2.Gray;
 
     List<Card> _all = new();
@@ -72,7 +78,8 @@ public partial class GalleryView : UserControl
     {
         InitializeComponent();
         BarFit.Attach(ToolBar, ToolBarButtons, 580, Dock.Top);
-        ToolBar.SizeChanged += (_, e) => (CollectionBox.Width, SortBox.Width) = e.NewSize.Width < 560 ? (130, 130) : (190, 180);
+        ToolBar.SizeChanged += (_, e) => (CollectionBox.Width, SortBox.Width) = e.NewSize.Width < 560 ? (130, 130) : (180, 160);
+        ToolBar.SizeChanged += (_, e) => PageTitle.Visibility = e.NewSize.Width < 1240 ? Visibility.Collapsed : Visibility.Visible;
         DownloadWatcher.Pending.CollectionChanged += (_, _) => ShowDownload();
         ShowDownload();
     }
@@ -124,10 +131,15 @@ public partial class GalleryView : UserControl
         if (DownloadWatcher.Pending.FirstOrDefault() is { } file) DownloadWatcher.Done(file);
     }
 
-    void FindModels_Click(object sender, RoutedEventArgs e)
+    void FindModels_Click(object sender, RoutedEventArgs e) => DropDown(FindButton);
+
+    /// <summary>Files or a folder: Windows has a picker for each, and none for both.</summary>
+    void Import_Click(object sender, RoutedEventArgs e) => DropDown(ImportButton);
+
+    static void DropDown(Button button)
     {
-        if (FindButton.ContextMenu is not { } menu) return;
-        menu.PlacementTarget = FindButton;
+        if (button.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = button;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
     }
@@ -195,7 +207,7 @@ public partial class GalleryView : UserControl
         _all = projects.Select(p => new Card
         {
             Project = p,
-            Sub = Subtitle(p),
+            Sub = Said(p, Subtitle(p)),
             Dots = FilamentCheck.Union(p.Plates).Select(Dot).ToList(),
         }).ToList();
         Show();
@@ -229,7 +241,7 @@ public partial class GalleryView : UserControl
             return new Card
             {
                 Project = p, Remote = h,
-                Sub = Subtitle(p, h.Printing),
+                Sub = Said(p, Subtitle(p, h.Printing)),
                 Dots = FilamentCheck.Union(p.Plates).Select(Dot).ToList(),
             };
         }).ToList();

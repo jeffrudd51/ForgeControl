@@ -16,9 +16,9 @@ namespace ForgeControl.Views;
 public partial class StatsView : UserControl
 {
     // Categorical slots in fixed order (one per printer, in the order they're set up): the reference palette's
-    // light and dark steps. A 9th printer onwards shares the last slot's gray as "Other".
-    static readonly string[] SlotsLight = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
-    static readonly string[] SlotsDark = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"];
+    // light and dark steps: calm ones, so the orange of a running print stays the only bright thing. A 9th printer onwards shares the last slot's gray as "Other".
+    static readonly string[] SlotsLight = ["#1d2224", "#3f7488", "#9db4bd", "#a3683a", "#6d6a9c", "#5b7a55", "#97606b", "#7d8583"];
+    static readonly string[] SlotsDark = ["#eeeae0", "#7fa0ad", "#4d6872", "#c98d5e", "#9a93c4", "#8fae8b", "#c08d98", "#8f948f"];
 
     List<StatJob> _jobs = new();
     List<StatProject> _projects = new();
@@ -45,8 +45,8 @@ public partial class StatsView : UserControl
     }
 
     Brush Ink(string key) => (Brush)FindResource(key);
-    Brush Grid1 => Frozen(IsDark ? "#3a3a38" : "#e1e0d9");
-    Brush Baseline => Frozen(IsDark ? "#4a4a47" : "#c3c2b7");
+    Brush Grid1 => Frozen(IsDark ? "#363d40" : "#d9dedc");
+    Brush Baseline => Frozen(IsDark ? "#4a5254" : "#b9c0be");
     static Brush Frozen(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
 
     void Page_Changed(object sender, RoutedEventArgs e)
@@ -62,7 +62,18 @@ public partial class StatsView : UserControl
     public void ShowCare() => CarePage.IsChecked = true;
     public void ShowJournal() => JournalPage.IsChecked = true;
 
-    void Range_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) Reload(); }
+    string _range = "90";
+
+    void Range_Changed(object sender, RoutedEventArgs e)
+    {
+        _range = (string)((FrameworkElement)sender).Tag;
+        if (!IsLoaded) return;
+        RangeTitle.Text = _range switch { "30" => "Last 30 days", "90" => "Last 90 days", "365" => "Last 12 months", _ => "All time" };
+        Reload();
+    }
+
+    /// <summary>The look was switched: the charts are drawn in its colors again.</summary>
+    public void Repaint() { if (IsLoaded) Reload(); }
     void Refresh_Click(object sender, RoutedEventArgs e) => Reload();
 
     /// <summary>Reads every printer's history and the Gallery for the chosen range, then draws everything.</summary>
@@ -70,7 +81,7 @@ public partial class StatsView : UserControl
     {
         if (JournalPage.IsChecked == true) { Journal.Reload(); return; }
         if (CarePage.IsChecked == true) { Care.Reload(); return; }
-        var days = int.Parse((string)((ComboBoxItem)RangeBox.SelectedItem).Tag);
+        var days = int.Parse(_range);
         _since = days > 0 ? DateTime.Today.AddDays(-days + 1) : null;
         var ticket = ++_loading;
         StatusText.Text = "Reading print history…";
@@ -203,7 +214,7 @@ public partial class StatsView : UserControl
             void Band(DateTime a, DateTime b)
             {
                 var color = ((SolidColorBrush)brush).Color;
-                var r = new Rectangle { Width = Math.Max(2, X(b) - X(a)), Height = h, Fill = new SolidColorBrush(Color.FromArgb(40, color.R, color.G, color.B)),
+                var r = new Rectangle { Width = Math.Max(2, X(b) - X(a)), Height = h, Fill = new SolidColorBrush(Color.FromArgb(18, color.R, color.G, color.B)),
                                         ToolTip = $"{s.Label}: drying {a:ddd h:mm tt} to {b:h:mm tt}" };
                 Canvas.SetLeft(r, X(a)); Canvas.SetTop(r, top);
                 HumidityChart.Children.Insert(0, r);
@@ -249,13 +260,13 @@ public partial class StatsView : UserControl
         var grams = _jobs.Sum(j => j.Grams);
 
         PrintsValue.Text = _jobs.Count.ToString("N0");
-        PrintsSub.Text = $"{finished} finished · {cancelled} cancelled · {failed} failed";
-        HoursValue.Text = $"{hours:N0} h";
-        HoursSub.Text = _jobs.Count > 0 ? $"{Fmt.Duration(hours * 3600 / _jobs.Count)} per print on average" : "";
+        PrintsSub.Text = $"{finished} finished, {cancelled} cancelled, {failed} failed";
+        HoursValue.Text = $"{hours:N0}";
+        HoursSub.Text = _jobs.Count > 0 ? $"{Fmt.Duration(hours * 3600 / _jobs.Count)} each on average" : "";
         FilamentValue.Text = grams >= 1000 ? $"{grams / 1000:0.0} kg" : $"{grams:0} g";
         var weighed = _jobs.Count(j => j.Grams > 0);
         // Printer history has grams, not spools: costed at the average price (the priced spools, else the default per kg).
-        FilamentSub.Text = grams > 0 ? $"about {Costing.Money(grams * Costing.AveragePerGram)}" + (weighed > 0 ? $" · {grams / weighed:0} g per print on average" : "") : "";
+        FilamentSub.Text = grams > 0 ? $"about {Costing.Money(grams * Costing.AveragePerGram)}" + (weighed > 0 ? $", {grams / weighed:0} g each on average" : "") : "";
         FinishedValue.Text = ended > 0 ? $"{100.0 * finished / ended:0}%" : "—";
         FinishedSub.Text = ended > 0 ? $"of {ended} prints that ended" : "no prints ended in this range";
     }
@@ -284,7 +295,7 @@ public partial class StatsView : UserControl
             list[bi].Hours[p] += j.PrintSeconds / 3600;
             list[bi].Prints[p]++;
         }
-        ChartTitle.Text = monthly ? "Hours printing per month" : "Hours printing per week";
+        ChartTitle.Text = monthly ? "Hours printing each month" : "Hours printing each week";
         return list;
     }
 
@@ -333,7 +344,7 @@ public partial class StatsView : UserControl
         if (buckets.Count == 0) return;
 
         var slot = w / buckets.Count;
-        var barW = Math.Clamp(slot * 0.62, 4, 40);
+        var barW = Math.Clamp(slot * 0.62, 4, 62);
         var labelEvery = Math.Max(1, (int)Math.Ceiling(56 / slot));
         for (var bi = 0; bi < buckets.Count; bi++)
         {
@@ -345,11 +356,10 @@ public partial class StatsView : UserControl
             {
                 if (b.Hours[p] <= 0) continue;
                 var segH = Math.Max(1, h * b.Hours[p] / scale);
-                var gap = p == topIndex ? 0 : 2;   // a 2px surface gap between stacked segments
+                var gap = p == topIndex ? 0 : 1;   // a 2px surface gap between stacked segments
                 var seg = new Border
                 {
                     Width = barW, Height = Math.Max(1, segH - gap), Background = SlotBrush(p),
-                    CornerRadius = p == topIndex ? new CornerRadius(4, 4, 0, 0) : new CornerRadius(0),   // rounded at the data end only
                     IsHitTestVisible = false,
                 };
                 y -= segH;

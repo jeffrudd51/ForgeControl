@@ -50,7 +50,7 @@ How ForgeControl is built and why. This describes the app as it is (0.1.0-alpha.
 
 | Part | Choice |
 | --- | --- |
-| App | C# / .NET 10, WPF, Windows 11 Fluent styling (follows light/dark) |
+| App | C# / .NET 10, WPF, the Fluent theme with ForgeControl's own palette over it, dark or light (`Look`) |
 | Printer link | Moonraker JSON-RPC over websocket (live), HTTP for files and commands |
 | Camera | H.264 over WebRTC (`POST /webcam/webrtc`: request → offer, answer, remote_candidate; "pong" to the keepalive channel) with SIPSorcery; RTP packets are reassembled by `H264Receiver` (reordered, RTCP NACK for lost ones, whole frames only, waiting as long as missing packets take, then skipping to the next keyframe), paced by RTP timestamp through a self-adjusting 30–800 ms play-out buffer, decoded by Windows' Media Foundation H.264 decoder in low-latency mode (half size for cards, full for pop-outs). The MJPEG stream (`webcam/stream.mjpg`) shows until the first WebRTC picture and takes over if WebRTC fails (the last picture is held for 5 s first). The printer closes a session after 60 minutes, so a second one is opened at 58 minutes and swapped in when it shows a picture, with no gap. `webcam/snapshot.jpg` for snapshots. A USB camera plugged into the printer is a second stream (`CameraFeed.Usb`) |
 | ACE | The same G-code macros the MultiACE page sends (`ACE_LOAD_HEAD`, `ACE_DRY`, `ACE_SPOOL_PA`, slot overrides …) |
@@ -76,6 +76,7 @@ src/ForgeControl/
                        ConvertWindow, BulkConvertWindow, ToolsView, CalibrationWizardPane, CalibrationWindow,
                        PathCalibrationWindow, ProcessWizardWindow, GeneratorWindow, GeneratorSetupBox,
                        FirstRun/Setup/Install, Settings, HubWindow (server and clients), ClaudePanel, ClaudeSetupBox,
+                       Spool, BuildPicture, SmallCamera, TilePanel (drawn controls the screens share),
                        UpdateWaitWindow, UpdateNoticeWindow, WhatsNewWindow, AlertPopup, Splash, Prompt/Ask,
                        WindowHelper, HelpText
   Services/
@@ -123,6 +124,9 @@ src/ForgeControl/
     ClaudeSession, ClaudeSetup, ClaudeWorkspace,  the Claude panel, its tools and its working folder
       ClaudeTools, ClaudeMcpServer
     Installer, StartupRegistration                install / update / uninstall, start with Windows
+    Look, ColorNames                              the palette laid over the Fluent brushes (dark, light or Windows' choice;
+                                                  code that picks a color repaints on Look.Changed), a color's name
+    QueuePlan (+ QueueTimeline)                   when each waiting plate is likely to print, for the timeline
     AppSettings, Diagnostics, Log                 settings (safe writes), diagnostics, the log
 ```
 
@@ -213,7 +217,10 @@ printer of the project's pool), an `Order` (one order across every project), whe
 - A printer takes its own queue first (by `Order`, across projects), then the pools it's in.
 - When a plate ends: done → recorded in the project, then the printer card (naming the next plate) and a
   notification ask for **Bed is clear, start next**; a queued plate that failed or was cancelled → back to the front
-  of its queue; a one-off Print → nothing queued. Nothing starts by itself.
+  of its queue; a one-off Print → nothing queued. Nothing starts by itself, except a timed plate:
+- **Start later** (`StartLater`, `RunPlate.StartAt`): setting a time says the bed is clear, so it takes a free printer and
+  one plate per printer. The server starts it at that time, once. It drops the time and raises an alert, with the plate still
+  queued, when anything else prints there first, the printer is busy, or it would start over 30 minutes late.
 - **The Queue tab** (`QueueView`): reorder within a printer's queue or a pool, give a plate to another printer (its
   moves are dropped), take it off, Start now. Clients use `/api/queue/list`, `/api/queue/edit` and `/api/queue/start`;
   the count comes with `/api/status` (polled every 15 s), as do the banners.
@@ -284,6 +291,11 @@ saved), kept in `calibration\jobs.json`; the last 20 stay.
 printer, 60 days (on the server; a client asks `/api/humidity`). Stats draws it as a line per ACE with the drying
 periods shaded. `DryingGuide` says how to dry each material; with several in one ACE the temperature is the lowest
 and the time the longest, and the dryer window offers it as **Use this**.
+
+`BedDryer` dries a spool on a U1's bed. A U1 turns its heaters off after 5 idle minutes, so the server asks for the bed
+temperature again every minute; if ForgeControl, the PC or the network stops, the bed goes cold by itself. It ends at its
+time, when a print starts, when the target is changed elsewhere, or at 60 °C in the chamber. Meanwhile the printer takes no
+prints or filament moves from ForgeControl. Clients use `/api/beddry`; the state comes with `/api/status`.
 
 ### Make something on the phone
 

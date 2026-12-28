@@ -62,6 +62,7 @@ public partial class App : Application
 
     /// <summary>Gallery prints: single plates and plate pools.</summary>
     public static PlateRuns Runs { get; private set; } = null!;
+    public static BedDryer BedDry { get; private set; } = null!;
     /// <summary>Tracked spools (kept on the server; a client asks the server for them).</summary>
     public static SpoolBook Spools { get; private set; } = null!;
     /// <summary>Each ACE's humidity over time (kept on the server).</summary>
@@ -130,7 +131,7 @@ public partial class App : Application
         try
         {
             Settings = AppSettings.Load();
-            ThemeMode = ThemeMode.System;
+            Look.Apply(Settings.Look);
             WindowHelper.DimDisabledIconButtons();
             var printers = new System.Collections.ObjectModel.ObservableCollection<PrinterViewModel>();
             // The Queue and Stats tabs use these as they open, so the check starts them as a normal start does.
@@ -172,7 +173,7 @@ public partial class App : Application
         if (LookOnly)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            ThemeMode = ThemeMode.System;
+            Look.Apply(Look.System);
             return;
         }
         if (e.Args.Contains("--selfcheck"))
@@ -188,7 +189,7 @@ public partial class App : Application
         if (Installer.IsSetup && e.Args.Contains("--update"))
         {
             base.OnStartup(e);
-            ThemeMode = ThemeMode.System;
+            Look.Apply(Look.System);
             // A window, so a wait for the old copy to close doesn't look like a failed update. OnExplicitShutdown: closing
             // that window must not end the app before the old copy is started again.
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -201,7 +202,7 @@ public partial class App : Application
         if (uninstall || Installer.IsSetup)
         {
             base.OnStartup(e);
-            ThemeMode = ThemeMode.System;
+            Look.Apply(Look.System);
             InstallWindow.Run(uninstall);
             Shutdown();
             return;
@@ -251,13 +252,13 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, ex) => Services.Log.Error("Crash", ex.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, ex) => { Services.Log.Warn("Background task failed", ex.Exception.GetBaseException()); ex.SetObserved(); };
 
-        // Windows 11 Fluent look; follows the system light/dark setting.
-        ThemeMode = ThemeMode.System;
+        // Our own look over the Fluent theme: dark, light, or as Windows is set.
+        Settings = AppSettings.Load();
+        Look.Apply(Settings.Look);
         WindowHelper.KeepWindowsOnScreen();
         WindowHelper.DimDisabledIconButtons();
-        System.Windows.Forms.Application.SetColorMode(System.Windows.Forms.SystemColorMode.System);
+        System.Windows.Forms.Application.SetColorMode(Look.IsDark ? System.Windows.Forms.SystemColorMode.Dark : System.Windows.Forms.SystemColorMode.Classic);
 
-        Settings = AppSettings.Load();
         UpdateWait.ClearWaiting();   // a status left behind if a copy stopped while waiting for the slicer
         Services.Log.Info($"ForgeControl {Installer.Version} started as {Settings.ProductName} on {Environment.MachineName}" +
                           $" ({Settings.Printers.Count} printer{(Settings.Printers.Count == 1 ? "" : "s")}" +
@@ -292,6 +293,7 @@ public partial class App : Application
         RoleChanged += StartPendingSync;
         PlateImporter.CleanupTemp();
         Runs = new PlateRuns(_printers);
+        BedDry = new BedDryer(_printers);
         Spools = new SpoolBook(_printers);
         Humidity = new HumidityLog(_printers);
         Journal = new PrintJournal(_printers);
@@ -619,6 +621,7 @@ public partial class App : Application
                 var item = ask;
                 p.SetKeepAsk(item.Text, () => _ = AnswerKeepAsync(p, item, keep: true), () => _ = AnswerKeepAsync(p, item, keep: false));
             }
+            p.BedDryText = status.Printers.FirstOrDefault(x => x.Name == p.Name)?.BedDry ?? "";
             var next = status.Printers.FirstOrDefault(x => x.Name == p.Name)?.NextUp;
             if (next == null) { if (p.HasNextUp) p.SetNextUp(null, null, null); continue; }
             if (p.NextUpText == next) continue;
@@ -792,6 +795,7 @@ public partial class App : Application
         if (Settings.IsClient) return;   // the rest lives on the server
         Staging.RenamePrinter(from, to);
         Runs?.RenamePrinter(from, to);
+        BedDry?.RenamePrinter(from, to);
         Spools?.RenamePrinter(from, to);
         HumidityLog.RenamePrinter(from, to);
         Journal?.RenamePrinter(from, to);
@@ -817,7 +821,7 @@ public partial class App : Application
 
     static PrinterConfig Copy(PrinterConfig p, string name) => new()
     {
-        Name = name, Host = p.Host, MoonrakerPort = p.MoonrakerPort, WebPort = p.WebPort, UsbCamera = p.UsbCamera, PhotoFolder = p.PhotoFolder,
+        Name = name, Host = p.Host, MoonrakerPort = p.MoonrakerPort, WebPort = p.WebPort, UsbCamera = p.UsbCamera, SmallPicture = p.SmallPicture, SmallCorner = p.SmallCorner, PhotoFolder = p.PhotoFolder,
         PlugHost = p.PlugHost,
     };
 

@@ -38,6 +38,13 @@ public sealed class ToolViewModel(string label) : ObservableObject
     /// <summary>The spool feeding this head is running low: the grams line turns amber.</summary>
     public bool FilamentLow { get => _filamentLow; private set => Set(ref _filamentLow, value); }
 
+    double _filamentLeft = 1;
+    /// <summary>How full the spool is, 0 to 1: the drawn spool shrinks with it. A spool nobody weighs shows full.</summary>
+    public double FilamentLeft { get => _filamentLeft; private set => Set(ref _filamentLeft, value); }
+    bool _isPrinting;
+    /// <summary>This head is laying plastic now: its spool gets the glowing ring.</summary>
+    public bool IsPrinting { get => _isPrinting; internal set => Set(ref _isPrinting, value); }
+
     /// <summary>The filament the printer reports for this head (its own record, without an ACE).</summary>
     public LoadedFilament PrinterFilament { get; private set; } = new(-1, 0, true, "", "Empty", null);
 
@@ -85,7 +92,7 @@ public sealed class ToolViewModel(string label) : ObservableObject
     public void AttachSlot(AceSlotViewModel? slot, bool severalAces, bool loadFailed = false)
     {
         Slot = slot;
-        if (slot == null) { SlotLabel = ""; FilamentGrams = ""; FilamentLow = false; return; }
+        if (slot == null) { SlotLabel = ""; FilamentGrams = ""; FilamentLow = false; FilamentLeft = 1; return; }
         SlotLabel = (severalAces ? $"ACE {slot.AceIndex + 1} · slot {slot.SlotIndex + 1}" : $"Slot {slot.SlotIndex + 1}") + (slot.Locked ? " 🔒" : "");
         HasFilament = !slot.IsEmpty;
         FilamentBrush = slot.ColorBrush;
@@ -94,6 +101,7 @@ public sealed class ToolViewModel(string label) : ObservableObject
         FilamentDetail = loadFailed ? "⚠ Last load failed" : slot.Detail;
         FilamentGrams = slot.GramsText;
         FilamentLow = slot.IsLow;
+        FilamentLeft = slot.Left;
     }
 }
 
@@ -274,6 +282,10 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
     /// <summary>The tracked spool is running low (same rule as the Spools tab): the tile shows its grams in amber.</summary>
     public bool IsLow { get => _low; private set => Set(ref _low, value); }
 
+    double _left = 1;
+    /// <summary>How full the tracked spool is, 0 to 1 (1 when nothing tracks it).</summary>
+    public double Left { get => _left; private set => Set(ref _left, value); }
+
     public void Update(JsonObject? slot, double? gate, JsonObject? recorded, List<int> feeds, JsonObject? spool = null)
     {
         SetLabel($"Slot {SlotIndex + 1}");
@@ -318,6 +330,7 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
                    ?? (J.Str(slot?["uid"]) is { } uid && SpoolBook.OwnCode(uid) ? uid : null);
         var size = code != null ? App.Spools?.Find(code)?.SizeG ?? 1000 : 1000;
         IsLow = GramsLeft is { } left && SpoolRecord.IsLow(left, size);
+        Left = GramsLeft is { } l && size > 0 ? Math.Clamp(l / size, 0, 1) : 1;
         OnPropertyChanged(nameof(GramsText));
         Detail = IsEmpty ? "" : Unknown ? "No tag: set it in the slot" : brand;
         ColorBrush = IsEmpty ? null : color;
@@ -347,6 +360,7 @@ public sealed class AceSlotViewModel(PrinterViewModel owner, int aceIndex, int i
         GramsLeft = null;
         Locked = false;
         IsLow = false;
+        Left = 1;
         OnPropertyChanged(nameof(GramsText));
     }
 }

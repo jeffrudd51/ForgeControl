@@ -296,6 +296,7 @@ public static class PrintService
                                              string? after, PrintOptionPrefs? options, bool calibration)
     {
         if (!File.Exists(localGcode)) throw new FileNotFoundException("The plate's gcode file is missing from the project folder.");
+        if (p.BedDrying) throw new InvalidOperationException($"A spool is drying on {p.Name}'s bed. Stop the drying (Dryer on its card) and take it off first.");
         var name = Path.GetFileName(localGcode);
         var remote = RemoteName(p.IsKobra, name);
 

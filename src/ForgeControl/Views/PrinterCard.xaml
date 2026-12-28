@@ -8,7 +8,7 @@
         <Style x:Key="GramsCaption" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding FilamentLow}" Value="True">
-                    <Setter Property="Foreground" Value="#FFF2A900"/>
+                    <Setter Property="Foreground" Value="{DynamicResource LookWarnBrush}"/>
                     <Setter Property="FontWeight" Value="SemiBold"/>
                 </DataTrigger>
             </Style.Triggers>
@@ -17,144 +17,100 @@
     <Grid>
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1" CornerRadius="10" Padding="16,14">
+            BorderThickness="1" CornerRadius="4">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>               <!-- name + status -->
+                <RowDefinition Height="Auto"/>               <!-- name, state, and everything about the camera: nothing is written over it -->
                 <RowDefinition Height="Auto" MinHeight="120"/>  <!-- camera (its own shape, from the card's width) -->
                 <RowDefinition Height="Auto"/>               <!-- job -->
-                <RowDefinition Height="Auto"/>               <!-- toolheads -->
-                <RowDefinition Height="Auto"/>               <!-- ACE -->
-                <RowDefinition Height="Auto"/>               <!-- actions -->
+                <RowDefinition Height="Auto"/>               <!-- bed, ACE, toolheads -->
+                <RowDefinition Height="Auto"/>               <!-- other ACE slots -->
                 <RowDefinition Height="*"/>                  <!-- a shorter card's spare room goes below everything -->
             </Grid.RowDefinitions>
 
             <!-- Header -->
-            <DockPanel x:Name="HeaderBar" Margin="0,0,0,10">
-                <Border DockPanel.Dock="Right" Background="{Binding StatusBrush}" CornerRadius="11" Padding="10,3" Margin="10,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding StatusText}" Foreground="White" FontWeight="SemiBold" FontSize="12"/>
-                </Border>
-                <WrapPanel x:Name="HeaderButtons" DockPanel.Dock="Right">
-                <Button Click="Screen_Click" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center"
-                        Visibility="{Binding IsU1, Converter={StaticResource BoolToVis}}"
-                        ToolTip="The printer's touch screen, live in your browser" AutomationProperties.Name="Printer screen">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE7F4;" Margin="0,2,6,0"/>
-                        <TextBlock Text="Screen"/>
+            <DockPanel x:Name="HeaderBar" Margin="20,9,18,9">
+                <WrapPanel x:Name="HeaderButtons" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <!-- Which camera, and the other one as a small picture: only when a USB camera is plugged into the printer -->
+                    <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center" Visibility="{Binding HasUsbCamera, Converter={StaticResource BoolToVis}}">
+                        <RadioButton Style="{StaticResource Segment}" Content="Built-in" IsChecked="{Binding ShowsBuiltIn}" ToolTip="The printer's own camera"/>
+                        <RadioButton Style="{StaticResource Segment}" Content="USB" IsChecked="{Binding ShowsUsb}" ToolTip="The camera plugged into the printer"/>
                     </StackPanel>
-                </Button>
-                <Button Click="Details_Click" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center"
-                        ToolTip="Files, print history and temperatures" AutomationProperties.Name="Printer details">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE946;" Margin="0,2,6,0"/>
-                        <TextBlock Text="Details"/>
-                    </StackPanel>
-                </Button>
-                <Button Command="{Binding AceUpdateCommand}" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center"
-                        Visibility="{Binding HasAceUpdate, Converter={StaticResource BoolToVis}}" ToolTip="{Binding AceUpdateTip}"
-                        AutomationProperties.Name="MultiACE update">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE896;" Margin="0,2,6,0" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="{Binding AceUpdateText}" FontSize="12"/>
-                    </StackPanel>
-                </Button>
+                    <Button Style="{StaticResource WordButton}" Click="Small_Click" Visibility="{Binding HasUsbCamera, Converter={StaticResource BoolToVis}}"
+                            ToolTip="The other camera in a corner: click it to swap the two, drag it to another corner">
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="Small picture off"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SmallPicture}" Value="True"><Setter Property="Text" Value="Small picture on"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Button>
+                    <Button Style="{StaticResource WordButton}" Command="{Binding LightCommand}" ToolTip="{Binding LightTip}" AutomationProperties.Name="Light" Visibility="{Binding HasLight, Converter={StaticResource BoolToVis}}">
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="Light off"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding LightOn}" Value="True"><Setter Property="Text" Value="Light on"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Button>
+                    <TextBlock Text="{Binding LightPending}" Style="{StaticResource Caption}" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="{Binding LightPending, Converter={StaticResource TextToVis}}"/>
+                    <Button Style="{StaticResource WordButton}" Click="FullScreen_Click" Content="Full screen" ToolTip="The camera on the whole screen"
+                            AutomationProperties.Name="Full screen camera"/>
+                    <Button Style="{StaticResource WordButton}" Click="PopOut_Click" Content="Pop out" ToolTip="The camera in its own window"
+                            AutomationProperties.Name="Pop out camera"/>
+                    <Button Style="{StaticResource WordButton}" Click="Screen_Click" Content="Screen" Visibility="{Binding IsU1, Converter={StaticResource BoolToVis}}"
+                            ToolTip="The printer's touch screen, live in your browser" AutomationProperties.Name="Printer screen"/>
+                    <Button Style="{StaticResource WordButton}" Click="Details_Click" Content="Details" ToolTip="Files, print history and temperatures"
+                            AutomationProperties.Name="Printer details"/>
+                    <Button Style="{StaticResource WordButton}" Command="{Binding AceUpdateCommand}" Content="{Binding AceUpdateText}" Visibility="{Binding HasAceUpdate, Converter={StaticResource BoolToVis}}"
+                            Foreground="{DynamicResource LookWarnBrush}" ToolTip="{Binding AceUpdateTip}" AutomationProperties.Name="MultiACE update"/>
                 </WrapPanel>
-                <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Text="{Binding Host}" Style="{StaticResource Caption}" Margin="10,4,10,0" VerticalAlignment="Center"/>
+                <!-- What the state is: quiet while all is well -->
+                <DockPanel>
+                    <TextBlock Text="{Binding Name}" ToolTip="{Binding NameTip}" FontSize="27" FontWeight="SemiBold" FontStretch="Condensed" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding StatusText}" FontSize="16" Margin="13,4,10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding StatusKind}" Value="warn">
+                                        <Setter Property="Foreground" Value="{DynamicResource LookWarnBrush}"/><Setter Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding StatusKind}" Value="bad">
+                                        <Setter Property="Foreground" Value="{DynamicResource LookBadBrush}"/><Setter Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DockPanel>
             </DockPanel>
 
-            <!-- Camera -->
-            <v:AspectBox Grid.Row="1">
-                <Border Background="Black" CornerRadius="8" ClipToBounds="True"
-                        MouseLeftButtonDown="Camera_MouseDown" ToolTip="Double-click for full screen">
-                    <Grid>
-                        <Image Source="{Binding CameraFrame}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                        <TextBlock Text="{Binding CameraWaitText}" Foreground="#AAFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Visibility="{Binding CameraLive, Converter={StaticResource NotBoolToVis}}"/>
-                        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" Background="#99000000" CornerRadius="4" Padding="6,2"
-                                Visibility="{Binding CameraLive, Converter={StaticResource BoolToVis}}" ToolTip="{Binding CameraDetail}">
-                            <StackPanel Orientation="Horizontal">
-                                <Ellipse Width="7" Height="7" Fill="#FFE5484D" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                <TextBlock Foreground="White" FontSize="11" FontWeight="SemiBold">
-                                    <Run Text="LIVE"/><Run Text="  "/><Run Text="{Binding CameraFpsText, Mode=OneWay}" FontWeight="Normal"/>
-                                </TextBlock>
-                            </StackPanel>
-                        </Border>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8">
-                            <!-- Built-in or USB camera: only when a USB camera is plugged into the printer -->
-                            <Button Style="{StaticResource OverlayButton}" Command="{Binding SwitchCameraCommand}" ToolTip="{Binding CameraSwitchTip}"
-                                    Width="Auto" MinWidth="34" Margin="0,0,6,0" AutomationProperties.Name="Switch camera"
-                                    Visibility="{Binding HasUsbCamera, Converter={StaticResource BoolToVis}}">
-                                <StackPanel Orientation="Horizontal" Margin="9,0">
-                                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE714;" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding CameraSourceText}" Foreground="White" FontSize="11" Margin="6,0,2,0" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Style="{StaticResource OverlayButton}" Command="{Binding LightCommand}" ToolTip="{Binding LightTip}"
-                                    Width="Auto" MinWidth="34"
-                                    AutomationProperties.Name="Light" Visibility="{Binding HasLight, Converter={StaticResource BoolToVis}}">
-                                <StackPanel Orientation="Horizontal" Margin="9,0">
-                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xEA80;" FontSize="15" VerticalAlignment="Center">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="White"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding LightOn}" Value="True">
-                                                    <Setter Property="Foreground" Value="#FFFFD43B"/>
-                                                    <Setter Property="Text" Value="&#xEA80;"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding LightPending}" Foreground="White" FontSize="11" Margin="6,0,2,0" VerticalAlignment="Center">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding LightPending}" Value="">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                </StackPanel>
-                            </Button>
-                            <Button Style="{StaticResource OverlayButton}" Click="PopOut_Click" ToolTip="Open in its own window"
-                                    AutomationProperties.Name="Pop out camera">
-                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8A7;" FontSize="14"/>
-                            </Button>
-                            <Button Style="{StaticResource OverlayButton}" Click="FullScreen_Click" ToolTip="Full screen"
-                                    AutomationProperties.Name="Full screen camera">
-                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE740;" FontSize="14"/>
-                            </Button>
-                        </StackPanel>
-                    </Grid>
-                </Border>
+            <!-- Camera: only the picture. The other camera's small one is yours to turn on, and to move. -->
+            <Border Grid.Row="1" Background="Black" BorderThickness="0,1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <v:AspectBox>
+                <Grid x:Name="CameraArea" ClipToBounds="True" Background="Black" MouseLeftButtonDown="Camera_MouseDown">
+                    <Image Source="{Binding CameraFrame}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="{Binding CameraWaitText}" Foreground="#C8FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextWrapping="Wrap" TextAlignment="Center" Margin="20" Visibility="{Binding CameraLive, Converter={StaticResource NotBoolToVis}}"/>
+                    <v:SmallCamera x:Name="Small" Visibility="{Binding SmallShown, Converter={StaticResource BoolToVis}}"/>
+                </Grid>
             </v:AspectBox>
+            </Border>
 
             <!-- Job -->
             <StackPanel Grid.Row="2">
-            <!-- Plate pool: next plate waits for "bed is clear" -->
-            <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="6" BorderThickness="1"
-                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                    Visibility="{Binding HasNextUp, Converter={StaticResource BoolToVis}}">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Queue" Command="{Binding OpenQueueCommand}" Padding="10,4" Margin="6,0,0,0"
-                            ToolTip="See and change what's waiting" AutomationProperties.Name="Open the queue"/>
-                    <Button DockPanel.Dock="Right" Command="{Binding StartNextCommand}" Padding="12,4" Margin="8,0,0,0"
-                            Style="{DynamicResource AccentButtonStyle}" AutomationProperties.Name="Bed is clear, start next">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE768;" Margin="0,2,6,0"/>
-                            <TextBlock Text="Bed is clear, start next"/>
-                        </StackPanel>
-                    </Button>
-                    <TextBlock Text="{Binding NextUpText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                </DockPanel>
-            </Border>
             <!-- A Library print finished well: keep its settings for Print again? -->
-            <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="6" BorderThickness="1"
-                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+            <Border Padding="20,10" BorderThickness="0,0,0,1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource LookPanelBrush}"
                     Visibility="{Binding HasKeepAsk, Converter={StaticResource BoolToVis}}">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="Don't keep" Command="{Binding DontKeepCommand}" Padding="10,4" Margin="6,0,0,0"
@@ -166,14 +122,14 @@
                 </DockPanel>
             </Border>
             <!-- Spools are being ejected: a new one put in now can freeze the ACE -->
-            <Border x:Name="EjectBanner" Margin="0,12,0,0" Padding="12,8" CornerRadius="6" BorderThickness="1"
-                    BorderBrush="#F59E0B" Background="#26F59E0B"
+            <Border x:Name="EjectBanner" Padding="20,10" BorderThickness="0,0,0,1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource LookWarnSoftBrush}"
                     Visibility="{Binding EjectNote, Converter={StaticResource TextToVis}, FallbackValue=Collapsed}">
                 <TextBlock Text="{Binding EjectNote}" FontWeight="SemiBold" TextWrapping="Wrap"/>
             </Border>
             <!-- Finished print waiting for Save / Don't save -->
-            <Border x:Name="PendingBanner" Margin="0,12,0,0" Padding="12,8" CornerRadius="6" BorderThickness="1"
-                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+            <Border x:Name="PendingBanner" Padding="20,10" BorderThickness="0,0,0,1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource LookPanelBrush}"
                     Visibility="{Binding HasPending, Converter={StaticResource BoolToVis}}">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="Don't save" Command="{Binding DiscardCommand}" Padding="10,4" Margin="6,0,0,0"/>
@@ -187,100 +143,105 @@
                     <TextBlock Text="{Binding PendingText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
             </Border>
-            <Grid Margin="0,12,0,4" MinHeight="78">
+            <Grid Margin="20,14,18,14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition/>
                 </Grid.ColumnDefinitions>
-                <Border Width="64" Height="64" CornerRadius="6" Margin="0,0,12,0"
-                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                        Visibility="{Binding HasJob, Converter={StaticResource BoolToVis}}">
+                <Border VerticalAlignment="Top" Margin="0,0,20,0" CornerRadius="2" Background="{DynamicResource PictureBackBrush}"
+                        Width="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:132:84}" Height="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:132:84}" Visibility="{Binding HasJob, Converter={StaticResource BoolToVis}}">
                     <Grid>
                         <TextBlock Style="{StaticResource NoPicture}" Visibility="{Binding Thumbnail, Converter={StaticResource NullToVis}}"/>
-                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" Margin="2"/>
+                        <v:BuildPicture Margin="8" Source="{Binding Thumbnail}" Progress="{Binding Progress}"/>
                     </Grid>
                 </Border>
+                <Border VerticalAlignment="Top" Margin="0,0,20,0" CornerRadius="2" Background="{DynamicResource PictureBackBrush}"
+                        Width="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:132:84}"
+                        Height="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:132:84}"
+                        Visibility="{Binding NextPicture, Converter={StaticResource NullToVis}, ConverterParameter=not}">
+                    <Image Margin="8" Source="{Binding NextPicture}" Visibility="{Binding HasNextUp, Converter={StaticResource BoolToVis}}"/>
+                </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding JobTitle}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding JobTitle}"/>
-                    <TextBlock Text="{Binding JobSubtitle}" Style="{StaticResource Caption}" Margin="0,2,0,0"
-                               Visibility="{Binding JobSubtitle, Converter={StaticResource TextToVis}}"/>
-                    <Grid Margin="0,8,0,0" Visibility="{Binding HasJob, Converter={StaticResource BoolToVis}}">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="1" Height="6" MinHeight="6"/>
-                        <DockPanel Grid.Row="1" Margin="0,6,0,0">
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding EtaText}" Style="{StaticResource Caption}"/>
-                            <TextBlock Text="{Binding TimeLeftText}" FontWeight="SemiBold" FontSize="13"/>
-                        </DockPanel>
-                    </Grid>
+                    <TextBlock Text="{Binding JobTitle}" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding JobTitle}" Visibility="{Binding HasJob, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Text="{Binding JobSubtitle}" Style="{StaticResource Caption}" FontSize="14" Margin="0,1,0,0" Visibility="{Binding HasJob, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Text="{Binding NextTitle}" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding NextUpText}"
+                               Visibility="{Binding HasNextUp, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Text="{Binding NextDetail}" Style="{StaticResource Caption}" FontSize="14" Margin="0,1,0,0"
+                               Visibility="{Binding NextDetail, Converter={StaticResource TextToVis}}"/>
+                    <TextBlock x:Name="HeadlineText" Text="{Binding Headline}" FontWeight="SemiBold" FontStretch="Condensed" TextWrapping="Wrap"
+                               FontSize="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:38:26}" Margin="0,4,0,4" Visibility="{Binding Headline, Converter={StaticResource TextToVis}}"/>
+                    <TextBlock Text="{Binding JobLine}" Style="{StaticResource Caption}" FontSize="14" TextWrapping="Wrap" Visibility="{Binding JobLine, Converter={StaticResource TextToVis}}"/>
+                    <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource LookBadBrush}" TextWrapping="Wrap" Visibility="{Binding ErrorText, Converter={StaticResource TextToVis}}"/>
+                    <DockPanel LastChildFill="True">
+                        <WrapPanel Margin="0,2,0,0">
+                            <WrapPanel.Style><Style TargetType="WrapPanel"><Setter Property="DockPanel.Dock" Value="Left"/><Style.Triggers><DataTrigger Binding="{Binding HasJob}" Value="True"><Setter Property="DockPanel.Dock" Value="Right"/></DataTrigger></Style.Triggers></Style></WrapPanel.Style>
+                            <Button Command="{Binding StartNextCommand}" Margin="0,4,8,0" Padding="16,7" Content="Bed is clear, start"
+                                    Style="{DynamicResource AccentButtonStyle}" AutomationProperties.Name="Bed is clear, start next" Visibility="{Binding CanStartNext, Converter={StaticResource BoolToVis}}"/>
+                            <Button Click="StartLater_Click" Margin="0,4,8,0" Padding="16,7" Content="Start later" ToolTip="Pick a time and it starts by itself"
+                                    AutomationProperties.Name="Start the next plate later" Visibility="{Binding HasStartLater, Converter={StaticResource BoolToVis}}"/>
+                            <Button Command="{Binding OpenQueueCommand}" Margin="0,4,8,0" Padding="16,7" Content="Queue" ToolTip="See and change what's waiting"
+                                    AutomationProperties.Name="Open the queue" Visibility="{Binding HasNextUp, Converter={StaticResource BoolToVis}}"/>
+                            <Button Click="Skip_Click" Margin="0,4,8,0" Padding="16,7" Content="Skip a part" AutomationProperties.Name="Skip a part"
+                                    ToolTip="Skip a failed part and carry on with the rest of the plate" Visibility="{Binding HasSkipParts, Converter={StaticResource BoolToVis}}"/>
+                            <Button Command="{Binding PauseCommand}" Margin="0,4,8,0" Padding="16,7" Content="Pause" AutomationProperties.Name="Pause" Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}"/>
+                            <Button Command="{Binding ResumeCommand}" Margin="0,4,8,0" Padding="16,7" Content="Resume" Style="{DynamicResource AccentButtonStyle}"
+                                    AutomationProperties.Name="Resume" Visibility="{Binding CanResume, Converter={StaticResource BoolToVis}}"/>
+                            <Button Command="{Binding CancelCommand}" Margin="0,4,0,0" Padding="16,7" Content="Cancel" AutomationProperties.Name="Cancel print" Visibility="{Binding CanCancel, Converter={StaticResource BoolToVis}}"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding TimeLeftText}" FontSize="16" Margin="0,6,12,0" VerticalAlignment="Center" Visibility="{Binding TimeLeftText, Converter={StaticResource TextToVis}}"/>
+                    </DockPanel>
                 </StackPanel>
             </Grid>
             </StackPanel>
 
             <!-- Toolheads + ACE: one status row, then one tile per toolhead showing the slot that feeds it -->
-            <StackPanel Grid.Row="3" Margin="0,12,0,0">
+            <StackPanel Grid.Row="3">
                 <!-- One row per ACE: [its readings, wrapping] ........ [Dryer] [Unload all] [Eject all]
                                                                          [Drying 50° · 3h left]
                      The first row also carries Bed and Chamber, so one ACE takes two lines, and each ACE's buttons sit beside its own readings. -->
                 <ItemsControl ItemsSource="{Binding AceUnits}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <DockPanel Margin="0,0,0,8" LastChildFill="True">
+                            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                            <DockPanel Margin="20,6,18,6" LastChildFill="True">
                                 <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                        <Button Command="{Binding DryerCommand}" Padding="9,3" Margin="6,0,0,0" FontSize="12"
+                                        <Button Command="{Binding DryerCommand}" Style="{StaticResource WordButton}"
                                                 Visibility="{Binding ShowControls, Converter={StaticResource BoolToVis}}"
-                                                ToolTip="{Binding Title, StringFormat='{}{0}: dryer and auto-dry'}" AutomationProperties.Name="Dryer">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE9CA;" Margin="0,1,5,0"/>
-                                                <TextBlock Text="Dryer"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button Command="{Binding UnloadAllCommand}" Padding="9,3" Margin="6,0,0,0" FontSize="12"
+                                                ToolTip="{Binding Title, StringFormat='{}{0}: dryer and auto-dry'}" AutomationProperties.Name="Dryer" Content="Dryer"/>
+                                        <Button Command="{Binding UnloadAllCommand}" Style="{StaticResource WordButton}"
                                                 IsEnabled="{Binding CanMove}" Visibility="{Binding ShowUnloadAll, Converter={StaticResource BoolToVis}}"
-                                                ToolTip="Unload every toolhead back to the ACE" AutomationProperties.Name="Unload all">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE74B;" Margin="0,1,5,0"/>
-                                                <TextBlock Text="Unload all"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button Command="{Binding EjectAllCommand}" Padding="9,3" Margin="6,0,0,0" FontSize="12"
+                                                ToolTip="Unload every toolhead back to the ACE" AutomationProperties.Name="Unload all" Content="Unload all"/>
+                                        <Button Command="{Binding EjectAllCommand}" Style="{StaticResource WordButton}"
                                                 IsEnabled="{Binding CanMove}" Visibility="{Binding ShowEjectAll, Converter={StaticResource BoolToVis}}"
                                                 ToolTip="{Binding Title, StringFormat='{}Wind every spool out of {0} (toolheads it feeds are unloaded first)'}"
-                                                AutomationProperties.Name="Eject all">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE898;" Margin="0,1,5,0"/>
-                                                <TextBlock Text="Eject all"/>
-                                            </StackPanel>
-                                        </Button>
+                                                AutomationProperties.Name="Eject all" Content="Eject all"/>
                                     </StackPanel>
-                                    <Border Background="#33F2A900" CornerRadius="4" Padding="7,2" Margin="6,8,0,0" HorizontalAlignment="Right"
+                                    <Border Margin="6,2,0,0" HorizontalAlignment="Right"
                                             Visibility="{Binding DryerText, Converter={StaticResource TextToVis}}">
-                                        <TextBlock Text="{Binding DryerText}" FontSize="12"/>
+                                        <TextBlock Text="{Binding DryerText}" FontSize="14"/>
                                     </Border>
                                 </StackPanel>
                                 <WrapPanel VerticalAlignment="Top">
-                                    <TextBlock Text="{Binding DataContext.BedText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="13" Margin="0,3,16,3"
+                                    <TextBlock Text="{Binding DataContext.BedText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="15" Margin="0,4,20,4"
                                                Visibility="{Binding IsFirst, Converter={StaticResource BoolToVis}}"/>
-                                    <TextBlock Text="{Binding DataContext.ChamberText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="13" Margin="0,3,16,3"
+                                    <TextBlock Text="{Binding DataContext.ChamberText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="15" Margin="0,4,20,4"
                                                Visibility="{Binding IsFirst, Converter={StaticResource BoolToVis}}"/>
-                                    <TextBlock Text="{Binding TempText}" FontSize="13" Margin="0,3,16,3"/>
-                                    <TextBlock Text="{Binding TtgText}" FontSize="13" Margin="0,3,16,3"
+                                    <TextBlock Text="{Binding TempText}" FontSize="15" Margin="0,4,20,4"/>
+                                    <TextBlock Text="{Binding TtgText}" FontSize="15" Margin="0,4,20,4"
                                                Visibility="{Binding TtgText, Converter={StaticResource TextToVis}}"/>
-                                    <TextBlock Text="{Binding HumidityText}" FontSize="13" Margin="0,3,16,3"
+                                    <TextBlock Text="{Binding HumidityText}" FontSize="15" Margin="0,4,20,4"
                                                Visibility="{Binding HumidityText, Converter={StaticResource TextToVis}}"/>
-                                    <TextBlock Text="{Binding ErrorText}" Foreground="#FFE5484D" FontSize="12" Margin="0,3,12,3"
+                                    <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource LookBadBrush}" FontSize="13" Margin="0,3,12,3"
                                                Visibility="{Binding ErrorText, Converter={StaticResource TextToVis}}"/>
                                 </WrapPanel>
                             </DockPanel>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <!-- No ACE: Bed and Chamber on their own; filament moves in progress / waiting under everything -->
-                <WrapPanel Margin="0,0,0,10">
+                <WrapPanel Margin="20,0,18,0">
                     <WrapPanel>
                         <WrapPanel.Style>
                             <Style TargetType="WrapPanel">
@@ -292,17 +253,23 @@
                                 </Style.Triggers>
                             </Style>
                         </WrapPanel.Style>
-                        <TextBlock Text="{Binding BedText}" FontSize="13" Margin="0,3,16,3"/>
-                        <TextBlock Text="{Binding ChamberText}" FontSize="13" Margin="0,3,16,3"
+                        <TextBlock Text="{Binding BedText}" FontSize="15" Margin="0,4,20,4"/>
+                        <TextBlock Text="{Binding ChamberText}" FontSize="15" Margin="0,4,20,4"
                                    Visibility="{Binding ChamberText, Converter={StaticResource TextToVis}}"/>
+                        <Button Click="DryBed_Click" Content="Dry a spool" Style="{StaticResource WordButton}" Margin="0,0,20,0"
+                                Visibility="{Binding IsU1, Converter={StaticResource BoolToVis}}" ToolTip="Dry a spool on the heated bed"/>
                     </WrapPanel>
-                    <Border Background="#333B82F6" CornerRadius="4" Padding="7,2" Margin="0,2,12,2" VerticalAlignment="Center"
+                    <Border Margin="0,2,16,4" VerticalAlignment="Center"
+                            Visibility="{Binding BedDryText, Converter={StaticResource TextToVis}}">
+                        <TextBlock Text="{Binding BedDryText}" FontSize="15"/>
+                    </Border>
+                    <Border Margin="0,2,16,4" VerticalAlignment="Center"
                             Visibility="{Binding MovesText, Converter={StaticResource TextToVis}}">
-                        <TextBlock Text="{Binding MovesText}" FontSize="12"/>
+                        <TextBlock Text="{Binding MovesText}" FontSize="15"/>
                     </Border>
                 </WrapPanel>
 
-                <ItemsControl ItemsSource="{Binding Tools}" Margin="-3,0">
+                <ItemsControl ItemsSource="{Binding Tools}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <UniformGrid Columns="2" Rows="0"/>
@@ -310,55 +277,48 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button x:Name="Tile" Style="{StaticResource TileButton}" Command="{Binding Slot.OpenCommand}"
-                                    ToolTip="Filament info, RFID, load / unload"
+                            <Button x:Name="Tile" Style="{StaticResource FlatTile}" Margin="0,0,-1,0" BorderThickness="0,1,1,0" Background="Transparent" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                    Command="{Binding Slot.OpenCommand}" ToolTip="Filament info, RFID, load / unload"
                                     AutomationProperties.Name="{Binding Label, StringFormat='Toolhead {0}'}">
-                                <Grid Margin="12,10,12,10">
+                                <Grid Margin="14,11,10,11">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>   <!-- spool -->
                                         <ColumnDefinition Width="Auto"/>   <!-- toolhead + temperature -->
                                         <ColumnDefinition/>                <!-- filament + brand (wide cards) -->
                                     </Grid.ColumnDefinitions>
-                                    <v:Spool Width="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:52:40}"
-                                             Height="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:52:40}"
-                                             Margin="0,0,12,0" VerticalAlignment="Center" Color="{Binding FilamentBrush}"/>
-                                    <!-- T1 · Slot 2 / 220° / → 220°: narrow, so the filament gets the room -->
+                                    <v:Spool Width="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:92:46}" Height="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:92:46}" Margin="0,0,14,0" VerticalAlignment="Center"
+                                             Color="{Binding FilamentBrush}" Left="{Binding FilamentLeft}" Hot="{Binding IsPrinting}"/>
+                                    <!-- T1 Slot 2 / 220° / to 220°: narrow, so the filament gets the room -->
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock>
-                                                <Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding SlotLabel, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            <TextBlock FontSize="14">
+                                                <Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" "/><Run Text="{Binding SlotLabel, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                             </TextBlock>
-                                            <TextBlock Text="{Binding NozzleText, Mode=OneWay}" FontSize="12" Margin="6,0,0,0"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       Visibility="{Binding NozzleText, Converter={StaticResource TextToVis}}"
-                                                       ToolTip="Nozzle on this toolhead"/>
+                                            <TextBlock Text="{Binding NozzleText, Mode=OneWay}" FontSize="13" Margin="7,1,0,0"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="{Binding NozzleText, Converter={StaticResource TextToVis}}" ToolTip="Nozzle on this toolhead"/>
                                         </StackPanel>
-                                        <TextBlock Text="{Binding TempText}" FontSize="21" FontWeight="SemiBold" Margin="0,-1,0,-2"/>
-                                        <TextBlock Text="{Binding TargetText}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding TempText}" FontSize="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:30:24}" FontWeight="SemiBold" FontStretch="Condensed" Margin="0,-2,0,-2"/>
+                                        <TextBlock Text="{Binding TargetText}" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                         <!-- Narrow cards: filament stays under the temperature -->
                                         <StackPanel Margin="0,4,0,0" Visibility="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToVis}, ConverterParameter=520:narrow}">
                                             <TextBlock Text="{Binding FilamentText}" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding FilamentDetail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding FilamentGrams}" Style="{StaticResource GramsCaption}"
-                                                       Visibility="{Binding FilamentGrams, Converter={StaticResource TextToVis}}"/>
+                                            <TextBlock Text="{Binding FilamentDetail}" Style="{StaticResource Caption}"/>
+                                            <TextBlock Text="{Binding FilamentGrams}" Style="{StaticResource GramsCaption}" Visibility="{Binding FilamentGrams, Converter={StaticResource TextToVis}}"/>
                                         </StackPanel>
                                     </StackPanel>
                                     <!-- Wide cards: filament in the space on the right, up to two lines each -->
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="14,0,0,0"
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="16,0,0,0"
                                                 Visibility="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToVis}, ConverterParameter=520:wide}">
-                                        <TextBlock Text="{Binding FilamentText}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="40"
+                                        <TextBlock Text="{Binding FilamentText}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="40"
                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding FilamentText}"/>
-                                        <TextBlock Text="{Binding FilamentDetail}" Style="{StaticResource Caption}" FontSize="12" Margin="0,2,0,0"
-                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding FilamentDetail}"/>
-                                        <TextBlock Text="{Binding FilamentGrams}" Style="{StaticResource GramsCaption}" FontSize="12"
-                                                   Visibility="{Binding FilamentGrams, Converter={StaticResource TextToVis}}"/>
+                                        <TextBlock Text="{Binding FilamentDetail}" Style="{StaticResource Caption}" FontSize="14" Margin="0,2,0,0" ToolTip="{Binding FilamentDetail}"/>
+                                        <TextBlock Text="{Binding FilamentGrams}" Style="{StaticResource GramsCaption}" FontSize="14" Visibility="{Binding FilamentGrams, Converter={StaticResource TextToVis}}"/>
                                     </StackPanel>
                                 </Grid>
                             </Button>
                             <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
-                                    <Setter TargetName="Tile" Property="BorderThickness" Value="2"/>
+                                <DataTrigger Binding="{Binding IsPrinting}" Value="True">
+                                    <Setter TargetName="Tile" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -367,7 +327,7 @@
             </StackPanel>
 
             <!-- Slots that feed no toolhead (only with a second ACE) -->
-            <StackPanel Grid.Row="4" Margin="0,8,0,0" Visibility="{Binding HasExtraSlots, Converter={StaticResource BoolToVis}}">
+            <StackPanel Grid.Row="4" Margin="17,8,15,8" Visibility="{Binding HasExtraSlots, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="Other ACE slots" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
                 <ItemsControl ItemsSource="{Binding ExtraSlots}" Margin="-3,0">
                     <ItemsControl.ItemsPanel>
@@ -380,7 +340,7 @@
                             <Button Style="{StaticResource TileButton}" Command="{Binding OpenCommand}" ToolTip="Filament info, RFID, load / unload"
                                     AutomationProperties.Name="{Binding Label, StringFormat='ACE slot {0}'}">
                                 <StackPanel Orientation="Horizontal" Margin="8,6">
-                                    <v:Spool Width="30" Height="30" Margin="0,0,8,0" Color="{Binding ColorBrush}"/>
+                                    <v:Spool Width="38" Height="38" Margin="0,0,10,0" Color="{Binding ColorBrush}" Left="{Binding Left}"/>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Material}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding Caption}" Style="{StaticResource Caption}"/>
@@ -394,41 +354,6 @@
                 </ItemsControl>
             </StackPanel>
 
-            <!-- Actions -->
-            <DockPanel Grid.Row="5" Margin="0,8,0,0" LastChildFill="True">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Click="Skip_Click" Margin="6,0,0,0" Padding="14,6" AutomationProperties.Name="Skip a part"
-                            Visibility="{Binding HasSkipParts, Converter={StaticResource BoolToVis}}"
-                            ToolTip="Skip a failed part and carry on with the rest of the plate">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE711;" Margin="0,2,8,0"/>
-                            <TextBlock Text="Skip a part…"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{Binding PauseCommand}" Margin="6,0,0,0" Padding="14,6" AutomationProperties.Name="Pause"
-                            Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE769;" Margin="0,2,8,0"/>
-                            <TextBlock Text="Pause"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{Binding ResumeCommand}" Margin="6,0,0,0" Padding="14,6" Style="{DynamicResource AccentButtonStyle}" AutomationProperties.Name="Resume"
-                            Visibility="{Binding CanResume, Converter={StaticResource BoolToVis}}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE768;" Margin="0,2,8,0"/>
-                            <TextBlock Text="Resume"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{Binding CancelCommand}" Margin="6,0,0,0" Padding="14,6" AutomationProperties.Name="Cancel print"
-                            Visibility="{Binding CanCancel, Converter={StaticResource BoolToVis}}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE711;" Margin="0,2,8,0"/>
-                            <TextBlock Text="Cancel"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-                <TextBlock Text="{Binding ErrorText}" Foreground="#FFE5484D" VerticalAlignment="Center" TextWrapping="Wrap"/>
-            </DockPanel>
         </Grid>
     </Border>
     <!-- Drag the right side or the bottom-right corner to make every printer card narrower or wider. -->

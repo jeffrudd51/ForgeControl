@@ -29,8 +29,10 @@ public sealed record QueueReply(int Waiting);
 public sealed record PoolRequest(string Folder, List<int> Plates, List<string> Printers, Dictionary<string, Dictionary<int, int>>? Moves = null);
 public sealed record PoolReply(List<string> Log, List<PrintReply> Started);
 public sealed record PrinterRequest(string Printer);
-/// <summary>The Queue tab on a client: "up", "down", "assign" (Printer; null = any free printer) or "remove".</summary>
-public sealed record QueueEditRequest(string Action, string Folder, int Plate, string? Printer = null);
+/// <summary>The Queue tab on a client: "up", "down", "assign" (Printer; null = any free printer) "remove" or "startat" (At; null = no longer).</summary>
+public sealed record QueueEditRequest(string Action, string Folder, int Plate, string? Printer = null, DateTime? At = null);
+/// <summary>Dry a spool on a printer's bed; Hours 0 stops it.</summary>
+public sealed record BedDryRequest(string Printer, int Temp, int Hours);
 public sealed record QueueStartRequest(string Folder, int Plate, string Printer);
 public sealed record RenameRequest(string Name);
 public sealed record MoveRequest(int Number);
@@ -42,7 +44,7 @@ public sealed record ImportSharedRequest(string Upload, string File);
 public sealed record ProjectDetail(HubProject Project, RunInfo? Run);
 /// <summary>Per printer: who started what's on it now (null = not the app: the slicer or the printer's screen),
 /// which PC gets pop-ups for prints like that, and the "start the next plate" banner.</summary>
-public sealed record PrinterStatus(string Name, string? Origin, string PopsUpOn, string? NextUp);
+public sealed record PrinterStatus(string Name, string? Origin, string PopsUpOn, string? NextUp, string? BedDry = null);
 /// <summary>POST /api/keep/answer from a paired PC: the project's folder name, its plate, and Keep (true) or Don't keep.</summary>
 public sealed record KeepAnswer(string Folder, int Plate, bool Keep);
 public sealed record HubStatus(List<PendingJob> Pending, List<PrinterStatus> Printers, string Version = "", int Queued = 0)
@@ -227,7 +229,7 @@ public static class HubActions
         // Everything a client polls for: finished prints to save, who started each print, the next-plate banners.
         app.MapGet("/api/status", () => Ui(() => new HubStatus(PendingList(s),
             TheApp.Printers.Select(pr => new PrinterStatus(pr.Name, JobOrigins.Get(pr.Name), JobOrigins.PopupPc(pr.Name),
-                pr.HasNextUp ? pr.NextUpText : null)).ToList(), Installer.Version, App.Runs.TotalWaiting) { Keep = App.Runs.KeepList() }));
+                pr.HasNextUp ? pr.NextUpText : null, pr.BedDryText is { Length: > 0 } dry ? dry : null)).ToList(), Installer.Version, App.Runs.TotalWaiting) { Keep = App.Runs.KeepList() }));
 
         // A paired PC answers Keep / Don't keep on a printer's card: one answer there or here clears it on both PCs.
         app.MapPost("/api/keep/answer", (KeepAnswer r) => Ui<IResult>(() => AnswerKeep(r, App.Runs.Answer)));
@@ -308,12 +310,28 @@ public static class HubActions
                         if (r.Printer != null && Find(r.Printer) == null) return Fail($"The server has no printer called {r.Printer}.");
                         App.Runs.Reassign(r.Folder, r.Plate, r.Printer);
                         break;
+                    case "startat": App.Runs.SetStart(r.Folder, r.Plate, r.At?.ToLocalTime()); break;
                     default: return Fail("Unknown queue change.");
                 }
                 return Results.Json(new SaveReply(r.Folder, "Done."));
             }
             catch (InvalidOperationException e) { return Fail(e.Message, 409); }
         }));
+
+        // Dry a spool on a printer's bed, from a client's dryer window.
+        app.MapPost("/api/beddry", async (BedDryRequest r) =>
+        {
+            try
+            {
+                return await Ui<IResult>(async () =>
+                {
+                    if (r.Hours == 0) await App.BedDry.StopAsync(r.Printer);
+                    else await App.BedDry.StartAsync(r.Printer, r.Temp, r.Hours);
+                    return Results.Json(new SaveReply("", "Done."));
+                });
+            }
+            catch (Exception e) { return Fail(e.Message, 409); }
+        });
 
         app.MapPost("/api/queue/start", async (QueueStartRequest r, HttpContext ctx) =>
         {

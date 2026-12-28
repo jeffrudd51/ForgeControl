@@ -71,7 +71,12 @@ public class ToolsLayoutUiTests
                 Assert.DoesNotContain(All<TextBlock>(tools), t => t.Text == "Test prints");
 
                 Lay(tools, 900, 1000);
-                Assert.Equal(2, grid.Columns);                                   // a narrow one wraps them
+                Assert.Equal(3, grid.Columns);                                   // a narrow one wraps them, wide enough for their words
+                foreach (var t in All<Button>(tools).Where(b => b.Style == tools.FindResource("ToolTile")).SelectMany(All<TextBlock>))
+                {
+                    t.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    Assert.True(t.DesiredSize.Width <= 280 - 36, $"\"{t.Text}\" is {t.DesiredSize.Width:0} wide");
+                }
 
                 var make = new MakeWindow();
                 var content = (FrameworkElement)make.Content;

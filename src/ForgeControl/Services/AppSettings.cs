@@ -15,12 +15,31 @@ public sealed class PrinterConfig
 
     /// <summary>Show the USB camera plugged into this printer instead of its own (when one answers).</summary>
     public bool UsbCamera { get; set; }
+    /// <summary>With a USB camera: the other camera shows as a small picture in a corner. Kept on this PC.</summary>
+    public bool SmallPicture { get; set; }
+    /// <summary>Its corner: 0 top left, 1 top right, 2 bottom left, 3 bottom right.</summary>
+    public int SmallCorner { get; set; } = 2;
 
     /// <summary>Synced folder your phone uploads this printer's failure photos to (optional).</summary>
     public string? PhotoFolder { get; set; }
 
     /// <summary>A Shelly smart plug that follows this printer's chamber light: its IP address or host name (optional).</summary>
     public string? PlugHost { get; set; }
+}
+
+/// <summary>The warnings ForgeControl itself shows (not the printers' alerts): which ones, and where.</summary>
+public sealed class WarningSettings
+{
+    public bool Offline { get; set; } = true;
+    public bool ToSave { get; set; } = true;
+    public bool LowSpool { get; set; } = true;
+    public bool Care { get; set; } = true;
+    public bool Backup { get; set; } = true;
+    public bool Disk { get; set; } = true;
+    /// <summary>A slim bar under the tabs instead of the number on Alerts.</summary>
+    public bool Bar { get; set; }
+
+    public void AllOff() => Offline = ToSave = LowSpool = Care = Backup = Disk = false;
 }
 
 public sealed class NotificationSettings
@@ -98,6 +117,15 @@ public sealed class AppSettings
     public bool BackupLastOk { get; set; }
     /// <summary>What the last backup said, for Settings and the "needs attention" bar.</summary>
     public string BackupLastResult { get; set; } = "";
+    /// <summary>The Queue tab as a list instead of the timeline.</summary>
+    public bool QueueAsList { get; set; }
+
+    /// <summary>"dark", "light", or "system" to follow Windows.</summary>
+    public string Look { get; set; } = "system";
+
+    /// <summary>Which warnings show, and how. See <see cref="WarningSettings"/>.</summary>
+    public WarningSettings Warnings { get; set; } = new();
+
     /// <summary>Items closed on the "needs attention" bar, and when (see <see cref="AttentionDismissals"/>).</summary>
     public Dictionary<string, DateTime> AttentionClosed { get; set; } = new();
 
@@ -110,7 +138,7 @@ public sealed class AppSettings
     /// <summary>Filament price per kg for spools without a price of their own (Spools tab).</summary>
     public double FilamentPricePerKg { get; set; } = 20;
 
-    /// <summary>The folder last imported with Import folder… (the picker starts there).</summary>
+    /// <summary>The folder last imported with Import → A folder… (the picker starts there).</summary>
     public string? LastImportFolder { get; set; }
 
     /// <summary>The process each Make window was last sliced with, by make ("Lithophane", "Box"), so it opens on it.</summary>
@@ -188,6 +216,8 @@ public sealed class AppSettings
     public List<string> ActiveRuns { get; set; } = new();
     /// <summary>Library prints that finished well and wait on their printer's card for Keep / Don't keep, oldest first.</summary>
     public List<KeepAsk> KeepAsks { get; set; } = new();
+    /// <summary>Spools drying on printers' beds now, so a restart carries on.</summary>
+    public List<BedDry> BedDries { get; set; } = new();
     /// <summary>U1 print options picked in the Print window, per printer name (Job 21).</summary>
     public Dictionary<string, PrintOptionPrefs> PrintOptions { get; set; } = new();
 

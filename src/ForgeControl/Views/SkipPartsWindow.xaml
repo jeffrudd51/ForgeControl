@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:ForgeControl.Views"
         Width="560" Height="640" MinWidth="440" MinHeight="520" ResizeMode="CanResizeWithGrip"
-        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -13,15 +13,15 @@
         </Grid.RowDefinitions>
 
         <StackPanel>
-            <TextBlock x:Name="Header" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Header" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
             <TextBlock x:Name="Sub" Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"
                        Text="Pick the part on the plate or in the list. The rest of the print carries on."/>
         </StackPanel>
 
         <!-- The plate from above, front at the bottom -->
-        <Border Grid.Row="1" Margin="0,12,0,0" CornerRadius="8" BorderThickness="1" MinHeight="260"
+        <Border Grid.Row="1" Margin="0,12,0,0" CornerRadius="4" BorderThickness="1" MinHeight="260"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                Background="{DynamicResource LookPanelBrush}">
             <v:SkipMap x:Name="Map" Margin="6" AutomationProperties.Name="Plate from above"/>
         </Border>
 

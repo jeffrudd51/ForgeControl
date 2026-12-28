@@ -2,9 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Library folder" Width="620" SizeToContent="Height" ResizeMode="NoResize"
-        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <StackPanel Margin="24,20,24,20">
-        <TextBlock x:Name="Heading" Text="Where should ForgeControl keep your Library?" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Heading" Text="Where should ForgeControl keep your Library?" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
         <TextBlock x:Name="Lead" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                    Text="Each saved project gets its own numbered folder here, with its sliced files, pictures, notes and print history."/>
         <TextBlock x:Name="CurrentText" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>

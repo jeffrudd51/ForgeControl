@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Duplicate projects" Width="720" Height="580" MinWidth="560" MinHeight="420"
-        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/Assets/app.ico">
+        WindowStartupLocation="CenterOwner" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <DockPanel Margin="22,18,22,18">
         <StackPanel DockPanel.Dock="Top">
-            <TextBlock Text="Projects made from the same file" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock Text="Projects made from the same file" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
             <TextBlock x:Name="Lead" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0"
                        Text="Two projects count as copies when they share the same file: noted when it was imported or printed from the Slicer tab, or kept in the project's model folder. The oldest of each group is kept. Merge into #N moves a copy's prints and any plate the kept project hasn't got into the kept project, then sends the copy's folder to the Recycle Bin. Delete removes the project with its prints."/>
         </StackPanel>

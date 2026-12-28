@@ -70,7 +70,7 @@ public static class SharePicture
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
-            dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x13, 0x16, 0x1C), Color.FromRgb(0x20, 0x26, 0x30), new Point(0, 0), new Point(0, 1)), null,
+            dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x17, 0x1B, 0x1D), Color.FromRgb(0x23, 0x28, 0x2B), new Point(0, 0), new Point(0, 1)), null,
                              new Rect(0, 0, Width, Height));
             // The picture: the print's photo or the model's picture, cropped to fill; a plain box when there's none.
             var box = new Rect(Margin, PictureTop, InnerWidth, PictureHeight);
@@ -85,8 +85,8 @@ public static class SharePicture
             }
             else
             {
-                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x2A, 0x31, 0x3C), Color.FromRgb(0x1B, 0x20, 0x28), new Point(0, 0), new Point(1, 1)), null, box);
-                var mark = Text("ForgeControl", 34, FontWeights.SemiBold, Color.FromRgb(0x6F, 0x7A, 0x88));
+                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x42, 0x47, 0x4A), Color.FromRgb(0x2B, 0x31, 0x34), new Point(0, 0), new Point(1, 1)), null, box);
+                var mark = Text("ForgeControl", 34, FontWeights.SemiBold, Color.FromRgb(0x8F, 0x94, 0x8F));
                 dc.DrawText(mark, new Point(box.X + (box.Width - mark.Width) / 2, box.Y + (box.Height - mark.Height) / 2));
             }
             dc.Pop();
@@ -97,7 +97,7 @@ public static class SharePicture
                 FitName(info.Name, InnerWidth, out var size);
                 foreach (var line in content.NameLines)
                 {
-                    var t = Text(line, size, FontWeights.Bold, Color.FromRgb(0xF3, 0xF6, 0xFA));
+                    var t = Text(line, size, FontWeights.Bold, Color.FromRgb(0xEE, 0xEA, 0xE0));
                     dc.DrawText(t, new Point(Margin, y));
                     y += t.Height * 0.94;
                 }
@@ -106,8 +106,8 @@ public static class SharePicture
 
             foreach (var (label, value) in content.Rows)
             {
-                var l = Text(label, 28, FontWeights.Normal, Color.FromRgb(0x9A, 0xA7, 0xB6));
-                var v = Text(value, 31, FontWeights.SemiBold, Color.FromRgb(0xF3, 0xF6, 0xFA));
+                var l = Text(label, 28, FontWeights.Normal, Color.FromRgb(0xA9, 0xAC, 0xA6));
+                var v = Text(value, 31, FontWeights.SemiBold, Color.FromRgb(0xEE, 0xEA, 0xE0));
                 dc.DrawText(l, new Point(Margin, y + 3));
                 dc.DrawText(v, new Point(Margin + 250, y));
                 y += 56;
@@ -116,7 +116,7 @@ public static class SharePicture
             if (content.Colours.Count > 0)
             {
                 y += 8;
-                var l = Text("Colors", 28, FontWeights.Normal, Color.FromRgb(0x9A, 0xA7, 0xB6));
+                var l = Text("Colors", 28, FontWeights.Normal, Color.FromRgb(0xA9, 0xAC, 0xA6));
                 dc.DrawText(l, new Point(Margin, y + 13));
                 var x = Margin + 250;
                 foreach (var hex in content.Colours.Take(12))
@@ -128,7 +128,7 @@ public static class SharePicture
                 }
             }
 
-            var foot = Text("Made with ForgeControl", 24, FontWeights.Normal, Color.FromRgb(0x76, 0x82, 0x91));
+            var foot = Text("Made with ForgeControl", 24, FontWeights.Normal, Color.FromRgb(0x8F, 0x94, 0x8F));
             dc.DrawText(foot, new Point(Margin, Height - Margin + 16 - foot.Height));
         }
         var bmp = new RenderTargetBitmap(Width, Height, 96, 96, PixelFormats.Pbgra32);
@@ -198,10 +198,10 @@ public static class SharePicture
     }
 
     static FormattedText Measure(string text, double size, FontWeight weight) =>
-        new(text, Inv, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal), size, Brushes.White, 1.0);
+        new(text, Inv, FlowDirection.LeftToRight, new Typeface(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal), size, Brushes.White, 1.0);
 
     static FormattedText Text(string text, double size, FontWeight weight, Color colour) =>
-        new(text, Inv, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal), size,
+        new(text, Inv, FlowDirection.LeftToRight, new Typeface(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal), size,
             new SolidColorBrush(colour), 1.0);
 
     static BitmapSource? Decode(byte[]? bytes)

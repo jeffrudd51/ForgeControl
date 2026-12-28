@@ -4,63 +4,42 @@ using System.Windows.Media;
 namespace ForgeControl.Views;
 
 /// <summary>
-/// A filament spool seen from the side: dark flange, the filament wound in its color (with a little
-/// shading and winding lines), and the hub. Empty slots get a dashed outline.
+/// A filament spool seen from the side: the plastic flange, the filament wound in its color, and the hub. The wound part
+/// shrinks as the spool empties (<see cref="Left"/>), and the spool being printed from glows (<see cref="Hot"/>). Empty
+/// slots get a dashed outline.
 /// </summary>
 public sealed class Spool : FrameworkElement
 {
-    public static readonly DependencyProperty ColorProperty = DependencyProperty.Register(
-        nameof(Color), typeof(Brush), typeof(Spool), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    static DependencyProperty Prop(string name, Type type, object? value) => DependencyProperty.Register(name, type, typeof(Spool),
+        new FrameworkPropertyMetadata(value, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public static readonly DependencyProperty IsEmptyProperty = DependencyProperty.Register(
-        nameof(IsEmpty), typeof(bool), typeof(Spool), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ColorProperty = Prop(nameof(Color), typeof(Brush), null);
+    public static readonly DependencyProperty IsEmptyProperty = Prop(nameof(IsEmpty), typeof(bool), false);
+    public static readonly DependencyProperty LeftProperty = Prop(nameof(Left), typeof(double), 1.0);
+    public static readonly DependencyProperty HotProperty = Prop(nameof(Hot), typeof(bool), false);
+    // The plastic follows the look, so it is drawn again when that switches.
+    static readonly DependencyProperty FlangeProperty = Prop("Flange", typeof(Brush), Brushes.Black);
+    static readonly DependencyProperty EdgeProperty = Prop("Edge", typeof(Brush), Brushes.Gray);
+    static readonly DependencyProperty HubProperty = Prop("Hub", typeof(Brush), Brushes.DimGray);
+    static readonly DependencyProperty HoleProperty = Prop("Hole", typeof(Brush), Brushes.Black);
 
-    public Brush? Color
+    public Brush? Color { get => (Brush?)GetValue(ColorProperty); set => SetValue(ColorProperty, value); }
+    public bool IsEmpty { get => (bool)GetValue(IsEmptyProperty); set => SetValue(IsEmptyProperty, value); }
+    /// <summary>How full it is, 0 to 1.</summary>
+    public double Left { get => (double)GetValue(LeftProperty); set => SetValue(LeftProperty, value); }
+    public bool Hot { get => (bool)GetValue(HotProperty); set => SetValue(HotProperty, value); }
+
+    public Spool()
     {
-        get => (Brush?)GetValue(ColorProperty);
-        set => SetValue(ColorProperty, value);
+        SetResourceReference(FlangeProperty, "SpoolFlangeBrush");
+        SetResourceReference(EdgeProperty, "SpoolEdgeBrush");
+        SetResourceReference(HubProperty, "SpoolHubBrush");
+        SetResourceReference(HoleProperty, "SpoolHoleBrush");
     }
 
-    public bool IsEmpty
-    {
-        get => (bool)GetValue(IsEmptyProperty);
-        set => SetValue(IsEmptyProperty, value);
-    }
-
-    static readonly Brush Flange = Frozen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2B, 0x2D, 0x31)));
-    static readonly Pen FlangeEdge = FrozenPen(System.Windows.Media.Color.FromArgb(0x90, 0x80, 0x80, 0x80), 1);
-    static readonly Brush Hub = Frozen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x3C, 0x3F, 0x45)));
-    static readonly Pen HubEdge = FrozenPen(System.Windows.Media.Color.FromArgb(0xA0, 0x90, 0x90, 0x90), 1);
-    static readonly Brush Hole = Frozen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x16, 0x17, 0x19)));
-    static readonly Pen Winding = FrozenPen(System.Windows.Media.Color.FromArgb(0x30, 0, 0, 0), 0.8);
-    static readonly Pen EmptyEdge = FrozenPen(System.Windows.Media.Color.FromArgb(0x90, 0x90, 0x90, 0x90), 1.2, dashed: true);
-    // A light rim around the filament so black and dark colors still read as a spool on a dark background.
-    static readonly Pen FilamentEdge = FrozenPen(System.Windows.Media.Color.FromArgb(0x70, 0xC8, 0xC8, 0xC8), 1.2);
-
-    // Light from the top left: a highlight and a soft shadow over the filament.
-    static readonly Brush Shading = Frozen(new RadialGradientBrush
-    {
-        GradientOrigin = new Point(0.3, 0.25),
-        Center = new Point(0.45, 0.4),
-        RadiusX = 0.75,
-        RadiusY = 0.75,
-        GradientStops =
-        {
-            new GradientStop(System.Windows.Media.Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF), 0),
-            new GradientStop(System.Windows.Media.Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.45),
-            new GradientStop(System.Windows.Media.Color.FromArgb(0x50, 0x00, 0x00, 0x00), 1),
-        },
-    });
-
-    static Brush Frozen(Brush b) { b.Freeze(); return b; }
-
-    static Pen FrozenPen(System.Windows.Media.Color c, double w, bool dashed = false)
-    {
-        var p = new Pen(new SolidColorBrush(c), w);
-        if (dashed) p.DashStyle = new DashStyle(new double[] { 3, 2 }, 0);
-        p.Freeze();
-        return p;
-    }
+    /// <summary>The wound filament's edge for a spool this full: the same area of filament per gram, from the hub out.</summary>
+    internal static double Wound(double left, double hub, double full) =>
+        Math.Sqrt(hub * hub + (full * full - hub * hub) * Math.Clamp(left, 0.03, 1));
 
     protected override Size MeasureOverride(Size available)
     {
@@ -73,35 +52,33 @@ public sealed class Spool : FrameworkElement
         var r = Math.Min(ActualWidth, ActualHeight) / 2;
         if (r <= 2) return;
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
+        Brush Get(DependencyProperty p) => (Brush)GetValue(p);
+        var (flange, edge, hub, hole) = (Get(FlangeProperty), Get(EdgeProperty), Get(HubProperty), Get(HoleProperty));
 
-        // Flange
-        dc.DrawEllipse(Flange, FlangeEdge, c, r - 0.5, r - 0.5);
+        var ring = Math.Max(1, r * 0.06);
+        var hot = Hot && TryFindResource("BrandEmberBrush") is Brush heat ? heat : null;
+        dc.DrawEllipse(flange, new Pen(hot ?? edge, hot != null ? ring : Math.Max(1, r * 0.03)), c, r - ring / 2, r - ring / 2);
 
-        var outer = r * 0.86;   // filament outer edge
-        var inner = r * 0.42;   // hub edge
+        var full = r * 0.88;
+        var inner = r * 0.37;
         if (IsEmpty || Color == null)
-        {
-            dc.DrawEllipse(null, EmptyEdge, c, outer, outer);
-        }
+            dc.DrawEllipse(null, new Pen(edge, Math.Max(1, r * 0.03)) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) }, c, r * 0.68, r * 0.68);
         else
         {
-            dc.DrawEllipse(Color, null, c, outer, outer);
-            for (var k = 1; k <= 3; k++)
-            {
-                var wr = inner + (outer - inner) * k / 4.0;
-                dc.DrawEllipse(null, Winding, c, wr, wr);
-            }
-            dc.DrawEllipse(Shading, FilamentEdge, c, outer, outer);
+            var outer = Wound(Left, inner, full);
+            var dark = Color is SolidColorBrush { Color: var k } && k.R * 0.3 + k.G * 0.59 + k.B * 0.11 < 60;
+            // An edge in the plastic's own gray, so black on dark and white on light still read as filament.
+            dc.DrawEllipse(Color, new Pen(edge, 0.8), c, outer, outer);
+            var turn = new Pen(new SolidColorBrush(dark ? System.Windows.Media.Color.FromArgb(0x38, 255, 255, 255) : System.Windows.Media.Color.FromArgb(0x30, 0, 0, 0)), Math.Max(0.6, r * 0.014));
+            for (var wr = inner + r * 0.075; wr < outer - 1; wr += r * 0.075) dc.DrawEllipse(null, turn, c, wr, wr);
         }
 
-        // Hub with three spokes' worth of holes, and the center hole
-        dc.DrawEllipse(Hub, HubEdge, c, inner, inner);
-        for (var k = 0; k < 3; k++)
+        dc.DrawEllipse(hub, null, c, inner, inner);
+        for (var k = 0; k < 6; k++)
         {
-            var a = Math.PI / 2 + k * 2 * Math.PI / 3;
-            var hp = new Point(c.X + Math.Cos(a) * inner * 0.62, c.Y - Math.Sin(a) * inner * 0.62);
-            dc.DrawEllipse(Hole, null, hp, inner * 0.17, inner * 0.17);
+            var a = k * Math.PI / 3;
+            dc.DrawEllipse(hole, null, new Point(c.X + Math.Cos(a) * inner * 0.62, c.Y + Math.Sin(a) * inner * 0.62), inner * 0.15, inner * 0.15);
         }
-        dc.DrawEllipse(Hole, HubEdge, c, inner * 0.3, inner * 0.3);
+        dc.DrawEllipse(hole, null, c, inner * 0.3, inner * 0.3);
     }
 }

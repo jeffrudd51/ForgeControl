@@ -16,7 +16,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel>
-            <TextBlock x:Name="HeaderTitle" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock x:Name="HeaderTitle" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
             <TextBlock x:Name="HeaderNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
         </StackPanel>
 
@@ -37,7 +37,7 @@
             </ScrollViewer>
             <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Left" VerticalAlignment="Stretch" ResizeBehavior="PreviousAndCurrent"
                           Background="Transparent" Focusable="False" ToolTip="Drag to make the settings wider or narrower"/>
-            <Border Grid.Column="1" CornerRadius="8" Background="{DynamicResource SubtleFillColorSecondaryBrush}" Margin="8,0,0,0">
+            <Border Grid.Column="1" CornerRadius="4" Background="{DynamicResource PictureBackBrush}" Margin="8,0,0,0">
                 <Grid x:Name="PreviewArea" Background="Transparent" ClipToBounds="True"
                       MouseLeftButtonDown="Preview_MouseDown" MouseMove="Preview_MouseMove" MouseLeftButtonUp="Preview_MouseUp" MouseWheel="Preview_MouseWheel">
                     <Image x:Name="PreviewImage" Stretch="Uniform" Margin="8"/>

@@ -17,7 +17,19 @@ namespace ForgeControl.Views;
 /// </summary>
 public partial class QueueView : UserControl
 {
+    /// <summary>The look was switched: colors picked in code are picked again.</summary>
+    public void Repaint() { if (_shown) Build(); }
+
+    void Mode_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.QueueAsList = !App.Settings.QueueAsList;
+        App.Settings.Save();
+        Build();
+    }
+
     bool _shown, _busy, _loading;
+    /// <summary>The queue was read at least once, so "nothing in it" is known and not a guess.</summary>
+    internal bool _read;
     List<QueueItem> _items = new();
     readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(10) };
     readonly Dictionary<string, ImageSource?> _thumbs = new();
@@ -84,6 +96,7 @@ public partial class QueueView : UserControl
                 _items = await HubClient.QueueListAsync();
             }
             else _items = App.Runs.Snapshot();
+            _read = true;
             ShowError(null);
         }
         catch (Exception e) { ShowError(Remote ? $"Couldn't reach {ServerName}: {PlainError.Text(e)}" : PlainError.Text(e)); }
@@ -106,27 +119,33 @@ public partial class QueueView : UserControl
         Cards.Children.Clear();
         var waiting = _items.Where(i => i.Status == "queued").ToList();
         var secs = waiting.Sum(i => i.Seconds);
-        SummaryText.Text = waiting.Count == 0 ? "Nothing waiting."
-            : $"{waiting.Count} plate{(waiting.Count == 1 ? "" : "s")} waiting · about {Dur(secs)} of printing · {waiting.Sum(i => i.WeightG):0} g";
+        if (ShowEmpty(waiting.Count == 0)) return;
+        SummaryText.Text = $"{waiting.Count} plate{(waiting.Count == 1 ? "" : "s")}, {Dur(secs)} of printing, {waiting.Sum(i => i.WeightG):0} g";
+        var line = !App.Settings.QueueAsList;
+        ModeButton.Content = line ? "Show as a list" : "Show the timeline";
+        ListScroller.Visibility = line ? Visibility.Collapsed : Visibility.Visible;
+        LineScroller.Visibility = line ? Visibility.Visible : Visibility.Collapsed;
+        if (line) { DrawLine(); return; }
 
         foreach (var p in TheApp.Printers) Cards.Children.Add(PrinterCard(p));
 
         // Each project's pool: plates any of its printers takes when it's free.
         foreach (var pool in waiting.Where(i => i.For == null).GroupBy(i => i.Folder))
             Cards.Children.Add(PoolCard(pool.OrderBy(i => i.Order).ToList()));
+    }
 
-        if (waiting.Count == 0 && !_items.Any())
-            Cards.Children.Add(new Border
-            {
-                Style = (Style)FindResource("Card"),
-                Child = new TextBlock
-                {
-                    TextWrapping = TextWrapping.Wrap,
-                    Style = (Style)FindResource("Caption"),
-                    Text = "To queue plates, open a project in the Library: click a plate and choose Add to queue, or tick several plates " +
-                           "and Start them on one or more printers. After each plate, the printer's card asks you to clear the bed before the next one starts.",
-                },
-            });
+    /// <summary>
+    /// Nothing waiting: the page is clear but for a line saying so (what's printing is on the Printers tab). Not when
+    /// the queue couldn't be read: then only the error shows, as there may well be plates waiting.
+    /// </summary>
+    internal bool ShowEmpty(bool empty)
+    {
+        ModeButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        EmptyPanel.Visibility = empty && _read && ErrorText.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!empty) return false;
+        SummaryText.Text = "";
+        ListScroller.Visibility = LineScroller.Visibility = Visibility.Collapsed;
+        return true;
     }
 
     Border PrinterCard(PrinterViewModel p)
@@ -137,13 +156,13 @@ public partial class QueueView : UserControl
 
         var panel = new StackPanel();
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        head.Children.Add(new TextBlock { Text = p.Name, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = p.Name, Style = (Style)FindResource("PartHead"), VerticalAlignment = VerticalAlignment.Center });
         var state = !p.IsOnline ? ("Offline", Colors2.Gray)
                   : p.PrintState is "printing" ? ($"Printing {(printing != null ? Title(printing) : p.JobTitle)} · {p.Progress:P0}", Colors2.Green)
                   : p.PrintState is "paused" ? ("Paused", Colors2.Amber)
                   : p.CanStartPrint ? ("Ready", Colors2.Blue)
                   : (PrintProjectWindow.PrinterState(p), (Brush)FindResource("TextFillColorSecondaryBrush"));
-        head.Children.Add(new TextBlock { Text = "  ·  " + state.Item1, Foreground = state.Item2, VerticalAlignment = VerticalAlignment.Center,
+        head.Children.Add(new TextBlock { Text = "   " + state.Item1, Foreground = state.Item2, VerticalAlignment = VerticalAlignment.Center,
                                           TextTrimming = TextTrimming.CharacterEllipsis });
         panel.Children.Add(head);
 
@@ -173,7 +192,7 @@ public partial class QueueView : UserControl
     {
         var panel = new StackPanel();
         var printers = plates[0].PoolPrinters;
-        panel.Children.Add(new TextBlock { Text = $"{plates[0].Project}: any free printer", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(new TextBlock { Text = $"{plates[0].Project}: any free printer", Style = (Style)FindResource("PartHead") });
         panel.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Caption"), Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap,
@@ -199,23 +218,26 @@ public partial class QueueView : UserControl
                                           Foreground = (Brush)FindResource("TextFillColorSecondaryBrush") });
 
         var img = new Image { Width = 64, Height = 64, Stretch = Stretch.UniformToFill };
-        var thumb = new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = img,
+        var thumb = new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(3), ClipToBounds = true, Child = img,
                                  Background = (Brush)FindResource("SubtleFillColorSecondaryBrush"), HorizontalAlignment = HorizontalAlignment.Left };
         Grid.SetColumn(thumb, 1);
         grid.Children.Add(thumb);
         _ = LoadThumbAsync(item, img);
 
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         text.Children.Add(new TextBlock { Text = item.MultiPlate ? item.PlateLabel : item.Project, FontWeight = FontWeights.SemiBold, FontSize = 15,
                                           TextTrimming = TextTrimming.CharacterEllipsis });
         var sub = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-        sub.Children.Add(new TextBlock { Text = (item.MultiPlate ? $"#{item.Number} {item.Project} · " : "") + $"{Dur(item.Seconds)} · {item.WeightG:0} g",
+        sub.Children.Add(new TextBlock { Text = (item.MultiPlate ? $"#{item.Number} {item.Project} · " : "") + $"{Dur(item.Seconds)}, {item.WeightG:0} g",
                                          Style = (Style)FindResource("Caption"), VerticalAlignment = VerticalAlignment.Center,
                                          TextTrimming = TextTrimming.CharacterEllipsis });
         foreach (var c in item.Colors)
             sub.Children.Add(new Ellipse { Width = 10, Height = 10, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                                            Fill = Colors2.FromHex(c) ?? Colors2.Gray, Stroke = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)) });
         text.Children.Add(sub);
+        if (item.StartAt is { } at)
+            text.Children.Add(new TextBlock { Text = $"Starts by itself {(at.ToLocalTime().Date == DateTime.Today ? "at " : "")}{StartLater.Say(at.ToLocalTime(), DateTime.Now)}. Keep the bed clear.",
+                                              Style = (Style)FindResource("Caption"), Foreground = Colors2.Blue });
         if (item.Moves.Length > 0)
             text.Children.Add(new TextBlock { Text = "Print with " + item.Moves, Style = (Style)FindResource("Caption"), Foreground = Colors2.Amber });
         Grid.SetColumn(text, 2);
@@ -234,6 +256,14 @@ public partial class QueueView : UserControl
             start.Click += (_, _) => _ = StartNowAsync(item, startOn);
             buttons.Children.Add(start);
         }
+        if (item.StartAt != null)
+            buttons.Children.Add(IconButton("\uE711", $"Don't start {Title(item)} by itself", true, () => _ = EditAsync("startat", item)));
+        else if (startOn != null)
+        {
+            var later = IconButton("\uE823", $"Start {Title(item)} later, by itself", true, () => { });
+            later.Click += (_, _) => StartLaterPopup.Show(later, startOn.Name, item.Seconds, t => _ = EditAsync("startat", item, at: t));
+            buttons.Children.Add(later);
+        }
         buttons.Children.Add(IconButton("", $"Move {Title(item)} up", !first, () => _ = EditAsync("up", item)));
         buttons.Children.Add(IconButton("", $"Move {Title(item)} down", !last, () => _ = EditAsync("down", item)));
         var move = IconButton("", $"Give {Title(item)} to another printer", true, () => { });
@@ -243,7 +273,7 @@ public partial class QueueView : UserControl
         Grid.SetColumn(buttons, 3);
         grid.Children.Add(buttons);
 
-        return new Border { Child = grid, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 0), CornerRadius = new CornerRadius(6),
+        return new Border { Child = grid, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 0), CornerRadius = new CornerRadius(3),
                             Background = (Brush)FindResource("SubtleFillColorSecondaryBrush") };
     }
 
@@ -314,19 +344,20 @@ public partial class QueueView : UserControl
 
     // ---- changes -----------------------------------------------------------------------------
 
-    async Task EditAsync(string action, QueueItem item, string? printer = null)
+    async Task EditAsync(string action, QueueItem item, string? printer = null, DateTime? at = null)
     {
         if (_busy) return;
         _busy = true;
         try
         {
-            if (Remote) { await HubClient.QueueEditAsync(action, item.Folder, item.Plate, printer); App.SyncPendingSoon(); }
+            if (Remote) { await HubClient.QueueEditAsync(action, item.Folder, item.Plate, printer, at); App.SyncPendingSoon(); }
             else
                 switch (action)
                 {
                     case "up": App.Runs.MoveInQueue(item.Folder, item.Plate, -1); break;
                     case "down": App.Runs.MoveInQueue(item.Folder, item.Plate, +1); break;
                     case "remove": App.Runs.RemoveFromQueue(item.Folder, item.Plate); break;
+                    case "startat": App.Runs.SetStart(item.Folder, item.Plate, at); break;
                     case "assign": App.Runs.Reassign(item.Folder, item.Plate, printer); break;
                 }
             ShowError(null);

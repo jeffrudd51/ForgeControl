@@ -380,7 +380,9 @@ public partial class SlotWindow : Window
             : gate.UnknownStatus ? "unknown"
             : gate.Unknown ? "unknown filament"
             : gate.Display + (gate.Vendor.Length > 0 ? $"  ·  {gate.Vendor}" : ""));
-        HeaderColor.Fill = slot?.ColorBrush ?? Brushes.Transparent;
+        HeaderColor.Color = slot?.ColorBrush;
+        HeaderColor.IsEmpty = slot?.ColorBrush == null;
+        HeaderColor.Left = slot?.Left ?? 1;
         KobraToolText.Text = slot?.FeedsText is { Length: > 0 } f ? f : "No tool points at this slot.";
     }
 
@@ -476,7 +478,7 @@ public partial class SlotWindow : Window
     void SetColor(string hex)
     {
         _color = hex.ToUpperInvariant();
-        HeaderColor.Fill = BrushFor(_color);
+        HeaderColor.Color = BrushFor(_color);
         if (!string.Equals(HexBox.Text, _color, StringComparison.OrdinalIgnoreCase)) HexBox.Text = _color;
         MarkSelected();
     }

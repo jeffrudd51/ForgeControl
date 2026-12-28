@@ -81,11 +81,13 @@ static class Colors2
         return Brush(C(0), C(1), C(2));
     }
 
-    public static readonly SolidColorBrush Green = Brush(0x2E, 0xB8, 0x72);
-    public static readonly SolidColorBrush Amber = Brush(0xF2, 0xA9, 0x00);
-    public static readonly SolidColorBrush Red = Brush(0xE5, 0x48, 0x4D);
-    public static readonly SolidColorBrush Blue = Brush(0x3B, 0x82, 0xF6);
-    public static readonly SolidColorBrush Gray = Brush(0x8A, 0x8A, 0x8A);
+    // Lettering colors: darker on the light look, so they still read there.
+    static SolidColorBrush Of(Color c) => Brush(c.R, c.G, c.B);
+    public static SolidColorBrush Green => Of(Services.Look.Now.Good);
+    public static SolidColorBrush Amber => Of(Services.Look.Now.Warn);
+    public static SolidColorBrush Red => Of(Services.Look.Now.Bad);
+    public static SolidColorBrush Blue => Services.Look.IsDark ? Brush(0x9D, 0xB8, 0xC4) : Brush(0x35, 0x5A, 0x6B);
+    public static SolidColorBrush Gray => Of(Services.Look.Now.Faint);
 }
 
 static class Fmt
@@ -144,7 +146,7 @@ public sealed class WidthToVisibilityConverter : IValueConverter
 public sealed class NullToVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
-        value == null ? Visibility.Visible : Visibility.Collapsed;
+        (value == null) != (parameter as string == "not") ? Visibility.Visible : Visibility.Collapsed;
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
 }

@@ -5,7 +5,7 @@
     <UserControl.Resources>
         <!-- Your message -->
         <DataTemplate DataType="{x:Type v:UserItem}">
-            <Border HorizontalAlignment="Right" MaxWidth="560" Margin="40,6,0,6" Padding="12,8" CornerRadius="10,10,2,10"
+            <Border HorizontalAlignment="Right" MaxWidth="560" Margin="40,6,0,6" Padding="12,8" CornerRadius="4"
                     Background="{DynamicResource AccentFillColorDefaultBrush}">
                 <StackPanel>
                     <ItemsControl ItemsSource="{Binding Photos}" Focusable="False">
@@ -60,8 +60,8 @@
         </DataTemplate>
         <!-- Claude asks permission -->
         <DataTemplate DataType="{x:Type v:PermissionItem}">
-            <Border Margin="0,6,8,6" Padding="12,10" CornerRadius="8" BorderThickness="1.5"
-                    BorderBrush="#FFF2A900" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <Border Margin="0,6,8,6" Padding="12,10" CornerRadius="4" BorderThickness="1.5"
+                    BorderBrush="{DynamicResource LookWarnBrush}" Background="{DynamicResource LookPanelBrush}">
                 <StackPanel>
                     <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBox Text="{Binding Detail, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas"
@@ -88,7 +88,7 @@
     </UserControl.Resources>
 
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1" CornerRadius="10" Margin="0,0,14,14">
+            BorderThickness="1" CornerRadius="4" Margin="0,0,14,14">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -125,7 +125,7 @@
                     </StackPanel>
                 </Button>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Claude" FontSize="16" FontWeight="SemiBold"/>
+                    <TextBlock Text="Claude" FontSize="19" FontStretch="SemiCondensed" FontWeight="SemiBold"/>
                     <TextBlock x:Name="StatusText" Style="{StaticResource Caption}"/>
                 </StackPanel>
             </DockPanel>
@@ -165,7 +165,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Grid Margin="0,0,8,8">
-                                <Border CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                <Border CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
                                     <Image Source="{Binding Picture}" Height="72" MaxWidth="140" Stretch="Uniform" Margin="1"/>
                                 </Border>
                                 <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,3,0" Padding="0" Width="22" Height="22" MinWidth="0" MinHeight="0"

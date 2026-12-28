@@ -399,7 +399,7 @@ public partial class CalibrationWizardPane : UserControl
             Child = new TextBlock
             {
                 Text = done ? "✓" : number.ToString(Inv), FontSize = 11, FontWeight = FontWeights.SemiBold,
-                Foreground = done ? Brushes.White : current ? accent : secondary,
+                Foreground = done ? (Brush)FindResource("TextOnAccentFillColorPrimaryBrush") : current ? accent : secondary,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             },
         };
@@ -438,7 +438,7 @@ public partial class CalibrationWizardPane : UserControl
         var normal = current ? (Brush)FindResource("SubtleFillColorSecondaryBrush") : Brushes.Transparent;
         var row = new Border
         {
-            Child = grid, Padding = new Thickness(8, 4, 10, 4), Margin = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(8),
+            Child = grid, Padding = new Thickness(8, 4, 10, 4), Margin = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(4),
             Background = normal, BorderThickness = new Thickness(1),
             BorderBrush = current ? stroke : Brushes.Transparent,
             ToolTip = !enabled ? "Not in the wizard yet: use the printer's own calibration on its screen." : done ? "Done. Click to do it again." : null,
@@ -736,14 +736,14 @@ public partial class CalibrationWizardPane : UserControl
             var here = i == at;
             Phases.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 0, 5, 0),
+                CornerRadius = new CornerRadius(2), Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 0, 5, 0),
                 Background = here ? accent : Brushes.Transparent,
                 BorderBrush = here ? accent : done ? Colors2.Green : stroke, BorderThickness = new Thickness(1),
                 Child = new TextBlock
                 {
                     Text = (done ? "✓ " : "") + names[i], FontSize = 11,
                     FontWeight = here || done ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = here ? Brushes.White : done ? Colors2.Green : secondary,
+                    Foreground = here ? (Brush)FindResource("TextOnAccentFillColorPrimaryBrush") : done ? Colors2.Green : secondary,
                 },
             });
         }

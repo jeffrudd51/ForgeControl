@@ -380,7 +380,7 @@ public static class PhoneServer
     {
         try
         {
-            var res = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.png"));
+            var res = Application.GetResourceStream(new Uri("pack://application:,,,/ForgeControl;component/Assets/app.png"));
             using var ms = new System.IO.MemoryStream();
             res!.Stream.CopyTo(ms);
             return ms.ToArray();

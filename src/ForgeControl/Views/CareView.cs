@@ -61,7 +61,7 @@ public sealed class CareView : UserControl
         foreach (var r in p.Rows) panel.Children.Add(Row(r));
         return new Border
         {
-            Child = panel, Margin = new Thickness(0, 0, 0, 14), Padding = new Thickness(18, 14, 18, 8), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
+            Child = panel, Margin = new Thickness(0, 0, 0, 14), Padding = new Thickness(18, 14, 18, 8), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1),
             Background = Ink("CardBackgroundFillColorDefaultBrush"), BorderBrush = Ink("CardStrokeColorDefaultBrush"),
         };
     }

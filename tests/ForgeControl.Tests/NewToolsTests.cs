@@ -172,7 +172,7 @@ public class NewToolsTests
         var file = Path.Combine(Path.GetTempPath(), $"forge-logo-{Guid.NewGuid():N}.png");
         try
         {
-            TextMesh.OnSta(() =>
+            PrinterCardUiTests.UiHost.RunWaiting(() =>
             {
                 foreach (var (img, colors) in new[] { (Badge(), 4), (Draw(300, 300, dc => { dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 300, 300)); dc.DrawEllipse(Brushes.Navy, null, new Point(150, 150), 120, 120); dc.DrawEllipse(Brushes.Orange, null, new Point(150, 150), 60, 60); }), 2) })
                 {
@@ -191,7 +191,6 @@ public class NewToolsTests
                     Assert.Equal(colors, maker.FilamentColors!.Count);
                     Assert.Contains("mm", maker.MakeNote());
                 }
-                return 0;
             });
         }
         finally { File.Delete(file); }

@@ -15,7 +15,7 @@ public partial class PrintHistoryWindow : Window
     readonly ProjectInfo _project;
     readonly int? _plate;
     readonly string? _remote;
-    static readonly Brush Gold = (Brush)new BrushConverter().ConvertFrom("#FFF2A900")!;
+    static Brush Gold => ViewModels.Colors2.Amber;
 
     public static void Open(Window owner, ProjectInfo project, int? plate, string? remote) =>
         new PrintHistoryWindow(project, plate, remote) { Owner = owner }.ShowDialog();
@@ -105,7 +105,7 @@ public partial class PrintHistoryWindow : Window
 
             Rows.Children.Add(new Border
             {
-                Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(12), CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(12), CornerRadius = new CornerRadius(3),
                 Background = (Brush)FindResource("CardBackgroundFillColorDefaultBrush"),
                 BorderBrush = (Brush)FindResource("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1),
                 Child = new StackPanel { Children = { head, detail, stars, note } },

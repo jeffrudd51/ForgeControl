@@ -38,6 +38,8 @@ public sealed class RunPlate
     public bool Again { get; set; }
     public string RemoteFile { get; set; } = "";
     public DateTime? Started { get; set; }
+    /// <summary>Start later: starts by itself then. Only for a plate queued for one printer, whose bed you said is clear.</summary>
+    public DateTime? StartAt { get; set; }
     /// <summary>Place in the queue, across every project: lower goes first. 0 = not set yet (queues from before 0.9.32).</summary>
     public double Order { get; set; }
     /// <summary>Printed straight from its window (Print), never queued: if it fails or is cancelled it isn't queued either.</summary>
@@ -70,13 +72,13 @@ public sealed class RunInfo
 /// <summary>One waiting or printing plate, as the Queue tab shows it (here and on clients).</summary>
 public sealed record QueueItem(string Folder, string Project, int Number, int Plate, string PlateLabel, bool MultiPlate,
                                string Status, string? For, string? Printer, List<string> PoolPrinters, string Moves,
-                               double Seconds, double WeightG, List<string> Colors, string Thumb, double Order, DateTime? Started);
+                               double Seconds, double WeightG, List<string> Colors, string Thumb, double Order, DateTime? Started, DateTime? StartAt = null);
 
 /// <summary>
 /// Prints Gallery plates and keeps track of them. Each printer has a queue (plates added for it, in the order you
 /// set), and a project's plates can also wait for "any free printer" of its pool. When a plate finishes it's recorded
 /// in the project; the printer then waits for you to say the bed is clear before taking the next plate. Nothing
-/// starts by itself.
+/// starts by itself, except a plate you gave a time (<see cref="StartLater"/>).
 /// </summary>
 public sealed class PlateRuns
 {
@@ -100,6 +102,80 @@ public sealed class PlateRuns
         App.Settings.Save();
         printers.CollectionChanged += (_, _) => Attach();
         Attach();
+        _clock.Tick += (_, _) => _ = StartTimedAsync(DateTime.Now);
+        if (Timed().Any()) _clock.Start();
+    }
+
+    // ---- start later ---------------------------------------------------------------------------
+
+    readonly System.Windows.Threading.DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(15) };
+
+    IEnumerable<(RunInfo Run, RunPlate Plate)> Timed() =>
+        _runs.SelectMany(r => r.Plates.Where(p => p.Status == "queued" && p.StartAt != null).Select(p => (r, p)));
+
+    /// <summary>The plate starts by itself at this time (null: no longer). Setting it says the printer's bed is clear.</summary>
+    public void SetStart(string folder, int plate, DateTime? at)
+    {
+        var (run, rp) = Find(folder, plate);
+        if (at is { } t)
+        {
+            if (rp.For is not { } name) throw new InvalidOperationException("Give the plate to a printer first.");
+            if (StartLater.Problem(t, DateTime.Now) is { } problem) throw new InvalidOperationException(problem);
+            if (_printers.FirstOrDefault(p => p.Name == name) is not { } printer) throw new InvalidOperationException($"There is no printer called {name}.");
+            // The bed has to be clear now, and stay clear: so the printer is free now, and has one such plate.
+            if (!printer.CanStartPrint) throw new InvalidOperationException($"{name} isn't free ({Views.PrintProjectWindow.PrinterState(printer).ToLowerInvariant()}). Set the time once its bed is clear.");
+            if (Timed().Any(x => x.Plate != rp && x.Plate.For == name)) throw new InvalidOperationException($"{name} already has a plate with a start time.");
+        }
+        rp.StartAt = at;
+        Save(run);
+        if (at != null) { _clock.Start(); Log.Info($"{rp.For}: plate {plate + 1} of {folder} starts at {at:g}"); }
+    }
+
+    /// <summary>The printer's bed isn't clear any more: its timed plate just waits in the queue again, and you're told.</summary>
+    public void DropTimed(string printer, string why)
+    {
+        foreach (var (run, rp) in Timed().Where(x => x.Plate.For == printer).ToList())
+        {
+            rp.StartAt = null;
+            Save(run);
+            Log.Info($"{printer}: start later dropped ({why})");
+            _printers.FirstOrDefault(p => p.Name == printer)?.RaiseAlert(AlertKind.Problem, $"{printer}: the timed print won't start",
+                $"{char.ToUpperInvariant(why[0])}{why[1..]}. The plate is still in the queue.");
+        }
+    }
+
+    bool _starting;
+
+    internal async Task StartTimedAsync(DateTime now)
+    {
+        if (_starting) return;
+        _starting = true;
+        try
+        {
+            foreach (var (run, rp) in Timed().ToList())
+            {
+                var printer = _printers.FirstOrDefault(p => p.Name == rp.For);
+                switch (StartLater.Judge(rp.StartAt!.Value, now, printer?.IsOnline == true, printer?.CanStartPrint == true))
+                {
+                    case StartNow.Missed: DropTimed(rp.For ?? "", "its time passed while the printer or ForgeControl was off"); break;
+                    case StartNow.Busy: DropTimed(rp.For ?? "", "the printer was busy at that time"); break;
+                    case StartNow.Start:
+                        // Once only: whatever happens, it never tries again by itself.
+                        rp.StartAt = null;
+                        Save(run);
+                        printer!.SetNextUp("Starting the timed print…", null, null);
+                        try { await StartPlateAsync(run, rp, printer, JobOrigins.Server); }
+                        catch (Exception e)
+                        {
+                            RefreshBanners();
+                            printer.RaiseAlert(AlertKind.Problem, $"{printer.Name}: the timed print didn't start", PlainError.Text(e) + " The plate is still in the queue.");
+                        }
+                        break;
+                }
+            }
+            if (!Timed().Any()) _clock.Stop();
+        }
+        finally { _starting = false; }
     }
 
     readonly Dictionary<PrinterViewModel, string> _lastState = new();
@@ -120,6 +196,8 @@ public sealed class PlateRuns
         var s = p.PrintState + "|" + p.IsOnline;
         if (_lastState.TryGetValue(p, out var was) && was == s) return;
         _lastState[p] = s;
+        // Something else prints there first: the bed won't be clear when the time comes.
+        if (p.PrintState is "printing" or "paused") DropTimed(p.Name, "something else printed there first");
         if (_runs.Any(r => r.Plates.Any(x => x.Status != "done" && (r.MayTake(x, p.Name) || x.Printer == p.Name))))
         {
             RefreshBanners();
@@ -245,7 +323,7 @@ public sealed class PlateRuns
     (RunInfo Run, RunPlate Plate)? NextFor(string printer)
     {
         var waiting = _runs.SelectMany(r => r.Plates.Where(p => p.Status == "queued" && r.MayTake(p, printer)).Select(p => (Run: r, Plate: p))).ToList();
-        return waiting.Where(x => x.Plate.For == printer).OrderBy(x => x.Plate.Order).Cast<(RunInfo, RunPlate)?>().FirstOrDefault()
+        return waiting.Where(x => x.Plate.For == printer).OrderBy(x => x.Plate.StartAt == null).ThenBy(x => x.Plate.Order).Cast<(RunInfo, RunPlate)?>().FirstOrDefault()
             ?? waiting.Where(x => x.Plate.For == null).OrderBy(x => x.Plate.Order).Cast<(RunInfo, RunPlate)?>().FirstOrDefault();
     }
 
@@ -355,6 +433,7 @@ public sealed class PlateRuns
         (rp.Status, rp.Printer, rp.RemoteFile, rp.Started) = ("printing", printer.Name, remote, sentAt);
         // What it prints with, for Print again when it's done.
         rp.Again = project.IsAsPrinted;
+        rp.StartAt = null;
         rp.Moves = moves is { Count: > 0 } ? new(moves) : null;
         rp.Process = string.IsNullOrWhiteSpace(process) ? null : process;
         rp.FineTools = fineTools is { Count: > 0 } ? fineTools.Distinct().Order().ToList() : null;
@@ -414,6 +493,7 @@ public sealed class PlateRuns
         var remote = await PrintService.StartAsync(printer, gcode, status, options: PrintOptions.FromPick(next.Options));
         JobOrigins.Set(printer.Name, origin, remote);
         (next.Status, next.Printer, next.RemoteFile, next.Started) = ("printing", printer.Name, remote, sentAt);
+        next.StartAt = null;
         next.Moves = moves is { Count: > 0 } ? new(moves) : null;
         Save(run);
         return (project.Plates.Count > 1 ? "p" + PlateLabel(project, next.Plate)[1..] : project.Name, remote);
@@ -458,6 +538,7 @@ public sealed class PlateRuns
         if (rp == null) run.Plates.Add(rp = new RunPlate { Plate = plate });
         if (rp.For != printer || rp.Order == 0) rp.Order = NextOrder();
         rp.For = printer;
+        rp.StartAt = null;
         rp.Again = project.IsAsPrinted;
         rp.Moves = moves is { Count: > 0 } ? new(moves) : null;
         rp.Process = string.IsNullOrWhiteSpace(process) ? null : process;
@@ -549,7 +630,7 @@ public sealed class PlateRuns
                     p.Status, p.For, p.Printer, r.Printers.ToList(),
                     moves == null ? "" : string.Join(", ", moves.Select(kv => $"T{kv.Key}→T{kv.Value}")),
                     pl.EstimatedSeconds, pl.WeightG, pl.Filaments.Select(f => f.Color).ToList(),
-                    Path.GetRelativePath(project.Folder, project.PlateThumbnail(p.Plate)), p.Order, p.Started));
+                    Path.GetRelativePath(project.Folder, project.PlateThumbnail(p.Plate)), p.Order, p.Started, p.Status == "queued" ? p.StartAt : null));
             }
         }
         return items.OrderBy(i => i.Status == "printing" ? 0 : 1).ThenBy(i => i.Order).ToList();
@@ -612,6 +693,7 @@ public sealed class PlateRuns
         if (printer == null && run.Printers.Count == 0)
             throw new InvalidOperationException("No printers take plates from this project's pool. Pick a printer instead.");
         rp.For = printer;
+        rp.StartAt = null;
         rp.Moves = null;
         rp.Order = NextOrder();
         Save(run);
@@ -717,10 +799,47 @@ public sealed class PlateRuns
                      : project.Title;
             var secs = project != null && plate < project.Plates.Count ? project.Plates[plate].EstimatedSeconds : 0;
             var more = WaitingFor(p.Name) - 1;
+            var picture = project != null && plate < project.Plates.Count ? Picture(project.PlateThumbnail(plate)) : null;
+            if (next.Value.Plate.StartAt is { } at)
+            {
+                p.SetNextUp($"Starts {StartLater.Say(at, DateTime.Now)}: {what}" + (secs > 0 ? $" ({Dur(secs)})" : "") + ". Keep the bed clear.",
+                    () => StartNextOn(p), OpenQueue, picture);
+                continue;
+            }
             p.SetNextUp($"Next: {what}" + (secs > 0 ? $" ({Dur(secs)})" : "") + (more > 0 ? $" · {more} more waiting" : "")
                         + ". Clear the bed, then start it.",
-                () => StartNextOn(p), OpenQueue);
+                () => StartNextOn(p), OpenQueue, picture,
+                // A plate of the pool has no printer of its own yet: the Queue gives it one.
+                next.Value.Plate.For == p.Name ? anchor => Views.StartLaterPopup.Show(anchor, p.Name, secs, at =>
+                {
+                    try { SetStart(Path.GetFileName(next.Value.Run.Folder), plate, at); }
+                    catch (Exception e) { p.RaiseAlert(AlertKind.Problem, $"{p.Name}: no start time was set", PlainError.Text(e)); }
+                    RefreshBanners();
+                }) : null);
         }
+    }
+
+    readonly Dictionary<string, (DateTime Written, System.Windows.Media.ImageSource? Image)> _pictures = new();
+
+    /// <summary>A plate's picture for the printer card, read once.</summary>
+    System.Windows.Media.ImageSource? Picture(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var written = File.GetLastWriteTimeUtc(path);
+            if (_pictures.TryGetValue(path, out var known) && known.Written == written) return known.Image;
+            var b = new System.Windows.Media.Imaging.BitmapImage();
+            b.BeginInit();
+            b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            b.StreamSource = new MemoryStream(File.ReadAllBytes(path));
+            b.DecodePixelWidth = 256;
+            b.EndInit();
+            b.Freeze();
+            _pictures[path] = (written, b);
+            return b;
+        }
+        catch { return null; }
     }
 
     /// <summary>

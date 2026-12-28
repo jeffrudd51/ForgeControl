@@ -17,7 +17,7 @@ public partial class SplashWindow : Window
         MouseLeftButtonDown += (_, _) => { try { DragMove(); } catch { } };
 
         Backdrop.SizeChanged += (_, e) =>
-            Backdrop.Clip = new RectangleGeometry(new Rect(e.NewSize), 16, 16);
+            Backdrop.Clip = new RectangleGeometry(new Rect(e.NewSize), 6, 6);
 
         // The ember runs the length of the track, again and again, easing in and out like a moving head.
         Track.SizeChanged += (_, e) =>

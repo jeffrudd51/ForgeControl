@@ -20,7 +20,7 @@ public sealed class JournalView : UserControl
     readonly ComboBox _filament = new() { MinWidth = 220 }, _show = new() { Width = 150, Margin = new Thickness(10, 0, 0, 0) };
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
     readonly StackPanel _list = new() { MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Stretch };
-    readonly Border _lesson = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(18, 14, 18, 14), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) };
+    readonly Border _lesson = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(18, 14, 18, 14), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
     readonly Dictionary<string, ImageSource?> _pictures = new();
     readonly HashSet<string> _open = new();
     JournalPage _page = new([], 0, [], null, 0);
@@ -134,7 +134,7 @@ public sealed class JournalView : UserControl
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
         g.ColumnDefinitions.Add(new ColumnDefinition());
 
-        var frame = new Border { Width = 224, Height = 126, CornerRadius = new CornerRadius(6), Background = Ink("ControlFillColorSecondaryBrush"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
+        var frame = new Border { Width = 224, Height = 126, CornerRadius = new CornerRadius(3), Background = Ink("ControlFillColorSecondaryBrush"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
         frame.Child = new TextBlock { Text = "No picture", Style = (Style)FindResource("Caption"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         if ((e.Picture ?? e.FirstLayerPicture) != null) _ = PictureAsync(e, e.Picture == null, frame);
         g.Children.Add(frame);
@@ -195,7 +195,7 @@ public sealed class JournalView : UserControl
         g.Children.Add(text);
         return new Border
         {
-            Child = g, Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
+            Child = g, Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1),
             Background = Ink("CardBackgroundFillColorDefaultBrush"), BorderBrush = Ink("CardStrokeColorDefaultBrush"),
         };
     }

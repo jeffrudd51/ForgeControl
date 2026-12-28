@@ -1,7 +1,7 @@
 <UserControl x:Class="ForgeControl.Views.ClaudeSetupBox"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+    <Border Padding="12,10" CornerRadius="3" Background="{DynamicResource LookPanelBrush}">
         <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="InstallButton" Content="Install Claude Code" Padding="14,5" Margin="8,0,0,0" Click="Install_Click"

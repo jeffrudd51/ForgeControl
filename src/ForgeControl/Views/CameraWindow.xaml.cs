@@ -34,7 +34,7 @@ public partial class CameraWindow : Window
         WindowHelper.KeepOwnerInFront(this);
         _vm = vm;
         DataContext = vm;
-        Title = $"{vm.Name} · Camera";
+        Title = $"{vm.Name} camera";
         vm.PopoutOpened();
         _gaps.Tick += (_, _) => ShowGaps();
         _gaps.Start();
@@ -61,14 +61,14 @@ public partial class CameraWindow : Window
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
-            FullScreenIcon.Text = "";
+            FullScreenButton.Content = "Leave full screen";
         }
         else
         {
             WindowStyle = WindowStyle.SingleBorderWindow;
             ResizeMode = ResizeMode.CanResize;
             WindowState = _restoreState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
-            FullScreenIcon.Text = "";
+            FullScreenButton.Content = "Full screen";
         }
     }
 
@@ -89,5 +89,6 @@ public partial class CameraWindow : Window
 
     void FullScreen_Click(object sender, RoutedEventArgs e) => SetFullScreen(!_fullScreen);
     void Close_Click(object sender, RoutedEventArgs e) => Close();
+    void Small_Click(object sender, RoutedEventArgs e) => _vm.SmallPicture = !_vm.SmallPicture;
     void Pin_Changed(object sender, RoutedEventArgs e) => Topmost = PinButton.IsChecked == true;
 }

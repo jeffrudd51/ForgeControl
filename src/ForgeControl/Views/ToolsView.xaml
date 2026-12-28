@@ -10,64 +10,50 @@
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="14,8,14,14">
+        <StackPanel Margin="24,18,24,14">
             <!-- Only a test that printed and waits for what you saw: saved and unprinted tests aren't listed. -->
-            <TextBlock x:Name="JobsHeader" Text="Waiting for your result" FontSize="15" FontWeight="SemiBold" Margin="6,6,6,4" Visibility="Collapsed"/>
-            <StackPanel x:Name="JobList" Margin="6,0,6,6"/>
+            <TextBlock x:Name="JobsHeader" Text="Waiting for your result" Style="{StaticResource PageHead}" Margin="0,0,0,12" Visibility="Collapsed"/>
+            <StackPanel x:Name="JobList" Margin="0,0,0,12"/>
+            <TextBlock Text="Dial it in" Style="{StaticResource PageHead}" Margin="0,-4,0,14"/>
 
             <!-- The tools stretch across the tab: as many columns as fit, up to all five in one row. -->
             <UniformGrid x:Name="ToolGrid" Columns="5">
                 <Button Style="{StaticResource ToolTile}" Click="Wizard_Click" AutomationProperties.Name="Filament calibration">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE9D9;" FontSize="30" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Filament calibration" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" Text="Every test in order, each result saved into the filament's preset."/>
+                    <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Filament calibration" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Style="{StaticResource Caption}" FontSize="14" Margin="0,3,0,0" Text="Every test in order, saved to the preset"/>
                         </StackPanel>
-                    </DockPanel>
                 </Button>
                 <Button Style="{StaticResource ToolTile}" Click="Calibrate_Click" AutomationProperties.Name="One calibration test">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE9F9;" FontSize="30" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="One calibration test" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" Text="A single test on its own, like flow or pressure advance."/>
+                    <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="One calibration test" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Style="{StaticResource Caption}" FontSize="14" Margin="0,3,0,0" Text="Just flow, or just pressure advance"/>
                         </StackPanel>
-                    </DockPanel>
                 </Button>
                 <Button Style="{StaticResource ToolTile}" Click="Process_Click" AutomationProperties.Name="Process settings wizard">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE9E9;" FontSize="30" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Process settings wizard" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" Text="A named slicer process preset from a few choices."/>
+                    <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Process wizard" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Style="{StaticResource Caption}" FontSize="14" Margin="0,3,0,0" Text="A slicer process from a few choices"/>
                         </StackPanel>
-                    </DockPanel>
                 </Button>
                 <Button Style="{StaticResource ToolTile}" Click="Paths_Click" AutomationProperties.Name="Filament path calibration">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE81E;" FontSize="30" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Filament path calibration" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" Text="Each ACE slot's path measured, so loads stop in the right place."/>
+                    <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Path calibration" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Style="{StaticResource Caption}" FontSize="14" Margin="0,3,0,0" Text="So loads stop in the right place"/>
                         </StackPanel>
-                    </DockPanel>
                 </Button>
                 <Button Style="{StaticResource ToolTile}" Tag="Swatch" Click="Generator_Click" AutomationProperties.Name="Filament swatch">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE790;" FontSize="30" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Filament swatch" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" Text="A labeled card for a spool, with its settings and see-through steps."/>
+                    <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Filament swatch" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Style="{StaticResource Caption}" FontSize="14" Margin="0,3,0,0" Text="A labeled card for a spool"/>
                         </StackPanel>
-                    </DockPanel>
                 </Button>
             </UniformGrid>
 
             <!-- Make something, right here: a tile per thing to make, by group. -->
-            <StackPanel x:Name="MakeSection" Margin="0,16,0,0">
-                <TextBlock Text="Make something" FontSize="20" FontWeight="SemiBold" Margin="6,0,0,0"/>
-                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="6,4,0,4"
+            <StackPanel x:Name="MakeSection" Margin="0,26,0,0">
+                <TextBlock Text="Make something" Style="{StaticResource PageHead}"/>
+                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6" FontSize="14"
                            Text="Click one to open it: set the sizes, see what you'll print, then print it or open it in ForgeControl Slicer."/>
                 <WrapPanel x:Name="MakeGroups"/>
             </StackPanel>

@@ -65,25 +65,25 @@ public partial class SpoolsView : UserControl
         DefaultPriceBox.Text = Costing.Money(App.Settings.FilamentPricePerKg);
     }
 
-    /// <summary>The price row on a card: what it cost and per kg, and a box to set it.</summary>
+    /// <summary>The price row in a spool's window: what it cost and per kg, and a box to set it.</summary>
     FrameworkElement PriceRow(SpoolRecord s)
     {
-        var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var row = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
         var box = new TextBox { Width = 80, Padding = new Thickness(6, 2, 6, 2), Visibility = Visibility.Collapsed,
                                 Text = s.Price > 0 ? s.Price.ToString("0.00") : "", ToolTip = "What this spool cost (empty for none)" };
         System.Windows.Automation.AutomationProperties.SetName(box, "Spool price");
         var text = new TextBlock
         {
-            Style = (Style)FindResource("Caption"), VerticalAlignment = VerticalAlignment.Center,
-            Text = s.Price > 0 ? $"Cost {Costing.Money(s.Price)}  ·  {Costing.Money(s.Price / Math.Max(1, s.SizeG) * 1000)} per kg  ·  {Costing.Money(s.Price * s.Fraction)} left"
-                                 + (s.PriceSource is { Length: > 0 } src ? $"  ·  same as the {src}" : "")
-                               : $"No price set ({Costing.Money(App.Settings.FilamentPricePerKg)} per kg is used)",
+            Style = (Style)FindResource("Caption"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
+            Text = s.Price > 0 ? $"{Costing.Money(s.Price)}, {Costing.Money(s.Price / Math.Max(1, s.SizeG) * 1000)} per kg, {Costing.Money(s.Price * s.Fraction)} left on it"
+                                 + (s.PriceSource is { Length: > 0 } src ? $". Same as the {src}" : "")
+                               : $"None set, so it counts as {Costing.Money(App.Settings.FilamentPricePerKg)} per kg",
             TextWrapping = TextWrapping.Wrap,
         };
         // Amazon, searched for this filament: today's price, in one click.
         if (StorePrices.SearchUrl(s.Brand, s.Material, s.Subtype) is { } url)
         {
-            var look = new Button { Content = "Find price", Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(8, 0, 0, 0),
+            var look = new Button { Content = "Find price", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0),
                                     ToolTip = $"Search Amazon for {s.Name}" };
             look.Click += (_, _) =>
             {
@@ -94,7 +94,7 @@ public partial class SpoolsView : UserControl
             DockPanel.SetDock(look, Dock.Right);
             row.Children.Add(look);
         }
-        var edit = new Button { Content = s.Price > 0 ? "Change" : "Set price", Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(8, 0, 0, 0) };
+        var edit = new Button { Content = s.Price > 0 ? "Change" : "Set price", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
         async Task Commit()
         {
             box.Visibility = Visibility.Collapsed;
@@ -212,7 +212,7 @@ public partial class SpoolsView : UserControl
         row.Children.Add(text);
         return new Border
         {
-            Child = row, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(10),
+            Child = row, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(4),
             Background = (Brush)FindResource("CardBackgroundFillColorDefaultBrush"), BorderBrush = (Brush)FindResource("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1),
         };
     }
@@ -231,13 +231,13 @@ public partial class SpoolsView : UserControl
         var total = _spools.Sum(s => s.Grams);
         var low = _spools.Count(s => s.Low);
         SummaryText.Text = _spools.Count == 0 ? "Spools"
-            : $"{_spools.Count} spool{(_spools.Count == 1 ? "" : "s")}  ·  {SpoolBook.Grams(total)} of filament" +
-              $" (about {Costing.Money(_spools.Sum(s => s.Grams * (Costing.PerGram(s) ?? Costing.DefaultPerGram)))})" +
-              (low > 0 ? $"  ·  {low} running low" : "");
+            : $"{_spools.Count} spool{(_spools.Count == 1 ? "" : "s")}, {SpoolBook.Grams(total)}, about {_spools.Sum(s => s.Grams * (Costing.PerGram(s) ?? Costing.DefaultPerGram)):C0}";
+        LowFilter.Content = low > 0 ? $"Running low {low}" : "Running low";
         var shop = ShopFilter.IsChecked == true;
         EmptyPanel.Visibility = _spools.Count == 0 && !shop ? Visibility.Visible : Visibility.Collapsed;
         ShopPanel.Visibility = shop ? Visibility.Visible : Visibility.Collapsed;
-        Cards.Visibility = shop ? Visibility.Collapsed : Visibility.Visible;
+        CardsArea.Visibility = shop ? Visibility.Collapsed : Visibility.Visible;
+        FillDetails();
         if (shop) { ShowShop(); return; }
 
         // Rebuild only when something shown changed (grams to the gram).
@@ -248,88 +248,138 @@ public partial class SpoolsView : UserControl
         Cards.Children.Clear();
         foreach (var s in shown) Cards.Children.Add(Card(s));
         if (_spools.Count > 0 && shown.Count == 0)
-            Cards.Children.Add(new TextBlock { Text = "None here.", Style = (Style)FindResource("Caption"), Margin = new Thickness(8) });
+            Cards.Children.Add(new TextBlock { Text = "None here.", Style = (Style)FindResource("Caption"), Margin = new Thickness(0, 8, 0, 0) });
     }
 
-    Border Card(SpoolRecord s)
+    /// <summary>A spool as big as it is full, and its grams. A click opens the rest.</summary>
+    Button Card(SpoolRecord s)
     {
-        var brush = Colors2.FromHex("#" + s.Color) ?? Brushes.Gray;
-        var panel = new StackPanel();
+        var row = new DockPanel { Margin = new Thickness(15, 18, 12, 18) };
+        var spool = new Spool { Width = 130, Height = 130, Color = Colors2.FromHex("#" + s.Color) ?? Brushes.Gray, Left = s.Fraction, Margin = new Thickness(0, 0, 18, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(spool, Dock.Left);
+        row.Children.Add(spool);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = s.Name.Length > 0 ? s.Name : "Spool", FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        text.Children.Add(Small(s.Loaded ? $"{s.Printer}, {s.Where?.ToLowerInvariant()}" : "On the shelf"));
+        var grams = new TextBlock { Text = $"{s.Grams:0} g", FontSize = 34, FontWeight = FontWeights.SemiBold, FontStretch = FontStretches.Condensed, Margin = new Thickness(0, 0, 0, -3) };
+        if (s.Low) grams.SetResourceReference(TextBlock.ForegroundProperty, "LookWarnBrush");
+        text.Children.Add(grams);
+        text.Children.Add(Small(s.Low ? "Running low" : $"of {SpoolBook.Grams(s.SizeG)} left"));
+        text.Children.Add(Small(s.Measuring ? "Measuring pressure advance…" : s.Pa.Count > 0 ? $"Pressure advance {s.Pa.OrderBy(kv => kv.Key).First().Value:0.####}" : "No pressure advance yet", 7));
+        row.Children.Add(text);
+        var card = new Button { Style = (Style)FindResource("PictureTile"), Content = row, ToolTip = "Its price, how full it is, pressure advance, Delete" };
+        System.Windows.Automation.AutomationProperties.SetName(card, $"{s.Name}, {s.Grams:0} g left, {(s.Loaded ? s.Printer + " " + s.Where : "on the shelf")}");
+        card.Click += (_, _) => OpenDetails(s);
+        return card;
+    }
 
+    TextBlock Small(string text, double top = 1) => new() { Text = text, Style = (Style)FindResource("Caption"), FontSize = 14, Margin = new Thickness(0, top, 0, 0) };
+
+    // ---- one spool's window -----------------------------------------------------------------------
+
+    Window? _details;
+    string _detailsCode = "";
+
+    void OpenDetails(SpoolRecord s)
+    {
+        _detailsCode = s.Code;
+        if (_details == null)
+        {
+            _details = new Window { Title = "Spool", Width = 560, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+                                    Owner = Window.GetWindow(this), WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            _details.Closed += (_, _) => _details = null;
+            _details.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) _details?.Close(); };
+        }
+        FillDetails();
+        _details?.Show();
+        _details?.Activate();
+    }
+
+    /// <summary>The open spool window shows what the list has now; a spool that is gone closes it.</summary>
+    void FillDetails()
+    {
+        if (_details == null) return;
+        // Not while a price is being typed: the box would be swept away.
+        if (_details.IsKeyboardFocusWithin && System.Windows.Input.Keyboard.FocusedElement is TextBox) return;
+        if (_spools.FirstOrDefault(x => x.Code == _detailsCode) is not { } s) { _details.Close(); return; }
+        _details.Content = Details(s);
+    }
+
+    internal FrameworkElement Details(SpoolRecord s)
+    {
+        var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 22) };
         var top = new DockPanel();
-        var spool = new Spool { Width = 46, Height = 46, Color = brush, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+        var spool = new Spool { Width = 150, Height = 150, Color = Colors2.FromHex("#" + s.Color) ?? Brushes.Gray, Left = s.Fraction, Margin = new Thickness(0, 0, 24, 0) };
         DockPanel.SetDock(spool, Dock.Left);
         top.Children.Add(spool);
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(new TextBlock { Text = s.Name.Length > 0 ? s.Name : "Spool", FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = s.Name });
-        var where = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
-        where.Children.Add(new System.Windows.Shapes.Ellipse
-        {
-            Width = 8, Height = 8, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
-            Fill = s.Loaded ? Colors2.Green : Colors2.Gray,
-        });
-        where.Children.Add(new TextBlock
-        {
-            Text = s.Loaded ? $"{s.Printer}  ·  {s.Where}" : s.Printer is { Length: > 0 } p ? $"On the shelf  ·  last in {p}, {s.Seen:MMM d}" : "On the shelf",
-            Style = (Style)FindResource("Caption"), TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-        names.Children.Add(where);
+        names.Children.Add(new TextBlock { Text = s.Name.Length > 0 ? s.Name : "Spool", FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        names.Children.Add(Small(s.Loaded ? $"{s.Printer}, {s.Where?.ToLowerInvariant()}" : s.Printer is { Length: > 0 } p ? $"On the shelf, last in {p} {s.Seen:MMM d}" : "On the shelf"));
+        var grams = new TextBlock { Text = $"{s.Grams:0} g", FontSize = 48, FontWeight = FontWeights.SemiBold, FontStretch = FontStretches.Condensed, Margin = new Thickness(0, 2, 0, -4) };
+        if (s.Low) grams.SetResourceReference(TextBlock.ForegroundProperty, "LookWarnBrush");
+        names.Children.Add(grams);
+        names.Children.Add(Small($"of {SpoolBook.Grams(s.SizeG)} left" + (s.Low ? ", running low" : "")));
         top.Children.Add(names);
         panel.Children.Add(top);
 
-        panel.Children.Add(new ProgressBar
+        Border Part(string title, UIElement body)
         {
-            Height = 6, Margin = new Thickness(0, 12, 0, 0), Minimum = 0, Maximum = 100, Value = s.Fraction * 100,
-            Foreground = s.Low ? Colors2.Amber : brush.Color() is { } c && Luma(c) < 0.85 ? brush : Colors2.Blue,
-        });
-        panel.Children.Add(new TextBlock
-        {
-            Margin = new Thickness(0, 6, 0, 0),
-            Inlines =
-            {
-                new System.Windows.Documents.Run($"About {SpoolBook.Grams(s.Grams)} left") { FontWeight = FontWeights.SemiBold, Foreground = s.Low ? Colors2.Amber : (Brush)FindResource("TextFillColorPrimaryBrush") },
-                new System.Windows.Documents.Run($"  of {SpoolBook.Grams(s.SizeG)}") { Foreground = (Brush)FindResource("TextFillColorSecondaryBrush") },
-            },
-        });
-        panel.Children.Add(PriceRow(s));
-        if (s.Pa.Count > 0)
-            panel.Children.Add(new TextBlock
-            {
-                Text = "Pressure advance " + string.Join(", ", s.Pa.OrderBy(kv => kv.Key).Select(kv => $"{kv.Value:0.####} ({Nozzle(kv.Key)})")),
-                Style = (Style)FindResource("Caption"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap,
-            });
-
-        var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        var full = new Button { Content = "How full is it?", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0),
-                                ToolTip = "Correct the estimate: pick roughly how much is left" };
-        full.Click += (_, _) => FullnessMenu(full, s).IsOpen = true;
-        buttons.Children.Add(full);
-        if (s.Loaded || s.Measuring)
-        {
-            var pa = new Button
-            {
-                Content = s.Measuring ? "Measuring…" : "Measure PA", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0),
-                IsEnabled = !s.Measuring,
-                ToolTip = "The printer measures this spool's pressure advance itself, on the toolhead it's loaded in (its own flow calibration, " +
-                          "a few minutes, no test print), and stores it on the spool. The printer uses it whenever this spool loads.",
-            };
-            pa.Click += async (_, _) => await EditAsync(new SpoolEdit(s.Code, "measure_pa"));
-            buttons.Children.Add(pa);
+            var box = new StackPanel();
+            box.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold });
+            box.Children.Add(body);
+            var line = new Border { Child = box, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(0, 12, 0, 0), BorderThickness = new Thickness(0, 1, 0, 0) };
+            line.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+            return line;
         }
-        var used = new Button { Content = "Delete", Padding = new Thickness(12, 4, 12, 4), ToolTip = "Used up, or not yours any more: take it off the list and off the printers" };
-        used.Click += (_, _) => UsedUp(s);
-        buttons.Children.Add(used);
-        panel.Children.Add(buttons);
 
-        return new Border
+        panel.Children.Add(Part("Price", PriceRow(s)));
+
+        var full = new Button { Content = "Change", Padding = new Thickness(14, 5, 14, 5), ToolTip = "Correct the estimate: pick roughly how much is left", VerticalAlignment = VerticalAlignment.Center };
+        full.Click += (_, _) => FullnessMenu(full, s).IsOpen = true;
+        panel.Children.Add(Part("How full is it?", Row(full, "ForgeControl counts what each print uses. Correct it if it's off.")));
+
+        if (s.Pa.Count > 0 || s.Loaded || s.Measuring)
         {
-            Child = panel, Width = 330, Margin = new Thickness(8), Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(10),
-            Background = (Brush)FindResource("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush = (Brush)FindResource("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1),
-        };
+            var has = s.Pa.Count > 0 ? string.Join(", ", s.Pa.OrderBy(kv => kv.Key).Select(kv => $"{kv.Value:0.####} ({Nozzle(kv.Key)})")) : "Not measured yet";
+            Button? pa = null;
+            if (s.Loaded || s.Measuring)
+            {
+                pa = new Button
+                {
+                    Content = s.Measuring ? "Measuring…" : "Measure", Padding = new Thickness(14, 5, 14, 5), IsEnabled = !s.Measuring, VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = "The printer measures this spool's pressure advance itself, on the toolhead it's loaded in (its own flow calibration, " +
+                              "a few minutes, no test print), and stores it on the spool. The printer uses it whenever this spool loads.",
+                };
+                pa.Click += async (_, _) => await EditAsync(new SpoolEdit(s.Code, "measure_pa"));
+            }
+            panel.Children.Add(Part("Pressure advance", Row(pa, has)));
+        }
+
+        if (StatusText.Text.Length > 0) panel.Children.Add(new TextBlock { Text = StatusText.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) });
+
+        var bottom = new DockPanel { Margin = new Thickness(0, 22, 0, 0), LastChildFill = false };
+        var close = new Button { Content = "Close", Padding = new Thickness(18, 7, 18, 7), IsCancel = true };
+        close.Click += (_, _) => _details?.Close();
+        DockPanel.SetDock(close, Dock.Right);
+        bottom.Children.Add(close);
+        var used = new Button { Content = "Delete", Padding = new Thickness(18, 7, 18, 7), ToolTip = "Used up, or not yours any more: take it off the list and off the printers" };
+        used.Click += (_, _) => UsedUp(s);
+        bottom.Children.Add(used);
+        panel.Children.Add(bottom);
+        return panel;
     }
 
-    static double Luma(Color c) => (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255;
+    DockPanel Row(Button? button, string text)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        if (button != null) { button.Margin = new Thickness(16, 0, 0, 0); DockPanel.SetDock(button, Dock.Right); row.Children.Add(button); }
+        row.Children.Add(new TextBlock { Text = text, Style = (Style)FindResource("Caption"), FontSize = 14, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
+
+    /// <summary>The look was switched: colors picked in code are picked again.</summary>
+    public void Repaint() { _shopKey = ""; Show(force: true); }
+
     static string Nozzle(string key) => key.Split('_')[0] + " mm" + (key.Contains("_high") ? " HF" : "");
 
     ContextMenu FullnessMenu(Button owner, SpoolRecord s)
@@ -355,7 +405,7 @@ public partial class SpoolsView : UserControl
 
     void UsedUp(SpoolRecord s)
     {
-        if (Ask.Show(Window.GetWindow(this)!, $"Delete {s.Name}?\n\nIt comes off this list and off the printers' spool lists. " +
+        if (Ask.Show(_details ?? Window.GetWindow(this)!, $"Delete {s.Name}?\n\nIt comes off this list and off the printers' spool lists. " +
                             "If you put it back in, it's tracked again only after you set how full it is.",
                             "Delete spool", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         _ = EditAsync(new SpoolEdit(s.Code, "remove"));

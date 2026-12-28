@@ -6,24 +6,42 @@
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="Padding" Value="18,14"/>
             <Setter Property="Margin" Value="8"/>
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="14,0,14,14" MaxWidth="1200">
-            <!-- Same toolbar layout as the Gallery and Stats: what you're looking at on the left, actions on the right -->
-            <DockPanel Margin="8,4,8,4">
-                <Button DockPanel.Dock="Right" Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh"
-                        AutomationProperties.Name="Refresh queue">
+    <DockPanel Margin="24,18,0,0">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,24,16">
+            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                <Button x:Name="ModeButton" Click="Mode_Click" Padding="16,7" Content="Show as a list"/>
+                <Button Click="Refresh_Click" Padding="11,8" Margin="10,0,0,0" ToolTip="Refresh" AutomationProperties.Name="Refresh queue">
                     <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;"/>
                 </Button>
-                <TextBlock x:Name="SummaryText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-            </DockPanel>
-            <TextBlock x:Name="ErrorText" Margin="8,0,8,4" TextWrapping="Wrap" Visibility="Collapsed"/>
-            <StackPanel x:Name="Cards"/>
-        </StackPanel>
-    </ScrollViewer>
+            </WrapPanel>
+            <TextBlock x:Name="PageTitle" DockPanel.Dock="Left" Text="Queue" Style="{StaticResource PageHead}" Margin="0,-4,20,0"/>
+            <TextBlock x:Name="SummaryText" Style="{StaticResource Caption}" FontSize="17" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
+        <TextBlock x:Name="ErrorText" DockPanel.Dock="Top" Margin="0,0,24,8" TextWrapping="Wrap" Visibility="Collapsed"/>
+        <Grid>
+            <ScrollViewer x:Name="ListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition MaxWidth="1240"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions><StackPanel x:Name="Cards" Margin="-8,0,16,14"/></Grid>
+            </ScrollViewer>
+            <!-- When every plate prints, per printer. The names stay while the hours scroll. -->
+            <ScrollViewer x:Name="LineScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed" SizeChanged="Line_SizeChanged">
+                <DockPanel>
+                    <Canvas x:Name="Names" DockPanel.Dock="Left" Width="182" VerticalAlignment="Top"/>
+                    <ScrollViewer x:Name="HoursScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <Canvas x:Name="Hours" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </ScrollViewer>
+            <!-- Nothing waiting: this and nothing else. -->
+            <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,24,90" Visibility="Collapsed">
+                <TextBlock Text="Nothing in the queue" Style="{StaticResource PartHead}" FontSize="26" HorizontalAlignment="Center"/>
+                <TextBlock Text="Click a plate in the Library and choose Add to queue." Style="{StaticResource Caption}" FontSize="16" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+    </DockPanel>
 </UserControl>

@@ -4,7 +4,7 @@
         Title="ForgeControl alert" Width="380" SizeToContent="Height"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
         AllowsTransparency="True" Background="Transparent" Opacity="0">
-    <Border x:Name="Card" Margin="10" CornerRadius="10" Padding="14,12,14,14"
+    <Border x:Name="Card" Margin="10" CornerRadius="4" Padding="14,12,14,14"
             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
             MouseLeftButtonUp="Body_Click" Cursor="Hand">
@@ -22,8 +22,8 @@
             </DockPanel>
 
             <DockPanel>
-                <Border DockPanel.Dock="Left" Width="48" Height="48" CornerRadius="6" Margin="0,0,12,0"
-                        Background="{DynamicResource SubtleFillColorSecondaryBrush}" x:Name="ThumbBox">
+                <Border DockPanel.Dock="Left" Width="48" Height="48" CornerRadius="3" Margin="0,0,12,0"
+                        Background="{DynamicResource LookPanelBrush}" x:Name="ThumbBox">
                     <Image x:Name="Thumb" Stretch="Uniform" Margin="2"/>
                 </Border>
                 <StackPanel VerticalAlignment="Center">
@@ -33,7 +33,7 @@
                 </StackPanel>
             </DockPanel>
 
-            <Border x:Name="SnapshotBox" Margin="0,10,0,0" CornerRadius="6" ClipToBounds="True" Background="Black">
+            <Border x:Name="SnapshotBox" Margin="0,10,0,0" CornerRadius="3" ClipToBounds="True" Background="Black">
                 <Image x:Name="Snapshot" Stretch="Uniform"/>
             </Border>
 

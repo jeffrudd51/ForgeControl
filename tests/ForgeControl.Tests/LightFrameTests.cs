@@ -95,7 +95,7 @@ public class LightFrameTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Both_windows_make_a_frame_for_the_picture_they_make(bool color) => TextMesh.OnSta(() =>
+    public void Both_windows_make_a_frame_for_the_picture_they_make(bool color) => PrinterCardUiTests.UiHost.RunWaiting(() =>
     {
         var photo = Path.Combine(Path.GetTempPath(), $"frame-{Guid.NewGuid():N}.png");
         try
@@ -128,7 +128,6 @@ public class LightFrameTests
             if (color) Assert.Equal(4, maker.FilamentColors!.Count);
         }
         finally { File.Delete(photo); }
-        return 0;
     });
 
     /// <summary>Pictures to look at, when FORGECONTROL_FRAME_PICTURES names a folder.</summary>

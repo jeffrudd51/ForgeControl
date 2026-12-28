@@ -11,7 +11,7 @@ using ForgeControl.ViewModels;
 namespace ForgeControl.Views;
 
 /// <summary>
-/// Many files into the Library at once: a folder and its subfolders (Import folder…), or several files picked in New
+/// Many files into the Library at once: a folder and its subfolders (Import → A folder…), or several files picked in New
 /// project. Projects made for other printers are converted for the U1, sliced files are added as they are; each
 /// becomes its own project, one after another. Files already in the Library (same contents, file name, or project
 /// name) are listed but not ticked. One that fails is marked with why, and the rest carry on.

@@ -38,6 +38,10 @@ public partial class PrinterCard : UserControl
         if (e.ClickCount == 2 && Vm != null) CameraWindow.Open(Vm, fullScreen: true);
     }
 
+    void StartLater_Click(object sender, RoutedEventArgs e) => Vm?.StartNextLater?.Invoke((FrameworkElement)sender);
+
+    void Small_Click(object sender, RoutedEventArgs e) { if (Vm is { } p) p.SmallPicture = !p.SmallPicture; }
+
     void PopOut_Click(object sender, RoutedEventArgs e)
     {
         if (Vm != null) CameraWindow.Open(Vm, fullScreen: false);
@@ -48,6 +52,7 @@ public partial class PrinterCard : UserControl
         if (Vm != null) CameraWindow.Open(Vm, fullScreen: true);
     }
 
+    void DryBed_Click(object sender, RoutedEventArgs e) { if (DataContext is PrinterViewModel p) DryerWindow.Open(p, -1); }
     void Details_Click(object sender, RoutedEventArgs e)
     {
         if (Vm != null) PrinterWindow.Open(Vm);

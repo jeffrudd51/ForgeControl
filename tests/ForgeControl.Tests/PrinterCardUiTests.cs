@@ -114,5 +114,16 @@ public class PrinterCardUiTests
             }
             _dispatcher!.Invoke(work);
         }
+
+        /// <summary>
+        /// For a test that makes a maker's controls: they take the app's styles, so they belong on this one thread, as in
+        /// the app. Awaits inside don't come back to it: the test waits for them here.
+        /// </summary>
+        public static void RunWaiting(Action work) => Run(() =>
+        {
+            var before = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try { work(); } finally { SynchronizationContext.SetSynchronizationContext(before); }
+        });
     }
 }

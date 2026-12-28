@@ -168,12 +168,16 @@ public partial class PrintProjectWindow : Window
     {
         if (_plate == null) { ProjectInfo.Text = "This plate has no gcode saved."; return; }
         var est = TimeSpan.FromSeconds(_plate.EstimatedSeconds);
-        ProjectInfo.Text = string.Join("  ·  ", new[]
+        PrintFacts.Text = string.Join(", ", new[]
         {
-            System.IO.Path.GetFileName(_plate.Gcode),
-            _plate.EstimatedSeconds > 0 ? (est.TotalHours >= 1 ? $"about {(int)est.TotalHours}h {est.Minutes:00}m" : $"about {est.Minutes}m") : null,
+            _plate.EstimatedSeconds > 0 ? (est.TotalHours >= 1 ? $"{(int)est.TotalHours} h {est.Minutes} min" : $"{Math.Max(1, est.Minutes)} min") : null,
+            Costing.Grams(_plate) is var g && g > 0 ? $"{g:0} g" : null,
+        }.Where(s => s != null));
+        PrintFacts.Visibility = PrintFacts.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ProjectInfo.Text = string.Join(", ", new[]
+        {
             _plate.LayerHeight > 0 ? $"{_plate.LayerHeight:0.##} mm layers" : null,
-            Costing.Grams(_plate) is var g && g > 0 ? $"{g:0} g of filament" : null,
+            System.IO.Path.GetFileName(_plate.Gcode),
         }.Where(s => s != null));
         if (_printer is { IsKobra: true })
             ProjectInfo.Text += PlateImporter.ForeignWarning(_plate.PrinterModel, kobra: true, _printer.KobraModel);
@@ -198,6 +202,7 @@ public partial class PrintProjectWindow : Window
         foreach (var p in _printers.Where(p => _watched.Add(p))) p.Changed += Refresh;
 
         PrinterChoices.Children.Clear();
+        PrinterChoices.Columns = Math.Clamp(_printers.Count, 1, 4);
         foreach (var p in _printers)
         {
             var rb = new RadioButton { Style = (Style)FindResource("PrinterChoice"), GroupName = "Printer", Tag = p, IsChecked = p == _printer };
@@ -206,8 +211,9 @@ public partial class PrintProjectWindow : Window
             {
                 Children =
                 {
-                    new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold, FontSize = 15 },
-                    new TextBlock { Style = (Style)FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0) },
+                    new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold, FontSize = 17, TextTrimming = TextTrimming.CharacterEllipsis },
+                    // No color of its own: it goes dark with the rest when this printer is the one picked.
+                    new TextBlock { FontSize = 14, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis },
                 }
             };
             rb.Checked += (_, _) => { _printer = p; _checklistKey = ""; Refresh(); };
@@ -222,6 +228,7 @@ public partial class PrintProjectWindow : Window
         : p.PrintState is "printing" ? $"Busy: printing {p.Progress:P0}"
         : p.PrintState is "paused" ? "Busy: paused"
         : p.AceMoving ? "Busy: MultiACE is moving filament"
+        : p.BedDrying ? "Busy: drying a spool on its bed"
         : "Ready";
 
     // ---- live refresh ------------------------------------------------------------------------
@@ -236,6 +243,9 @@ public partial class PrintProjectWindow : Window
         }
 
         if (_printer != _shownFor) { _shownFor = _printer; ShowPlate(); }
+        DoneText.Text = _plate is { EstimatedSeconds: > 0 } plate && _printer is { CanStartPrint: true }
+            ? $"Start now and it's done {StartLater.Say(DateTime.Now.AddSeconds(plate.EstimatedSeconds), DateTime.Now)}" : "";
+        DoneText.Visibility = DoneText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         FilamentSection.Visibility = _printer != null ? Visibility.Visible : Visibility.Collapsed;
         KobraNote.Visibility = _printer?.IsKobra == true ? Visibility.Visible : Visibility.Collapsed;
         // Unload or eject when it finishes: only a printer whose MultiACE can eject.
@@ -255,6 +265,7 @@ public partial class PrintProjectWindow : Window
         var planOk = _plan is { Problem: null } && !_updatingPlate;
         PrintButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { CanStartPrint: true } && BedClear.IsChecked == true;
         QueueButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer != null;
+        LaterButton.IsEnabled = QueueButton.IsEnabled && _printer!.CanStartPrint;
         MultiAceSendButton.Visibility = _printer is { Features.MultiAce: true, Ace: not null } ? Visibility.Visible : Visibility.Collapsed;
         MultiAceSendButton.IsEnabled = !_busy && !_started && gcodeOk && planOk && _printer is { Features.MultiAce: true, Ace: not null, IsOnline: true };
         if (!_busy && !_started)
@@ -413,10 +424,10 @@ public partial class PrintProjectWindow : Window
         {
             // From the spools these heads print from (their prices, or the default per kg): follows the Print with picks.
             var cost = needed.Sum(f => f.WeightG * (Target(f) < heads ? Costing.PerGramFor(p, Target(f)) : Costing.DefaultPerGram));
-            var line = new TextBlock { Margin = new Thickness(2, 2, 0, 0), FontSize = 14 };
-            line.Inlines.Add(new System.Windows.Documents.Run("Total for this print:  ") { Foreground = (Brush)res.FindResource("TextFillColorSecondaryBrush") });
+            var line = new TextBlock { Margin = new Thickness(0, 8, 0, 0), FontSize = 15 };
+            line.Inlines.Add(new System.Windows.Documents.Run("Total for this print: ") { Foreground = (Brush)res.FindResource("TextFillColorSecondaryBrush") });
             line.Inlines.Add(new System.Windows.Documents.Run(Costing.Money(cost)) { FontWeight = FontWeights.SemiBold });
-            line.Inlines.Add(new System.Windows.Documents.Run($"  of filament  ·  {grams:0.#} g") { Foreground = (Brush)res.FindResource("TextFillColorSecondaryBrush") });
+            line.Inlines.Add(new System.Windows.Documents.Run($" of filament, {grams:0.#} g") { Foreground = (Brush)res.FindResource("TextFillColorSecondaryBrush") });
             target.Children.Add(line);
         }
         return bad;
@@ -453,7 +464,7 @@ public partial class PrintProjectWindow : Window
     static FrameworkElement HeadPicker(FrameworkElement res, FilamentInfo f, int current, List<(int Head, LoadedFilament Loaded)> options,
                                        Dictionary<int, int> moves, Action changed)
     {
-        var combo = new ComboBox { Width = 340, HorizontalAlignment = HorizontalAlignment.Left, MaxDropDownHeight = 240,
+        var combo = new ComboBox { Width = 400, HorizontalAlignment = HorizontalAlignment.Left, MaxDropDownHeight = 240,
             ToolTip = "Print this filament from another toolhead with the same material. Whichever head it prints from, if that spool is a different " +
                       "filament (Silk instead of Basic), the plate is re-sliced with your slicer preset for it." };
         var sliced = FilamentPicks.OfPreset(f.Name, f.Type);
@@ -461,9 +472,9 @@ public partial class PrintProjectWindow : Window
         foreach (var (h, l) in options)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Tag = h };
-            sp.Children.Add(new Ellipse { Width = 12, Height = 12, Fill = l.Color ?? Brushes.Transparent, Stroke = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(new Spool { Width = 22, Height = 22, Color = l.Color, IsEmpty = l.Empty, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
             var own = !l.Empty && !sliced.SameAs(FilamentPicks.Of(l));
-            sp.Children.Add(new TextBlock { Text = $"T{h}" + (l.Ace < 0 ? "" : $" · slot {l.Slot + 1}") + $" · {l.Text}" +
+            sp.Children.Add(new TextBlock { Text = $"T{h}" + (l.Ace < 0 ? "" : $", slot {l.Slot + 1}") + $", {l.Text}" +
                                                    (own ? "  (its own settings)" : h == f.Tool ? "  (as sliced)" : ""), VerticalAlignment = VerticalAlignment.Center });
             var item = new ComboBoxItem { Content = sp, Tag = h };
             combo.Items.Add(item);
@@ -486,51 +497,60 @@ public partial class PrintProjectWindow : Window
                                       double? gramsLeft = null, string? spoolNote = null, string? backupNote = null)
     {
         var f = m.Needed;
+        var dim = (Brush)res.FindResource("TextFillColorSecondaryBrush");
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
 
-        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        label.Children.Add(new TextBlock { Text = $"T{f.Tool}", FontWeight = FontWeights.SemiBold, FontSize = 15 });
-        label.Children.Add(new TextBlock { Text = noHead != null ? "no such toolhead" : m.Loaded.Ace < 0 ? "loaded by hand"
-            : p.IsKobra ? $"ACE {m.Loaded.Ace + 1} slot {m.Loaded.Slot + 1}" : $"ACE slot {m.Loaded.Slot + 1}", Style = (Style)res.FindResource("Caption") });
-        if (note != null) label.Children.Add(new TextBlock { Text = note, Style = (Style)res.FindResource("Caption"), Foreground = Colors2.Amber });
+        // The color as sliced, by the name anyone would give it.
+        var label = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var color = Colors2.FromHex(f.Color);
+        label.Children.Add(new Border { Width = 24, Height = 24, Background = color ?? Brushes.Transparent, BorderThickness = new Thickness(1), BorderBrush = (Brush)res.FindResource("ControlStrongStrokeColorDefaultBrush"),
+                                        Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
+        var cost = f.WeightG > 0 && noHead == null ? $", {Costing.Money(f.WeightG * Costing.PerGramFor(p, f.Tool))}" : "";
+        var words = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        words.RowDefinitions.Add(new RowDefinition()); words.RowDefinitions.Add(new RowDefinition());
+        words.Children.Add(new TextBlock { Text = ColorNames.Of(color?.Color) is { Length: > 0 } called ? called : f.Label, FontWeight = FontWeights.SemiBold, FontSize = 16 });
+        var amount = new TextBlock { Text = $"{f.WeightG:0.#} g{cost}", Style = (Style)res.FindResource("Caption") };
+        Grid.SetRow(amount, 1);
+        words.Children.Add(amount);
+        label.Children.Add(words);
+        label.ToolTip = f.Label;
         grid.Children.Add(label);
 
-        var mid = new StackPanel();
-        // What it costs from the spool on that head (its price, or the default per kg).
-        var cost = f.WeightG > 0 && noHead == null ? $"  ·  {Costing.Money(f.WeightG * Costing.PerGramFor(p, f.Tool))}" : "";
-        mid.Children.Add(Line(res, "Needs", Colors2.FromHex(f.Color), $"{f.Label}  ·  {f.WeightG:0.#} g{cost}"));
-        if (noHead == null) mid.Children.Add(Line(res, "Loaded", m.Loaded.Color, m.Loaded.Text + (gramsLeft is { } g && !m.Loaded.Empty ? $"  ·  {g:0} g left" : "")));
-        mid.Children.Add(new TextBlock { Text = m.Verdict, Foreground = m.VerdictBrush, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0) });
+        var with = new TextBlock { Text = "prints with", FontSize = 14, Foreground = dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+        Grid.SetColumn(with, 1);
+        grid.Children.Add(with);
+        var spool = new Spool { Width = 54, Height = 54, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsEmpty = noHead != null || m.Loaded.Empty,
+                                Color = m.Loaded.Color, Left = f.Tool >= 0 && f.Tool < p.Tools.Count ? p.Tools[f.Tool].FilamentLeft : 1 };
+        Grid.SetColumn(spool, 2);
+        grid.Children.Add(spool);
+
+        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var where = noHead != null ? $"{noHead}: no such toolhead" : m.Loaded.Ace < 0 ? $"T{f.Tool}, loaded by hand"
+            : p.IsKobra ? $"ACE {m.Loaded.Ace + 1}, slot {m.Loaded.Slot + 1}" : $"T{f.Tool}, slot {m.Loaded.Slot + 1}";
+        mid.Children.Add(new TextBlock { Text = where + (note != null ? $" ({note})" : ""), FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (noHead == null) mid.Children.Add(new TextBlock { Text = m.Loaded.Text + (gramsLeft is { } g && !m.Loaded.Empty ? $", {g:0} g left" : ""), FontSize = 15, Foreground = dim, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (!m.Ok) mid.Children.Add(new TextBlock { Text = m.Verdict, Foreground = m.VerdictBrush, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
         if (spoolNote != null)
             mid.Children.Add(new TextBlock { Text = spoolNote, Foreground = Colors2.Amber, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap });
         else if (backupNote != null)
             mid.Children.Add(new TextBlock { Text = backupNote, Style = (Style)res.FindResource("Caption"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap });
         if (picker != null) mid.Children.Add(picker);
-        Grid.SetColumn(mid, 1);
+        Grid.SetColumn(mid, 3);
         grid.Children.Add(mid);
 
-        if (m.Loaded.Ace < 0) label.ToolTip = "No ACE on this printer: load it, and set the filament, on the printer's screen.";
+        if (m.Loaded.Ace < 0) mid.ToolTip = "No ACE on this printer: load it, and set the filament, on the printer's screen.";
 
         return new Border
         {
             Child = grid,
-            Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0, 0, 0, 8),
-            CornerRadius = new CornerRadius(6),
-            Background = (Brush)res.FindResource("SubtleFillColorSecondaryBrush"),
+            Padding = new Thickness(0, 11, 0, 11),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            BorderBrush = (Brush)res.FindResource("CardStrokeColorDefaultBrush"),
         };
-    }
-
-    static FrameworkElement Line(FrameworkElement res, string caption, Brush? color, string text)
-    {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };
-        sp.Children.Add(new TextBlock { Text = caption, Width = 56, Style = (Style)res.FindResource("Caption"), VerticalAlignment = VerticalAlignment.Center });
-        sp.Children.Add(new Ellipse { Width = 12, Height = 12, Fill = color ?? Brushes.Transparent, Stroke = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
-        sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-        return sp;
     }
 
     void BedClear_Click(object sender, RoutedEventArgs e) => Refresh();
@@ -1061,8 +1081,17 @@ public partial class PrintProjectWindow : Window
     }
 
     /// <summary>"Add to queue": this plate waits for the chosen printer (with the toolheads picked under Print with).</summary>
-    async void Queue_Click(object sender, RoutedEventArgs e)
+    void Queue_Click(object sender, RoutedEventArgs e) => _ = QueueAsync(null);
+
+    /// <summary>"Start later": the plate is queued with a time.</summary>
+    void Later_Click(object sender, RoutedEventArgs e)
     {
+        if (_printer is { } p && _plate != null) StartLaterPopup.Show(LaterButton, p.Name, _plate.EstimatedSeconds, at => _ = QueueAsync(at));
+    }
+
+    async Task QueueAsync(DateTime? at)
+    {
+        var queued = false;
         if (_printer is not { } p || _plate == null) return;
         var moves = _moves.Count > 0 ? new Dictionary<int, int>(_moves) : null;
         var plate = _project.Plates.Count > 1 ? $"Plate {_plateIndex + 1}" : _project.Name;
@@ -1075,20 +1104,30 @@ public partial class PrintProjectWindow : Window
             {
                 if (!AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.9.12"))
                     throw new InvalidOperationException($"{ServerName} runs an older ForgeControl without Add to queue. Update {ServerName} first.");
+                if (at != null && !AppVersion.AtLeast(HubClient.LastStatus?.Version, "0.1.0-alpha.88"))
+                    throw new InvalidOperationException($"{ServerName} runs an older ForgeControl without Start later. Update {ServerName} first.");
                 CheckServerTakesProcess();
                 CheckServerTakesOptions();
                 waiting = (await HubClient.QueueAsync(_remote, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow, _again, OptionsNow())).Waiting;
+                queued = true;
+                if (at != null) await HubClient.QueueEditAsync("startat", _remote, _plateIndex, at: at);
                 App.SyncPendingSoon();
             }
-            else waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow, OptionsNow());
-            App.Notify("Added to the queue", $"{plate} waits for {p.Name} ({waiting} waiting). "
+            else
+            {
+                waiting = App.Runs.Enqueue(_project, _plateIndex, p.Name, moves, _process, FineToolsNow, FineHeadNow, OptionsNow());
+                queued = true;
+                if (at != null) App.Runs.SetStart(System.IO.Path.GetFileName(_project.Folder), _plateIndex, at);
+            }
+            if (at is { } t) App.Notify("Starts by itself", $"{plate} starts on {p.Name} {(t.Date == DateTime.Today ? "at " : "")}{StartLater.Say(t, DateTime.Now)}. Keep the bed clear.");
+            else App.Notify("Added to the queue", $"{plate} waits for {p.Name} ({waiting} waiting). "
                 + (p.CanStartPrint ? "Clear the bed, then click Start next on its card." : "When the print there finishes, clear the bed and click Start next on its card."));
             _started = true;
             _busy = false;
             if (Owner is ProjectWindow pw) pw.RefreshNow();
             Close();   // back to the project: click another plate to add it
         }
-        catch (Exception ex) { Status("Couldn't add it: " + PlainError.Text(ex), true); }
+        catch (Exception ex) { Status((queued ? "It's in the queue, but it won't start by itself: " : "Couldn't add it: ") + PlainError.Text(ex), true); }
         finally
         {
             _busy = false;

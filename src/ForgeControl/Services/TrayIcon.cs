@@ -22,7 +22,7 @@ public sealed class TrayIcon : IDisposable
     public TrayIcon(ObservableCollection<PrinterViewModel> printers)
     {
         _printers = printers;
-        var iconStream = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))!.Stream;
+        var iconStream = Application.GetResourceStream(new Uri("pack://application:,,,/ForgeControl;component/Assets/app.ico"))!.Stream;
 
         _menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
         var open = new Forms.ToolStripMenuItem("Open ForgeControl") { Font = new System.Drawing.Font(_menu.Font, System.Drawing.FontStyle.Bold) };

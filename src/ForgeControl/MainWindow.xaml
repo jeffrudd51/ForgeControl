@@ -4,7 +4,7 @@
         xmlns:v="clr-namespace:ForgeControl.Views"
         x:Name="Self"
         Title="ForgeControl" Width="1500" Height="980" MinWidth="420" MinHeight="420"
-        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/Assets/app.ico">
+        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -12,43 +12,41 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Slim bar: view switch, status, settings. The app name is already in the title bar. -->
-        <!-- Too narrow for the names: the tabs show their icons only; narrower still, the buttons get a row of their own. -->
-        <DockPanel x:Name="TopBar" Margin="18,6,22,6" LastChildFill="False">
-            <WrapPanel x:Name="ActionsBar" DockPanel.Dock="Right">
-            <TextBlock x:Name="SummaryText" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+        <!-- The top bar: the tabs, then the rest as plain words. Too narrow for one row: the words go under the tabs. -->
+        <Border Background="{DynamicResource LookTopBrush}">
+        <DockPanel x:Name="TopBar" Margin="20,0,24,0" LastChildFill="False">
+            <WrapPanel x:Name="ActionsBar" DockPanel.Dock="Right" VerticalAlignment="Center">
             <TextBlock x:Name="UpdateWaiting" Margin="14,0,0,0" MaxWidth="340" TextWrapping="Wrap"
                        VerticalAlignment="Center" FontWeight="SemiBold" Visibility="Collapsed"
                        Text="Save or close your work in the Slicer tab; the update installs as soon as you do."/>
-            <Button x:Name="UpdateButton" Margin="14,0,0,0" Padding="12,5" Visibility="Collapsed"
+            <Button x:Name="UpdateButton" Margin="14,0,8,0" Padding="12,5" Visibility="Collapsed"
                     Style="{DynamicResource AccentButtonStyle}" Click="Update_Click"
                     ToolTip="The server runs a newer ForgeControl: update this PC to it (settings and pairing stay)."/>
-            <ToggleButton x:Name="ClaudeToggle" Margin="14,0,0,0" Padding="12,6"
+            <ToggleButton x:Name="ClaudeToggle" Style="{StaticResource WordToggle}" Content="Claude"
                           Checked="ClaudeToggle_Changed" Unchecked="ClaudeToggle_Changed"
-                          ToolTip="Claude, next to your printers" AutomationProperties.Name="Claude">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8BD;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Claude"/>
-                </StackPanel>
-            </ToggleButton>
-            <!-- Alerts: what came in lately (a card closes by itself); red while some haven't been looked at -->
-            <Button x:Name="AlertsButton" Click="Alerts_Click" Margin="8,0,0,0" Padding="10,6"
+                          ToolTip="Claude, next to your printers" AutomationProperties.Name="Claude"/>
+            <!-- Alerts: what came in lately, and what needs you. The number is what you haven't dealt with. -->
+            <Button x:Name="AlertsButton" Style="{StaticResource WordButton}" FontSize="16" Margin="26,0,0,0" Click="Alerts_Click"
                     ToolTip="Alerts" AutomationProperties.Name="Alerts">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="AlertsIcon" FontFamily="{StaticResource Icons}" Text="&#xEA8F;" FontSize="16"/>
-                    <TextBlock x:Name="AlertsCount" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="White" Visibility="Collapsed"/>
+                    <TextBlock Text="Alerts"/>
+                    <Border x:Name="AlertsBadge" Margin="8,0,0,0" Padding="6,0" MinWidth="20" CornerRadius="2" VerticalAlignment="Center"
+                            Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed">
+                        <TextBlock x:Name="AlertsCount" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+                    </Border>
                 </StackPanel>
             </Button>
             <Popup x:Name="AlertsPopup" PlacementTarget="{Binding ElementName=AlertsButton}" Placement="Bottom"
-                   StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-330" VerticalOffset="6">
-                <Border Width="400" MaxHeight="560" CornerRadius="8" Padding="0,10,0,10" BorderThickness="1"
+                   StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-330" TextElement.FontFamily="{DynamicResource Letters}" VerticalOffset="6">
+                <Border Width="400" MaxHeight="560" CornerRadius="4" Padding="0,10,0,10" BorderThickness="1"
                         Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                         BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="14,0,10,8">
                             <Button x:Name="AlertsClearButton" DockPanel.Dock="Right" Content="Clear all" Padding="10,3" Click="AlertsClear_Click"/>
-                            <TextBlock Text="Alerts" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="Alerts" FontSize="22" FontWeight="SemiBold" FontStretch="Condensed" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                         </DockPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel x:Name="AlertsList"/>
@@ -56,88 +54,53 @@
                     </DockPanel>
                 </Border>
             </Popup>
-            <Button Click="Help_Click" Margin="8,0,0,0" Padding="10,6"
-                    ToolTip="Help: what everything does" AutomationProperties.Name="Help">
-                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE897;" FontSize="16"/>
-            </Button>
-            <Button Click="Settings_Click" Margin="8,0,0,0" Padding="10,6"
-                    ToolTip="Settings" AutomationProperties.Name="Settings">
-                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE713;" FontSize="16"/>
-            </Button>
+            <Button Click="Help_Click" Style="{StaticResource WordButton}" FontSize="16" Margin="26,0,0,0" Content="Help" ToolTip="What everything does"/>
+            <Button Click="Settings_Click" Style="{StaticResource WordButton}" FontSize="16" Margin="26,0,0,0" Content="Settings"/>
             </WrapPanel>
             <WrapPanel x:Name="TabsBar" DockPanel.Dock="Left">
+            <Image Source="{StaticResource ForgeLogoMark}" Width="32" Height="32" Margin="0,8,24,8" VerticalAlignment="Center"/>
             <RadioButton x:Name="PrintersTab" Style="{StaticResource TabButton}" GroupName="View" IsChecked="True" Checked="View_Changed"
                          AutomationProperties.Name="Printers view" ToolTip="Printers">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE749;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Printers"/>
-                </StackPanel>
+                <TextBlock Text="Printers"/>
             </RadioButton>
-            <RadioButton x:Name="SlicerTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
-                         AutomationProperties.Name="Slicer view" ToolTip="The slicer, inside ForgeControl" Visibility="Collapsed">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B9;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Slicer"/>
-                </StackPanel>
+            <RadioButton x:Name="SlicerTab" Style="{StaticResource TabButton}" GroupName="View" Visibility="Collapsed" Checked="View_Changed"
+                         AutomationProperties.Name="Slicer view" ToolTip="The slicer, inside ForgeControl">
+                <TextBlock Text="Slicer"/>
             </RadioButton>
             <RadioButton x:Name="GalleryTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
-                         AutomationProperties.Name="Library view" ToolTip="Library: your saved projects">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE91B;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Library"/>
-                </StackPanel>
+                         AutomationProperties.Name="Library view" ToolTip="Your saved projects">
+                <TextBlock Text="Library"/>
             </RadioButton>
             <RadioButton x:Name="StatsTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
-                         AutomationProperties.Name="Stats view" ToolTip="Stats: prints, filament and how they went">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE9D2;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Stats"/>
-                </StackPanel>
+                         AutomationProperties.Name="Stats view" ToolTip="Prints, filament and how they went">
+                <TextBlock Text="Stats"/>
             </RadioButton>
             <RadioButton x:Name="QueueTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
                          AutomationProperties.Name="Queue view" ToolTip="Plates waiting to print, per printer">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8FD;" Margin="0,2,8,0"/>
                     <TextBlock Text="Queue"/>
-                    <Border x:Name="QueueBadge" Margin="7,1,0,0" Padding="6,0" MinWidth="18" CornerRadius="9" VerticalAlignment="Center"
-                            Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed">
-                        <TextBlock x:Name="QueueCountText" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
-                    </Border>
+                    <TextBlock x:Name="QueueCountText" Margin="6,0,0,0" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Visibility="Collapsed"/>
                 </StackPanel>
             </RadioButton>
             <RadioButton x:Name="SpoolsTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
                          AutomationProperties.Name="Spools view" ToolTip="Tracked spools: where each is and how much is left">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE7B8;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Spools"/>
-                </StackPanel>
+                <TextBlock Text="Spools"/>
             </RadioButton>
             <RadioButton x:Name="ToolsTab" Style="{StaticResource TabButton}" GroupName="View" Checked="View_Changed"
                          AutomationProperties.Name="Tools view" ToolTip="Filament calibration and other helpers">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE90F;" Margin="0,2,8,0"/>
-                    <TextBlock Text="Tools"/>
-                </StackPanel>
+                <TextBlock Text="Tools"/>
             </RadioButton>
             </WrapPanel>
         </DockPanel>
+        </Border>
 
-        <!-- One line for anything that wants you, on every tab: an offline printer, a print to save, a low spool,
-             an old backup. Hidden when there is nothing. -->
-        <Border x:Name="AttentionBar" Grid.Row="1" Margin="18,0,22,10" Padding="12,7" CornerRadius="8"
-                BorderThickness="1" Visibility="Collapsed"
+        <!-- The same warnings as the Alerts list shows, as a bar on every tab: only for those who pick it in Settings. -->
+        <Border x:Name="AttentionBar" Grid.Row="1" Padding="22,5,22,5" BorderThickness="0,1,0,1" Visibility="Collapsed"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
             <DockPanel>
-                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE7BA;" FontSize="16" Margin="0,1,10,0"
-                           VerticalAlignment="Center"/>
-                <Button x:Name="AttentionClose" DockPanel.Dock="Right" Click="AttentionClose_Click" Padding="8,5" Margin="8,0,0,0"
-                        Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Cursor="Hand"
-                        ToolTip="Hide these. Anything new still shows here." AutomationProperties.Name="Hide what needs attention">
-                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE711;" FontSize="12"/>
-                </Button>
-                <TextBlock Text="Needs attention" FontWeight="SemiBold" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                <Button x:Name="AttentionClose" DockPanel.Dock="Right" Click="AttentionClose_Click" Style="{StaticResource WordButton}" Content="Hide"
+                        ToolTip="Hide these. Anything new still shows here." AutomationProperties.Name="Hide what needs attention"/>
                 <WrapPanel x:Name="AttentionItems" VerticalAlignment="Center"/>
             </DockPanel>
         </Border>
@@ -151,7 +114,7 @@
         <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       SizeChanged="Scroller_SizeChanged">
             <Grid>
-                <ItemsControl x:Name="PrinterList" Margin="14,0,14,14" VerticalAlignment="Top" AllowDrop="True"
+                <ItemsControl x:Name="PrinterList" Margin="14,12,0,14" VerticalAlignment="Top" AllowDrop="True"
                               PreviewMouseLeftButtonDown="PrinterList_MouseDown" PreviewMouseMove="PrinterList_MouseMove"
                               DragOver="PrinterList_DragOver" Drop="PrinterList_Drop">
                     <ItemsControl.ItemsPanel>
@@ -167,7 +130,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <StackPanel x:Name="NoPrinters" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,100,0,0" Visibility="Collapsed">
-                    <TextBlock Text="No printers yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="No printers yet" FontSize="32" FontWeight="SemiBold" FontStretch="Condensed" HorizontalAlignment="Center"/>
                     <Button Content="Add a printer…" Padding="18,6" Margin="0,12,0,0" HorizontalAlignment="Center"
                             Style="{DynamicResource AccentButtonStyle}" Click="AddPrinter_Click"/>
                 </StackPanel>

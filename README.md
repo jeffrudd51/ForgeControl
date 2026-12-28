@@ -113,9 +113,11 @@ delete) and says when something fails.
   that feeds each.
 - **Camera video** for each printer: smooth H.264 over WebRTC (up to 30 fps), with the older MJPEG stream showing
   while it connects or if it can't (⚙ Settings → Printers & Library → Cameras turns WebRTC off). A USB camera plugged
-  into the printer gets a **Built-in / USB** button; each PC and phone remembers its pick, and the built-in camera
-  comes back by itself if the USB one is unplugged. **⧉** pops a camera into its own window (pin on top, F11 full
-  screen); **⤢** or a double-click goes full screen; Esc exits. **💡** turns the chamber light on or off; pressed
+  into the printer gets a **Built-in / USB** switch, and **Small picture** shows the other camera in a corner: click it
+  to swap the two, or drag it to another corner. Each PC and phone remembers its pick, and the built-in camera comes
+  back by itself if the USB one is unplugged. Nothing is written over the picture: the buttons are above it. **Pop
+  out** puts a camera in its own window (keep on top, F11 full screen); **Full screen** or a double-click fills the
+  screen; Esc exits. **Light** turns the chamber light on or off; pressed
   while filament is moving, it says "On after the current unload" and switches when the printer is free.
 - **Pause / Resume / Cancel** (Cancel asks first).
 - **Screen** next to Details: opens the printer's live touch screen in your browser, ready to use.
@@ -128,7 +130,11 @@ delete) and says when something fails.
   right side or its bottom-right corner to make the cards narrower or wider: any number share a row, so three
   printers fit side by side when the cards are narrow enough. The width you pick is kept, and ⚙ Settings → Printers
   & Library → Printer cards has Auto / Small / Medium / Large (Auto is the way back from a drag). Drag a card by its
-  camera onto another to change the order (each PC keeps its own order). Follows Windows light/dark.
+  camera onto another to change the order (each PC keeps its own order).
+- **Dark or light:** ⚙ Settings → Look has Dark, Light and Same as Windows. The phone page and the wall display follow
+  the device they are on.
+- **Spools you can read at a glance:** each toolhead shows its spool in its own color, with less filament on it as it
+  runs down. The one printing glows.
 - **Printers without an ACE** work too: the filament each toolhead reports is used and the slot controls are hidden.
 
 ### The printer window
@@ -169,6 +175,9 @@ any PC.
 - **Dryer:** start or stop drying (temperature and hours; your last run is remembered), and auto-dry with its
   humidity thresholds. **Use this** fills in how to dry what's loaded: with several materials the temperature is the
   coolest of them and the time the longest.
+- **Dry a spool on the bed:** a U1's heated bed dries a spool that isn't in an ACE (in the Dryer window, or **Dry a
+  spool** on a printer with no ACE). Prints wait while it dries, and the printer turns its bed off by itself if
+  ForgeControl or its PC stops.
 - **Unload all** and **Eject all** (next to Dryer, not while printing) bring every filament back to the ACE, or also
   wind every spool out of it. The chamber light comes on before loads, unloads and ejects.
 - **MultiACE updates:** when a newer MultiACE is out (checked about every 12 hours), the printer card shows
@@ -313,7 +322,7 @@ your own presets:
 - Projects saved by other OrcaSlicer-family programs (Snapmaker Orca, Meshory's output, Anycubic Slicer Next…) are
   tidied first, the way opening and saving them in ForgeControl Slicer would.
 
-**Library → Import folder…** brings in a whole folder and its subfolders. It lists every project it finds (`.3mf`
+**Library → Import** takes files or a folder. **Files…** picks one or several, like **New project**. **A folder…** brings in a whole folder and its subfolders. It lists every project it finds (`.3mf`
 projects to convert for the U1, and sliced `.gcode.3mf` files, added as they are) with its picture, subfolder,
 source printer, plates and colors. Nothing is ticked to start with: tick what you want, or **All new** for
 everything not in the Library yet; the search box narrows the list; **Change folder…** lists another folder instead.
@@ -380,7 +389,8 @@ card → **Print options…** for the project as it is now:
 queue in the order they'll print, what each printer is doing now, and each project's "any free printer" pool. Per
 plate: **▲ ▼** to reorder (a printer's queue can mix projects), **⇄** to give it to another printer or back to the
 pool (its toolhead picks are cleared, they were for the old printer's spools), **✕** to take it off, and **Start
-now** on a ready printer's next plate (after a bed-clear check). On a client it shows and changes the server's queue.
+now** on a ready printer's next plate (after a bed-clear check). The **clock** starts a plate by itself at a time you pick:
+clear the bed first and keep it clear. If anything else prints there before then, the plate stays in the queue. On a client it shows and changes the server's queue. With nothing waiting, the page is clear.
 
 ## Stats
 
@@ -417,7 +427,8 @@ Claude says what it sees and suggests one change. Nothing changes until you say 
 **Stats → Printer care** lists what to clean, grease or check on each printer, with how long it has been. The jobs and
 their times come from Snapmaker's and Anycubic's own care guides; the nozzle check every 500 hours is ForgeControl's
 suggestion. Press **Done** when you've done one, and use **How often** to change an interval or turn a reminder off.
-Jobs that are due show in the **Needs attention** bar.
+Jobs that are due are counted beside **Alerts**, with the other warnings (a low spool, an offline printer, an old
+backup). ⚙ Settings → Notifications picks which ones you get, or turns them all off.
 
 ## Spools
 

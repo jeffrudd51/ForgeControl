@@ -81,7 +81,7 @@ public partial class DuplicateWindow : Window
             Child = inner,
             Padding = new Thickness(14, 10, 14, 12),
             Margin = new Thickness(0, 0, 0, 10),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(3),
             BorderThickness = new Thickness(1),
             BorderBrush = (Brush)FindResource("ControlStrokeColorDefaultBrush"),
         };

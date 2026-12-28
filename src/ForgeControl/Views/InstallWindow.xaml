@@ -2,13 +2,13 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ForgeControl Setup" Width="600" SizeToContent="Height" ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/Assets/app.ico">
+        WindowStartupLocation="CenterScreen" Icon="pack://application:,,,/ForgeControl;component/Assets/app.ico">
     <Window.Resources>
         <!-- One highlight on the welcome screen: an icon, a name and a line about it -->
         <Style x:Key="FeatureIcon" TargetType="Border">
             <Setter Property="Width" Value="36"/>
             <Setter Property="Height" Value="36"/>
-            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="Margin" Value="0,0,14,0"/>
             <Setter Property="VerticalAlignment" Value="Top"/>
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
@@ -33,7 +33,7 @@
                 <Image DockPanel.Dock="Left" Source="{StaticResource ForgeLogoMark}" Width="56" Height="56" Margin="0,0,18,0"
                        VerticalAlignment="Center"/>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="Heading" Text="Welcome to ForgeControl" FontSize="26" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="Heading" Text="Welcome to ForgeControl" FontSize="30" FontStretch="Condensed" FontWeight="SemiBold"/>
                     <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" FontSize="13" Margin="0,4,0,0"/>
                 </StackPanel>
             </DockPanel>
