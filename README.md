@@ -113,7 +113,7 @@ delete) and says when something fails.
   that feeds each.
 - **Camera video** for each printer: smooth H.264 over WebRTC (up to 30 fps), with the older MJPEG stream showing
   while it connects or if it can't (⚙ Settings → Printers & Library → Cameras turns WebRTC off). A USB camera plugged
-  into the printer gets a **Built-in / USB** switch, and **Small picture** shows the other camera in a corner: click it
+  into the printer gets a **Built-in / USB** switch, and **Picture in picture** shows the other camera in a corner: click it
   to swap the two, or drag it to another corner. Each PC and phone remembers its pick, and the built-in camera comes
   back by itself if the USB one is unplugged. Nothing is written over the picture: the buttons are above it. **Pop
   out** puts a camera in its own window (keep on top, F11 full screen); **Full screen** or a double-click fills the

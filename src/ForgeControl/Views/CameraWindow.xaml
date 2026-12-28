@@ -13,31 +13,13 @@
                         <RadioButton Style="{StaticResource Segment}" Content="Built-in" IsChecked="{Binding ShowsBuiltIn}" ToolTip="The printer's own camera"/>
                         <RadioButton Style="{StaticResource Segment}" Content="USB" IsChecked="{Binding ShowsUsb}" ToolTip="The camera plugged into the printer"/>
                     </StackPanel>
-                    <Button Style="{StaticResource WordButton}" Click="Small_Click" Visibility="{Binding HasUsbCamera, Converter={StaticResource BoolToVis}}"
-                            ToolTip="The other camera in a corner: click it to swap the two, drag it to another corner">
-                        <TextBlock>
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="Small picture off"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SmallPicture}" Value="True"><Setter Property="Text" Value="Small picture on"/></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                    <Button Style="{StaticResource IconToggle}" Tag="{Binding SmallPicture}" Click="Small_Click" Visibility="{Binding HasUsbCamera, Converter={StaticResource BoolToVis}}" Margin="10,0,0,0"
+                            ToolTip="Picture in picture" AutomationProperties.Name="Picture in picture">
+                        <Border Width="18" Height="14" CornerRadius="2" BorderThickness="1.3" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                            <Border Width="7" Height="5" Margin="0,0,1.5,1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Border>
                     </Button>
-                    <Button Style="{StaticResource WordButton}" Command="{Binding LightCommand}" ToolTip="{Binding LightTip}" AutomationProperties.Name="Light" Visibility="{Binding HasLight, Converter={StaticResource BoolToVis}}">
-                        <TextBlock>
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="Light off"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding LightOn}" Value="True"><Setter Property="Text" Value="Light on"/></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Button>
+                    <Button Style="{StaticResource IconToggle}" Tag="{Binding LightOn}" Content="&#xEA80;" Command="{Binding LightCommand}" ToolTip="{Binding LightTip}" AutomationProperties.Name="Light" Visibility="{Binding HasLight, Converter={StaticResource BoolToVis}}"/>
                     <ToggleButton x:Name="PinButton" FontSize="14" Margin="14,0,0,0" Style="{StaticResource WordToggle}" Content="Keep on top" Checked="Pin_Changed" Unchecked="Pin_Changed"
                                   ToolTip="Keep this window above the others"/>
                     <Button x:Name="FullScreenButton" Style="{StaticResource WordButton}" Click="FullScreen_Click" Content="Full screen" ToolTip="F11, or double-click the picture"/>

@@ -279,10 +279,40 @@ public class StartLaterAndBedDryTests : IDisposable
         Shot(new PrinterCard { DataContext = p, Width = 560 }, "card-ready.png", 580, 700);
     });
 
+    [Fact]
+    public void A_cards_buttons_stay_in_one_row_with_two_cameras_and_a_light() => PrinterCardUiTests.UiHost.Run(() =>
+    {
+        var p = new PrinterViewModel(new PrinterConfig { Name = "Mr. Orange", Host = "10.0.0.51" });
+        p.Moonraker.InjectForTests(LinkState.Online, new Dictionary<string, JsonObject>
+        {
+            ["print_stats"] = new() { ["state"] = "standby" },
+            ["led cavity_led"] = (JsonObject)JsonNode.Parse("{\"color_data\":[[0.0,0.0,0.0,1.0]]}")!,
+        }, ["print_stats", "led cavity_led"], null);
+        typeof(PrinterViewModel).GetField("_hasUsbCamera", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(p, true);
+        p.RefreshForTests();
+        Assert.True(p.HasLight && p.LightOn);
+        foreach (var width in new[] { 900, 625, 600, 500, 420 })
+        {
+            var card = new PrinterCard { DataContext = p, Width = width, FontFamily = new FontFamily("Bahnschrift") };   // as in the app
+            for (var i = 0; i < 3; i++)
+            {
+                card.Measure(new Size(width, 900)); card.Arrange(new Rect(0, 0, width, 900)); card.UpdateLayout();
+                card.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);   // the row's fit is worked out after the layout
+            }
+            var tops = card.HeaderButtons.Children.OfType<FrameworkElement>().Where(c => c.Visibility == Visibility.Visible && c.ActualWidth > 0)
+                .Select(c => Math.Round((c.TranslatePoint(new Point(0, c.ActualHeight / 2), card.HeaderButtons).Y) / 6)).Distinct().ToList();
+            Assert.Equal(7, card.HeaderButtons.Children.OfType<FrameworkElement>().Count(c => c.Visibility == Visibility.Visible));
+            Assert.Single(tops);
+            Assert.Equal(width >= 600 ? Dock.Right : Dock.Bottom, DockPanel.GetDock(card.HeaderButtons));
+            Shot(card, $"card-row-{width}.png", width + 10, 330);
+        }
+    });
+
     static void Shot(FrameworkElement e, string name, int w, int h)
     {
         if (Environment.GetEnvironmentVariable("FORGECONTROL_UI_SHOTS") is not { Length: > 0 } shots) return;
         var host = new Border { Background = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)), Child = e };
+        System.Windows.Documents.TextElement.SetForeground(host, Brushes.White);   // a window's text color
         for (var i = 0; i < 2; i++) { host.Measure(new Size(w, h)); host.Arrange(new Rect(0, 0, w, h)); host.UpdateLayout(); }
         var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
         bmp.Render(host);

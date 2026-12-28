@@ -36,35 +36,16 @@
                         <RadioButton Style="{StaticResource Segment}" Content="Built-in" IsChecked="{Binding ShowsBuiltIn}" ToolTip="The printer's own camera"/>
                         <RadioButton Style="{StaticResource Segment}" Content="USB" IsChecked="{Binding ShowsUsb}" ToolTip="The camera plugged into the printer"/>
                     </StackPanel>
-                    <Button Style="{StaticResource WordButton}" Click="Small_Click" Visibility="{Binding HasUsbCamera, Converter={StaticResource BoolToVis}}"
-                            ToolTip="The other camera in a corner: click it to swap the two, drag it to another corner">
-                        <TextBlock>
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="Small picture off"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SmallPicture}" Value="True"><Setter Property="Text" Value="Small picture on"/></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                    <Button Style="{StaticResource IconToggle}" Tag="{Binding SmallPicture}" Click="Small_Click" Visibility="{Binding HasUsbCamera, Converter={StaticResource BoolToVis}}" Margin="10,0,0,0"
+                            ToolTip="Picture in picture" AutomationProperties.Name="Picture in picture">
+                        <Border Width="18" Height="14" CornerRadius="2" BorderThickness="1.3" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                            <Border Width="7" Height="5" Margin="0,0,1.5,1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Border>
                     </Button>
-                    <Button Style="{StaticResource WordButton}" Command="{Binding LightCommand}" ToolTip="{Binding LightTip}" AutomationProperties.Name="Light" Visibility="{Binding HasLight, Converter={StaticResource BoolToVis}}">
-                        <TextBlock>
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="Light off"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding LightOn}" Value="True"><Setter Property="Text" Value="Light on"/></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Button>
-                    <TextBlock Text="{Binding LightPending}" Style="{StaticResource Caption}" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="{Binding LightPending, Converter={StaticResource TextToVis}}"/>
-                    <Button Style="{StaticResource WordButton}" Click="FullScreen_Click" Content="Full screen" ToolTip="The camera on the whole screen"
+                    <Button Style="{StaticResource IconToggle}" Tag="{Binding LightOn}" Content="&#xEA80;" Command="{Binding LightCommand}" ToolTip="{Binding LightTip}" AutomationProperties.Name="Light" Visibility="{Binding HasLight, Converter={StaticResource BoolToVis}}"/>
+                    <Button Style="{StaticResource IconToggle}" Click="FullScreen_Click" Content="&#xE740;" ToolTip="Full screen"
                             AutomationProperties.Name="Full screen camera"/>
-                    <Button Style="{StaticResource WordButton}" Click="PopOut_Click" Content="Pop out" ToolTip="The camera in its own window"
+                    <Button Style="{StaticResource IconToggle}" Click="PopOut_Click" Content="&#xE8A7;" ToolTip="Pop out"
                             AutomationProperties.Name="Pop out camera"/>
                     <Button Style="{StaticResource WordButton}" Click="Screen_Click" Content="Screen" Visibility="{Binding IsU1, Converter={StaticResource BoolToVis}}"
                             ToolTip="The printer's touch screen, live in your browser" AutomationProperties.Name="Printer screen"/>
@@ -72,6 +53,8 @@
                             AutomationProperties.Name="Printer details"/>
                     <Button Style="{StaticResource WordButton}" Command="{Binding AceUpdateCommand}" Content="{Binding AceUpdateText}" Visibility="{Binding HasAceUpdate, Converter={StaticResource BoolToVis}}"
                             Foreground="{DynamicResource LookWarnBrush}" ToolTip="{Binding AceUpdateTip}" AutomationProperties.Name="MultiACE update"/>
+                    <!-- Last, so it is the one to go to a second line -->
+                    <TextBlock Text="{Binding LightPending}" Style="{StaticResource Caption}" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="{Binding LightPending, Converter={StaticResource TextToVis}}"/>
                 </WrapPanel>
                 <!-- What the state is: quiet while all is well -->
                 <DockPanel>

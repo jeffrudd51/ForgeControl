@@ -13,7 +13,7 @@ public partial class PrinterCard : UserControl
     public PrinterCard()
     {
         InitializeComponent();
-        BarFit.Attach(HeaderBar, HeaderButtons, 260);
+        BarFit.Attach(HeaderBar, HeaderButtons, 172);
     }
 
     PrinterViewModel? Vm => DataContext as PrinterViewModel;

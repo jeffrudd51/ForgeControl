@@ -1324,8 +1324,8 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Set while a Light press waits behind a long command: "On after the current unload".</summary>
     public string LightPending { get => _lightPending; private set { Set(ref _lightPending, value); OnPropertyChanged(nameof(LightTip)); } }
     public string LightTip => LightPending.Length > 0 ? LightPending
-        : HasPlug && PlugOn is { } plug ? $"Chamber light on / off · plug {(plug ? "on" : "off")}"
-        : "Chamber light on / off";
+        : HasPlug && PlugOn is { } plug ? $"Chamber light · plug {(plug ? "on" : "off")}"
+        : "Chamber light";
 
     static string LightScript(bool on) => $"SET_LED LED=cavity_led WHITE={(on ? 1 : 0)}";
 

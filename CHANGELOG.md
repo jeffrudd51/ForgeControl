@@ -3,6 +3,13 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.90: Tidier Printer Cards
+
+### Changes and fixes
+
+- **One tidy row of buttons.** Light, picture in picture, full screen and pop out are icons at the top of a printer's
+  card, and one that is on is filled in. The camera window and the phone page show it the same way.
+
 ## 0.1.0-alpha.89: Quieter Cards, a Clearer Queue
 
 ### Changes and fixes

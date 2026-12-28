@@ -55,6 +55,7 @@ nav .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radi
 .pill.paused { color: var(--amber); font-weight: 600; } .pill.error, .pill.offline { color: var(--red); }
 .camrow { display: flex; align-items: center; gap: 14px; margin: 4px 0 -4px; color: var(--ink2); font-size: 14px; }
 .camrow button { min-height: 40px; padding: 0; border: 0; background: none; color: var(--ink2); font-weight: 400; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--edge); }
+.camrow button.on { padding: 0 12px; min-height: 32px; background: var(--accent); color: var(--accent-ink); text-decoration: none; }
 .cam { position: relative; margin: 8px -14px 12px; background: #000; aspect-ratio: 16 / 9; overflow: hidden; }
 .cam img:not([src]), img[data-k]:not([src]) { visibility: hidden; }
 .cam img, .cam video { width: 100%; height: 100%; object-fit: contain; display: block; position: absolute; inset: 0; }
@@ -772,7 +773,7 @@ function fillCard(card, p) {
   cancel.textContent = armed[p.name] ? "Tap again to cancel" : "Cancel";
   const light = $(".light", card);
   light.hidden = !p.hasLight; light.disabled = b || !p.online;
-  light.textContent = p.lightOn ? "Light on" : "Light off";
+  light.classList.toggle("on", !!p.lightOn); light.setAttribute("aria-pressed", !!p.lightOn);
   const skipBtn = $(".skip", card);
   skipBtn.hidden = !p.skip || p.skip.parts.length < 2 || !(p.canPause || p.canResume);
   skipBtn.disabled = b || !p.online;
