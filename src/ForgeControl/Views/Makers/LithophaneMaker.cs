@@ -14,14 +14,18 @@ public sealed class LithophaneMaker : Maker
     readonly TextBlock _photoName = new(), _sizeNote = null!;
     readonly CheckBox _frame, _lying, _holder, _holderOnly;
     readonly ComboBox _turn;
-    readonly ComboBox _what;
-    readonly List<UIElement> _pictureRows = new(), _frameRows = new();
+    readonly ComboBox _what, _form;
+    readonly CheckBox _base;
+    readonly List<UIElement> _pictureRows = new(), _frameRows = new(), _whatRows = new(), _panelRows = new(), _lampRows = new();
     string? _photo;
 
     public LithophaneMaker(IMakerHost host) : base(host)
     {
         _what = Choose(LightFrame.Choices);
         _what.SelectionChanged += (_, _) => ShowPicked();
+        _form = Choose(LithophaneShapes.Choices);
+        _form.SelectionChanged += (_, _) => FormPicked();
+        _base = Check("A base for it to stand in", true);
         _turn = Choose(("As it is", "0"), ("A quarter turn right", "1"), ("Upside down", "2"), ("A quarter turn left", "3"));
         _frame = Check("A 4 mm frame around it", true);
         _lying = Check("Lay flat (can't fall over; the picture shows its steps)");
@@ -40,21 +44,28 @@ public sealed class LithophaneMaker : Maker
     public override string HeaderNote =>
         "A photo, landscape or portrait, as a thin panel: thick where the photo is dark, thin where it is light, so the picture shows when light " +
         "shines through it. It stands on the bed, with feet at the bottom, and prints in one color. Or tick the holder (it leans the picture back a little): " +
-        "a base it slides into, with a shelf behind it for an LED tea light. Or make a light frame for it, with room for a USB LED board.";
+        "a base it slides into, with a shelf behind it for an LED tea light. Or make a light frame for it, with room for a USB LED board. " +
+        "It can also be a curved panel that stands by itself, a lamp shade, or a heart or a circle to hang in a window.";
     public override Action<System.Text.Json.Nodes.JsonObject>? ProcessTweak => Frame != null ? null : Generators.LithophaneProcess;
 
+    /// <summary>A shape other than the flat panel, or null.</summary>
+    string? Form => SizeOf(_form) is { Length: > 0 } f && f != "flat" ? f : null;
+
     /// <summary>The light frame is picked: "frame" (all of it), "front" or "back". Null: the picture.</summary>
-    string? Frame => SizeOf(_what) is { Length: > 0 } w && w != "picture" ? w : null;
+    string? Frame => Form == null && SizeOf(_what) is { Length: > 0 } w && w != "picture" ? w : null;
 
     public override void AddRows()
     {
-        Row("What to make", _what);
+        Row("Shape", _form);
+        _whatRows.AddRange([Row("What to make", _what), _what]);
         Row("Photo", FileRow(_photoName, "No photo yet", PickPhoto));
         Row("Turn the photo", _turn);
-        Num("Longest side", "width", 120, 40, 220);
+        _width = (TextBlock)Num("Longest side", "width", 120, 40, 220)[0];
+        _lampRows.AddRange(Num("Height", "high", 110, 40, 220));
         Num("Thin side", "min", 0.8, 0.6, 2, 0.2, "0.0");
         Num("Thick side", "max", 3, 1.6, 6, 0.2, "0.0");
-        Row("", _frame);
+        _panelRows.AddRange([Row("", _frame), _frame]);
+        _lampRows.AddRange([Row("", _base), _base]);
         foreach (var c in new[] { _lying, _holder, _holderOnly }) _pictureRows.AddRange([Row("", c), c]);
         Row("", _sizeNote);
         _frameRows.AddRange(Num("LED board, long side", "boardL", 156, 60, 250));
@@ -65,10 +76,26 @@ public sealed class LithophaneMaker : Maker
     public override void ShowPicked()
     {
         if (_frameRows.Count == 0) return;
-        ShowRows(_pictureRows, Frame == null);
+        ShowRows(_whatRows, Form == null);
+        ShowRows(_panelRows, Form == null);
+        ShowRows(_lampRows, Form == "lamp");
+        ShowRows(_pictureRows, Form == null && Frame == null);
         ShowRows(_frameRows, Frame != null);
         Changed();
     }
+
+    TextBlock _width = null!;
+
+    /// <summary>A size that suits the shape, the moment it is picked.</summary>
+    void FormPicked()
+    {
+        if (_frameRows.Count == 0) return;
+        _width.Text = Form switch { "lamp" => "Width across", "curved" => "Width along the curve", "heart" or "round" => "Width", _ => "Longest side" };
+        SliderOf("width").Value = Form switch { "lamp" => 90, "curved" => 150, "heart" or "round" => 100, _ => 120 };
+        ShowPicked();
+    }
+
+    LithophaneShapes.Spec FormSpec() => new(Form!, N("width"), N("high"), N("min"), N("max"), _base.IsChecked == true, Turn);
 
     LightFrame.Spec FrameSpec()
     {
@@ -102,13 +129,14 @@ public sealed class LithophaneMaker : Maker
         return w <= 0 || h <= 0 || w >= h ? N("width") : Math.Max(20, N("width") * w / h);
     }
 
-    public override List<GeneratedPart> Parts() => Frame is { } what ? LightFrame.Make(FrameSpec(), what) : Lithophane.Make(_photo ?? throw new InvalidOperationException("Choose a photo first."),
+    public override List<GeneratedPart> Parts() => Form != null ? LithophaneShapes.Make(_photo ?? throw new InvalidOperationException("Choose a photo first."), FormSpec()) : Frame is { } what ? LightFrame.Make(FrameSpec(), what) : Lithophane.Make(_photo ?? throw new InvalidOperationException("Choose a photo first."),
         Width(), N("min"), N("max"), _frame.IsChecked == true, _lying.IsChecked == true, _holder.IsChecked == true,
         _holderOnly.IsChecked == true, Turn);
 
     public override string TitleFor()
     {
         var photo = _photo is { Length: > 0 } f ? Path.GetFileNameWithoutExtension(f) : "photo";
+        if (Form is { } form) return $"Lithophane {(form == "lamp" ? "lamp" : form)} {photo}";
         if (Frame is { } what) return what switch { LightFrame.Back => $"Light frame back {photo}", LightFrame.Front => $"Light frame front {photo}", _ => $"Light frame {photo}" };
         return _holderOnly.IsChecked == true ? $"Lithophane holder {photo}" : $"Lithophane {photo}";
     }
@@ -118,6 +146,7 @@ public sealed class LithophaneMaker : Maker
         Host.ShowNoPicture(_photo is { Length: > 0 } photo && File.Exists(photo) ? "" : "Choose a photo to turn into a panel.");
         Host.ShowNote("");
         if (_photo is not { Length: > 0 } file || !File.Exists(file)) return;
+        if (Form is { } form) { DrawForm(file, FormSpec(), form); return; }
         if (Frame is { } what)
         {
             try
@@ -140,11 +169,32 @@ public sealed class LithophaneMaker : Maker
         catch (Exception ex) { Host.ShowNote("This picture can't be shown: " + PlainError.Text(ex)); }
     }
 
+    int _drawing;
+
+    /// <summary>The other shapes are drawn as they print; working one out takes a moment.</summary>
+    async void DrawForm(string file, LithophaneShapes.Spec spec, string form)
+    {
+        var turn = ++_drawing;
+        try
+        {
+            var colors = Host.PartColors();
+            var png = await Task.Run(() => Generators.Preview(LithophaneShapes.Make(file, spec), colors));
+            if (turn != _drawing || Form != form) return;
+            Host.ShowPng(png, form switch
+            {
+                "curved" => "It stands on its own, printed upright. The picture is on the outside of the curve: put a light behind it.",
+                "lamp" => "The photo's middle is cut to go all the way round. Use an LED light only: a candle or a hot bulb melts it.",
+                _ => "The photo's middle, cut to the shape. It prints lying flat; hang it in a window or in front of a light.",
+            });
+        }
+        catch (Exception ex) { if (turn == _drawing) Host.ShowNote(PlainError.Text(ex)); }
+    }
+
     /// <summary>A panel over 100 mm tall can tip over: say so, and offer laying it flat.</summary>
     void ShowSizeNote()
     {
         var text = "";
-        if (Frame == null && _lying.IsChecked != true && _holder.IsChecked != true && _holderOnly.IsChecked != true && _photo is { Length: > 0 } photo && File.Exists(photo))
+        if (Form == null && Frame == null && _lying.IsChecked != true && _holder.IsChecked != true && _holderOnly.IsChecked != true && _photo is { Length: > 0 } photo && File.Exists(photo))
         {
             var (w, ph) = Shape();
             var h = MakeChoices.PanelHeight(Width(), w, ph);

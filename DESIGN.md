@@ -283,6 +283,8 @@ saved), kept in `calibration\jobs.json`; the last 20 stay.
 - **Cost** (`Costing`): a spool's price spread over its size; a spool with no price uses the price per kg on the
   Spools tab. A print is costed from the spools its toolheads print from (the Print window), or at the average price
   for history that has grams but no spools (Stats). A new spool of a filament priced before starts at that price.
+- **Electricity** (`PowerUse`) is hours printed times 127 W, Snapmaker's figure for a U1; the price per kWh is a setting of
+  each PC. Dryers aren't counted: nothing measures them.
 - Clients show the server's list (`/api/spools`), and send changes to it (`/api/spools/edit`, `/api/spools/size`).
 
 ## 11. Humidity and drying
@@ -291,6 +293,9 @@ saved), kept in `calibration\jobs.json`; the last 20 stay.
 printer, 60 days (on the server; a client asks `/api/humidity`). Stats draws it as a line per ACE with the drying
 periods shaded. `DryingGuide` says how to dry each material; with several in one ACE the temperature is the lowest
 and the time the longest, and the dryer window offers it as **Use this**.
+
+`DryerWatch` reads the same points: an ACE drying for 24 hours without a stop gets one alert for that run, with the lowest
+humidity it reached and a stop point above it. A gap of over an hour in the readings starts the count again.
 
 `BedDryer` dries a spool on a U1's bed. A U1 turns its heaters off after 5 idle minutes, so the server asks for the bed
 temperature again every minute; if ForgeControl, the PC or the network stops, the bed goes cold by itself. It ends at its
@@ -324,6 +329,10 @@ nobody noted from the day it is first seen, so nothing is called overdue on a gu
   four colors, and **`Signs`** (keyrings, name plates, logo and name signs) and **`CookieCutters`** build on both.
 - **`ToolTray`** finds the sheet of paper in a photo, straightens it by its four corners and takes the tool's outline from
   it, all on this PC. **`Vases`** and **`WallHooks`** are shapes worked out from their sizes.
+- **`PhotoWall`** lays the dots over a whole tile, face down, and lets the slicer give the later parts priority: cutting
+  them out of the tile left slivers that made slicing take minutes. **`OnePlate.Spread`** deals tiles that don't fit beside
+  the prime tower over more plates. **`LithophaneShapes`**, **`Ornaments`**, **`Clickers`**, **`Bearings`** and
+  **`BoltHeads`** are the other shapes.
 - Makers that take a moment (`SlowMaker`) build and draw off the window's thread, and only the newest drawing shows.
 - **`CityMap`** asks OpenStreetMap's Nominatim for the place and Overpass for the map, only when the user clicks Get
   the map. `OvertureBuildings` fills in the buildings and heights it hasn't got, from Overture Maps' tiles (PMTiles, read

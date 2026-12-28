@@ -122,6 +122,15 @@
                 <StackPanel>
                     <TextBlock Text="By printer" Style="{StaticResource PartHead}" Margin="0,0,0,10"/>
                     <Grid x:Name="PrinterTable"/>
+                    <WrapPanel Margin="0,14,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,18,4" ToolTip="Your electricity's price per kilowatt-hour, from your bill (0.22, say)">
+                            <TextBlock Text="Electricity costs" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox x:Name="PowerPriceBox" Width="70" Padding="6,3" LostKeyboardFocus="PowerPrice_Changed" KeyDown="PowerPrice_KeyDown"
+                                     AutomationProperties.Name="Electricity price per kilowatt-hour"/>
+                            <TextBlock Text="per kWh" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="PowerNote" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" VerticalAlignment="Center" Margin="0,0,0,4"/>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
 

@@ -22,6 +22,57 @@ public class MakePictures
     static readonly (double, double, double) Orange = (0.93, 0.36, 0.13), White = (0.92, 0.92, 0.90), Blue = (0.16, 0.42, 0.78),
         Teal = (0.10, 0.58, 0.55), Pink = (0.90, 0.36, 0.52), Grey = (0.40, 0.43, 0.48), Yellow = (0.96, 0.72, 0.12), Green = (0.30, 0.62, 0.28), Rock = (0.60, 0.50, 0.40);
 
+    /// <summary>The makes of December 28, on their own so they can be drawn again without the rest.</summary>
+    [Fact]
+    public void Draw_the_newer_pictures()
+    {
+        var folder = Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_PICTURES");
+        if (string.IsNullOrEmpty(folder)) return;
+        static Mesh At(Mesh m, double dx, double dy, double dz = 0) => Map(m, (x, y, z) => (x + dx, y + dy, z + dz));
+        var ink = (0.12, 0.13, 0.16);
+
+        // Every one with its nut, washer or neighbor: a hex bolt, then a socket head and a thumb screw turned head up.
+        var m12 = Mechanical.Size("M12");
+        static Mesh Lying(Mesh m, double r, double dx, double dy) => Map(m, (x, y, z) => (z + dx, y + dy, r - x));
+        Save(folder, "make-bolts.jpg", Scene([new(At(Mechanical.Bolt(m12, 40, 0.2), 0, 14), Grey), new(At(Mechanical.Bolt(m12, 34, 0.2, "thumb"), 40, 16), Orange),
+            new(Lying(Mechanical.Bolt(m12, 40, 0.2, "socket"), Mechanical.HeadOf(m12, "socket").Wide / 2, 0, -22), Teal),
+            new(At(Mechanical.Nut(m12, 0.2, "wing"), 84, 4), Teal), new(At(Mechanical.Nut(m12, 0.2, "flange"), 78, -26), Grey)], yaw: -16, pitch: 32));
+
+        Save(folder, "make-bearing.jpg", Scene([new(Bearings.Make(Bearings.Named("6205"), 0.2)[0].Mesh, Orange), new(At(Bearings.Make(Bearings.Named("608 (skateboard)"), 0.2)[0].Mesh, 36, -24), Grey)], yaw: -14, pitch: 42));
+
+        List<Part> Hang(Ornaments.Spec s, (double, double, double) a, (double, double, double) b, double dx, double dy) =>
+            Ornaments.Make(s).Parts.Select(p => new Part(At(p.Mesh, dx, dy), p.Filament == 1 ? a : b)).ToList();
+        Save(folder, "make-ornament.jpg", Scene([.. Hang(new("tree", "Emma", "2026", "Segoe Script", 96), Green, White, 0, 0),
+            .. Hang(new("round", "Noah", "", "Segoe Script", 62), Orange, White, 82, 20), .. Hang(new("snowflake", "Forge", "", "Segoe UI", 66), Blue, White, 74, -52)], yaw: -8, pitch: 58));
+
+        // Put together: the case turned over, and the buttons where they sit on the switches.
+        var spec = new Clickers.Spec("FC", 2);
+        var clicker = Clickers.Make(spec);
+        const double high = Clickers.Plate + Clickers.Under;
+        var scene = new List<Part> { new(Map(clicker[0].Mesh, (x, y, z) => (x, -y, high - z)), ink) };
+        foreach (var g in clicker.Where(p => p.Group.StartsWith("button")).GroupBy(p => p.Group))
+        {
+            var v = g.First().Mesh.Faces.SelectMany(t => t).ToList();
+            double cx = (v.Min(p => p.X) + v.Max(p => p.X)) / 2, cy = (v.Min(p => p.Y) + v.Max(p => p.Y)) / 2, to = (g.Key.EndsWith('1') ? -0.5 : 0.5) * Clickers.Pitch;
+            scene.AddRange(g.Select(p => new Part(Map(p.Mesh, (x, y, z) => (cx - x + to, y - cy, high + 13.5 - z)), p.Filament == 1 ? Orange : White)));
+        }
+        // Black dots below the buttons are the switches' own boxes, drawn plain.
+        foreach (var to in new[] { -0.5, 0.5 }) scene.Add(new(new Mesh().Box(to * Clickers.Pitch - 7, -7, high, to * Clickers.Pitch + 7, 7, high + 6.6), Grey));
+        Save(folder, "make-clicker.jpg", Scene(scene, yaw: -24, pitch: 40));
+
+        // Six tiles from the front, one not pushed in yet.
+        var wall = new PhotoWall.Spec(60, 3, 2, 3.4, [System.Windows.Media.Color.FromRgb(0xEB, 0xEB, 0xE6), System.Windows.Media.Color.FromRgb(0x1E, 0x22, 0x2A),
+            System.Windows.Media.Color.FromRgb(0xED, 0x5C, 0x21), System.Windows.Media.Color.FromRgb(0x29, 0x6B, 0xC7)]);
+        var tiles = PhotoWall.Tiles(PhotoWall.Work(MoreMakesTests.Sunset(), wall), wall);
+        (double, double, double)[] look = [White, (0.11, 0.13, 0.17), Orange, Blue];
+        Save(folder, "make-photowall.jpg", Scene(tiles.Select(p =>
+        {
+            int row = p.Name[5] - '1', col = p.Name[7] - '1';
+            double sx = (2 - col) * 72, sy = (1 - row) * 72, off = row == 1 && col == 2 ? 16 : 0;
+            return new Part(Map(p.Mesh, (x, y, z) => (sx - x + col * 60 + off, y - sy - row * 60 - off, 2.4 - z + p.Filament * 0.01)), look[p.Filament - 1]);
+        }).ToList(), yaw: -8, pitch: 62));
+    }
+
     [Fact]
     public async Task Draw_the_pictures_from_the_real_models()
     {
@@ -121,10 +172,6 @@ public class MakePictures
 
         var jar = Mechanical.Jar(new(60, 70));
         Save(folder, "make-jar.jpg", Scene([new(jar[0].Mesh, Blue), new(jar[1].Mesh, Orange)], yaw: -18, pitch: 30));
-
-        var m10 = Mechanical.Size("M12");
-        Save(folder, "make-bolts.jpg", Scene([new(Mechanical.Bolt(m10, 40, 0.2), Grey), new(Moved(Mechanical.Nut(m10, 0.2), 30, 0, 0), Orange),
-            new(Moved(Mechanical.Washer(m10), 56, 0, 0), Teal)], yaw: -16, pitch: 28));
 
         var adapter = Mechanical.SpoolAdapter(53, 12, 8, true)[0].Mesh;
         var clip = Mechanical.SpoolClip(2.6)[0].Mesh;

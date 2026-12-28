@@ -1337,7 +1337,7 @@ public partial class CalibrationWizardPane : UserControl
             var (temp, low, high, _, _) = CalibrationWizard.PresetNumbers(flat);
             var material = ProjectConverter.MaterialOf(SlicerProfiles.FilamentType(preset));
             _test = CalibrationWizard.TestFor(_step, material, CalibrationWizard.FinishOf(preset, SlicerProfiles.FilamentType(preset)), temp, low, high);
-            var message = CalibrationWizard.Message(_test, Calibration.MachineFor(p), Calibration.BaseProcess, preset);
+            var message = CalibrationWizard.Message(_test, Calibration.MachineFor(p), Calibration.BaseProcess, preset, Head);
             MainButton.IsEnabled = false;
             Say(Note, "Setting it up in the slicer…", (Brush)FindResource("TextFillColorSecondaryBrush"));
             MainWindow.TryShowSlicer();
@@ -1435,9 +1435,7 @@ public partial class CalibrationWizardPane : UserControl
             {
                 var plate = PlateImporter.Read([sliced]).FirstOrDefault() ?? throw new InvalidOperationException("The slicer handed over no sliced plate.");
                 Directory.CreateDirectory(folder);
-                // Sliced on the first filament (T0): renumbered to the head being tested.
-                if (head == 0) File.Copy(plate.GcodePath, final, true);
-                else GcodeRemap.Apply(plate.GcodePath, final, GcodeRemap.Permutation(new Dictionary<int, int> { [0] = head }, Math.Max(4, p.Tools.Count))!);
+                GcodeRemap.OnHead(plate.GcodePath, final, head, Math.Max(4, p.Tools.Count));
             });
             job.Gcode = final;
             (job.Minutes, job.Grams) = Calibration.EstimatesOf(final);

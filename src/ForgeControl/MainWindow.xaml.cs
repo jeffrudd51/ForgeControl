@@ -948,7 +948,8 @@ public partial class MainWindow : Window
                              GeneratorKind.Gridfinity, GeneratorKind.Drawer, GeneratorKind.QrSign, GeneratorKind.City, GeneratorKind.Terrain,
               GeneratorKind.Spool, GeneratorKind.Fasteners, GeneratorKind.Jar, GeneratorKind.Gear, GeneratorKind.Puzzle, GeneratorKind.Painting, GeneratorKind.Handle,
                              GeneratorKind.ColorLithophane, GeneratorKind.ColorPhoto, GeneratorKind.NamePlate, GeneratorKind.Box, GeneratorKind.Logo,
-                             GeneratorKind.NameSign, GeneratorKind.ToolTray, GeneratorKind.Vase, GeneratorKind.Hook }
+                             GeneratorKind.NameSign, GeneratorKind.ToolTray, GeneratorKind.Vase, GeneratorKind.Hook,
+                             GeneratorKind.PhotoWall, GeneratorKind.Clicker, GeneratorKind.Ornament, GeneratorKind.Bearing }
                      : new[] { GeneratorKind.Swatch })
         {
             var g = new GeneratorWindow(kind)

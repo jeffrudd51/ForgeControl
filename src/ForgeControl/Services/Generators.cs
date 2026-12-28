@@ -123,6 +123,7 @@ public static class Generators
         // Only the first plate is printed, so everything goes on it if it can.
         var leftOut = OnePlate.OnOtherPlates(project);
         if (leftOut.Count > 0 && OnePlate.Fit(project, machine)) leftOut.Clear();
+        else if (OnePlate.Spread(project, machine)) leftOut = OnePlate.OnOtherPlates(project);
         // Joining the parts can put a tab where the slicer had laid the stand: lay those out again, or set the stand aside.
         if (OnePlate.Touching(project, machine) is [var smallest, ..] && !OnePlate.Fit(project, machine, firstPlateOnly: leftOut.Count > 0)
             && OnePlate.SetAside(project, machine, smallest))
@@ -140,7 +141,8 @@ public static class Generators
         {
             try
             {
-                await RunAsync("slicing", work, ct, "--slice", "0", "--load-settings", files[0], "--outputdir", outDir, project);
+                // What is on other plates isn't printed from here, so it isn't sliced here either.
+                await RunAsync("slicing", work, ct, "--slice", leftOut.Count > 0 ? "1" : "0", "--load-settings", files[0], "--outputdir", outDir, project);
                 break;
             }
             catch (InvalidOperationException) when (attempt <= 3 && ProjectConverter.TowerConflictPlate(work) is int plate

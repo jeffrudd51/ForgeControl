@@ -117,6 +117,30 @@ public class OnePlateTests
     }
 
     [Fact]
+    public void Tiles_that_leave_no_room_for_the_tower_are_dealt_over_plates()
+    {
+        // Four of 126 fill the bed; the slicer lays them on one plate, and the prime tower has nowhere to go.
+        var file = Project((2, "a", 6, 6, 126, 126), (4, "b", 138, 6, 126, 126), (6, "c", 6, 138, 126, 126), (8, "d", 138, 138, 126, 126));
+        var fits = Project((2, "a", 6, 6, 80, 80), (4, "b", 92, 6, 80, 80), (6, "c", 6, 92, 80, 80));
+        try
+        {
+            Assert.True(OnePlate.Spread(file, Bed270));
+            Assert.Equal(["d"], OnePlate.OnOtherPlates(file));
+            Assert.Empty(OnePlate.Touching(file, Bed270));
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(file))
+            {
+                Assert.Equal(3, ProjectConverter.PlateObjects(zip, 0, (0, 0, 270, 270)).Count);
+                var last = Assert.Single(ProjectConverter.PlateObjects(zip, 1, (0, 0, 270, 270)));
+                Assert.True(last.X0 >= 1 && last.Y0 >= 1 && last.X1 <= 269 && last.Y1 <= 269);
+                // Each plate has a place of its own for the tower.
+                Assert.Equal(2, ProjectConverter.Arr(ProjectConverter.ReadJson(zip, "Metadata/project_settings.config")!["wipe_tower_x"]).Count);
+            }
+            Assert.False(OnePlate.Spread(fits, Bed270));
+        }
+        finally { File.Delete(file); File.Delete(fits); }
+    }
+
+    [Fact]
     public void A_stand_with_no_room_goes_to_a_second_plate_and_is_named()
     {
         var file = Project((2, "panel", 10, 60, 245, 155), (8, "stand", 10, 10, 230, 57));

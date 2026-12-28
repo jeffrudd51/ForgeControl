@@ -168,6 +168,8 @@
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
                                     <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                    <!-- They share an edge: the lit one goes in front, or its neighbour hides its right side. -->
+                                    <Setter Property="Panel.ZIndex" Value="1"/>
                                 </Trigger>
                                 <Trigger Property="IsChecked" Value="True">
                                     <Setter TargetName="Bg" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/>

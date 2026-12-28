@@ -84,8 +84,29 @@ public sealed class HumidityLog
             if (lines.Count == 0) return;
             File.AppendAllLines(file, lines);
             Prune(file);
+            WatchDryers(p, aces);
         }
         catch (Exception e) { Log.Warn($"Humidity: couldn't record {p.Name}", e); }
+    }
+
+    /// <summary>An ACE drying for a day and more is said once, in the alerts.</summary>
+    void WatchDryers(PrinterViewModel p, JsonArray aces)
+    {
+        for (var a = 0; a < aces.Count; a++)
+        {
+            var key = $"{p.Name}|{a}";
+            var told = App.Settings.LongDrying;
+            if (!J.Bool(aces[a]?["connected"])) continue;      // away for a moment: nothing to say, and nothing forgotten
+            if (!Drying(aces[a] as JsonObject)) { if (told.Remove(key)) App.Settings.Save(); continue; }
+            if (told.ContainsKey(key)) continue;
+            var points = Since(DateTime.Now.AddDays(-14)).FirstOrDefault(s => s.Printer == p.Name && s.Ace == a)?.Points ?? [];
+            var auto = aces[a]?["auto_dry"] as JsonObject;
+            var ace = aces.Count > 1 ? $"{p.Name}'s ACE {a + 1}" : $"{p.Name}'s ACE";
+            if (DryerWatch.Say(ace, points, J.Bool(aces[a]?["auto_dry_running"]) ? J.Num(auto?["rh_end"]) : null, DateTime.Now) is not { } say) continue;
+            told[key] = DryerWatch.Since(points)!.Value;
+            App.Settings.Save();
+            p.RaiseAlert(AlertKind.Problem, say.Title, say.Body);
+        }
     }
 
     static string FileFor(string printer) => Path.Combine(Folder, ProjectStore.SafeName(printer) + ".csv");

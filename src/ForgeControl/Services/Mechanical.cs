@@ -158,16 +158,17 @@ public static partial class Mechanical
         new Mesh().Radial(Around(s.WasherOut / 2), [0, s.WasherThick], (_, _) => s.WasherOut / 2, [0, s.WasherThick], (_, _) => s.WasherIn / 2);
 
     /// <summary>A bolt with its nut and washer beside it, or only one of them.</summary>
-    public static List<GeneratedPart> Fasteners(string what, string size, double length, double play, int count = 1)
+    public static List<GeneratedPart> Fasteners(string what, string size, double length, double play, int count = 1, string head = "hex", string nut = "hex")
     {
         var s = Size(size);
-        var gap = s.Across * 1.4 + 4;
+        var gap = Math.Max(s.Across * 1.4 + 4, Math.Max(what is "bolt" or "set" ? HeadOf(s, head).Wide + 4 : 0,
+            what is "nut" or "set" ? nut switch { "thumb" => Math.Max(14, s.D * 2.8) + 4, "wing" => s.Across * 1.1 + s.D * 2.2 + 4, "flange" => s.Across * 1.5 + 4, _ => 0 } : 0));
         var parts = new List<GeneratedPart>();
         for (var i = 0; i < Math.Clamp(count, 1, 12); i++)
         {
             var x = i * (what == "set" ? 3 : 1) * gap;
-            if (what is "bolt" or "set") parts.Add(new($"{s.Name} bolt {i + 1}", Moved(Bolt(s, length, play), x, 0), 1, $"bolt{i}"));
-            if (what is "nut" or "set") parts.Add(new($"{s.Name} nut {i + 1}", Moved(Nut(s, play), x + (what == "set" ? gap : 0), 0), 1, $"nut{i}"));
+            if (what is "bolt" or "set") parts.Add(new($"{s.Name} bolt {i + 1}", Moved(Bolt(s, length, play, head), x, 0), 1, $"bolt{i}"));
+            if (what is "nut" or "set") parts.Add(new($"{s.Name} nut {i + 1}", Moved(Nut(s, play, nut), x + (what == "set" ? gap : 0), 0), 1, $"nut{i}"));
             if (what is "washer" or "set") parts.Add(new($"{s.Name} washer {i + 1}", Moved(Washer(s), x + (what == "set" ? 2 * gap : 0), 0), 1, $"washer{i}"));
         }
         return parts;

@@ -99,6 +99,10 @@ public abstract class Maker
         GeneratorKind.ToolTray => new ToolTrayMaker(host),
         GeneratorKind.Vase => new VaseMaker(host),
         GeneratorKind.Hook => new HookMaker(host),
+        GeneratorKind.PhotoWall => new PhotoWallMaker(host),
+        GeneratorKind.Clicker => new ClickerMaker(host),
+        GeneratorKind.Ornament => new OrnamentMaker(host),
+        GeneratorKind.Bearing => new BearingMaker(host),
         _ => new CookieCutterMaker(host),
     };
 

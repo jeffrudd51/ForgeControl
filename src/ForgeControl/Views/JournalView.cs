@@ -155,6 +155,7 @@ public sealed class JournalView : UserControl
             Text = string.Join("  ·  ", new[]
             {
                 e.Started.ToString("MMM d, yyyy h:mm tt"), App.Settings.CurrentPrinterName(e.Printer), Time(e.Seconds), e.Grams > 0 && e.Finished ? $"{e.Grams:0} g" : "",
+                PowerUse.Cost(e.Seconds, App.Settings.PowerPricePerKwh) is >= 0.005 and var power ? $"{Costing.Money(power)} of electricity" : "",
                 e.Outcome switch { "cancelled" => "cancelled", "failed" => "failed", _ => "" }, e.Test ? "test print" : "",
             }.Where(s => s.Length > 0)),
         });

@@ -406,6 +406,8 @@ time.
 - **ACE humidity:** each ACE's humidity over the last day, week or month, with the times it was drying shaded.
   ForgeControl notes it every 10 minutes and keeps 60 days.
 - **By printer:** prints, hours, filament, cost, % finished, cancelled, failed, the longest print and the last print.
+- **Electricity:** fill in your price per kWh to see about what the printing cost, for each printer and, in the
+  Journal, for each print. It counts Snapmaker's figure for a U1 while it prints (127 W), without the ACEs' dryers.
 - **Most printed Library projects** in the range, with their cost.
 
 The numbers come from each printer's own job history, so they include prints started anywhere (ForgeControl, its
@@ -491,7 +493,11 @@ can make below them. Click one to open it.
   - **Tool holder**: take a photo of a tool on a sheet of paper and get a Gridfinity bin with a pocket in its shape. The
     paper gives the size.
   - **Lithophane**: your photo, landscape or portrait, to hold up to a light. Its holder leans it back a little, with room
-    for a tea light behind it.
+    for a tea light behind it. It can also be a curved panel, a lamp shade (for an LED), or a heart or a circle to hang.
+  - **Photo wall**: a photo as dots in one to three colors, on tiles that lock together, as big as you like.
+  - **Ornament**: seven shapes with a name on them and a loop for a ribbon.
+  - **Clicker**: a pocket case with your letters on its buttons, around real keyboard switches (you buy those).
+  - **Roller bearing**: prints in one piece, ready to turn, in the usual sizes or your own.
   - **Color photo and color lithophane**: full color from white, cyan, magenta and yellow, each with a stand if you want
     one.
   - **Light frame**: for either lithophane, with room for a USB LED board.
@@ -506,7 +512,7 @@ can make below them. Click one to open it.
     light), landscape or portrait, printed put together with a tray. Or a plain one with words on top.
   - **Gears**: straight, helical or herringbone, with a second gear that meshes.
   - **Screw-top jar**: a round jar with a lid that screws on.
-  - **Bolts, nuts and washers**: metric, M3 to M20, with play so printed parts turn.
+  - **Bolts, nuts and washers**: metric, M3 to M20, with five bolt heads, five kinds of nut, and play so printed parts turn.
   - **Spool helps**: a clip for the filament's end, and an adapter for a spool's hole (rod or 608 bearing).
   - **Drawer handle**: 28 pulls and knobs with rounded edges, for M3 or M4 screws, none needing supports. Pulls are made
     to your drawer's hole spacing: staple, arched, tapered, ribbed, a cup pull, one that holds a label, and more. Most

@@ -23,9 +23,11 @@ public partial class MakeWindow : Window
             new(GeneratorKind.NameSign, "Name sign", "A name in thick letters with colored outlines, for a wall or a desk.", "make-namesign.jpg"),
             new(GeneratorKind.Logo, "Logo sign", "Your logo or drawing in up to four colors: a sign, a coaster or a magnet.", "make-logo.jpg"),
             new(GeneratorKind.Keyring, "Keyring", "Words, a logo or both on a tag with a loop.", "make-keyring.jpg"),
+            new(GeneratorKind.Ornament, "Ornament", "A star, tree, heart or snowflake with a name on it and a loop.", "make-ornament.jpg"),
             new(GeneratorKind.QrSign, "QR code sign", "Guests scan it to join your Wi-Fi or open a link.", "make-qr.jpg"),
             new(GeneratorKind.CookieCutter, "Cookie cutter", "The outline of any drawing, with a stamp for its lines. Or a heart, star or round.", "make-cutter.jpg"),
             new(GeneratorKind.Puzzle, "Jigsaw puzzle", "Your photo as a jigsaw, in color or black and white.", "make-puzzle.jpg"),
+            new(GeneratorKind.Clicker, "Clicker", "A pocket clicker with your letters, round real keyboard switches.", "make-clicker.jpg"),
             new(GeneratorKind.Words, "Words on a model", "Raised words on the top or the front of your own STL.", "make-words.jpg"),
         ]),
         new("Organizing", [
@@ -42,8 +44,9 @@ public partial class MakeWindow : Window
             new(GeneratorKind.Handle, "Drawer handle", "28 pulls and knobs that screw on, at your holes' spacing.", "make-handle.jpg"),
         ]),
         new("Parts", [
-            new(GeneratorKind.Fasteners, "Bolts and nuts", "Metric bolts, nuts and washers, M3 to M20.", "make-bolts.jpg"),
+            new(GeneratorKind.Fasteners, "Bolts and nuts", "Metric bolts, nuts and washers, M3 to M20, with five kinds of head.", "make-bolts.jpg"),
             new(GeneratorKind.Gear, "Gears", "Straight, helical or herringbone teeth, and a gear that meshes.", "make-gear.jpg"),
+            new(GeneratorKind.Bearing, "Bearing", "A roller bearing that prints in one piece, ready to turn.", "make-bearing.jpg"),
         ]),
         new("Maps", [
             new(GeneratorKind.City, "City map", "Any address in up to four colors: buildings, streets, water and green.", "make-city.jpg"),
@@ -51,9 +54,10 @@ public partial class MakeWindow : Window
         ]),
         new("Photos", [
             new(GeneratorKind.Painting, "Filament painting", "A photo in thin layers of color, printed flat from 2 to 4 filaments.", "make-painting.jpg"),
-            new(GeneratorKind.Lithophane, "Lithophane", "A photo as a thin panel that glows when you hold it to a lamp.", "make-light.jpg"),
+            new(GeneratorKind.Lithophane, "Lithophane", "A photo that glows with light behind it: a panel, a lamp shade, a heart or a circle.", "make-light.jpg"),
             new(GeneratorKind.ColorPhoto, "Color photo", "A photo in full color on a flat panel, from white, cyan, magenta and yellow.", "make-colorphoto.jpg"),
             new(GeneratorKind.ColorLithophane, "Color lithophane", "A lithophane in full color that glows with a light behind it.", "make-colorlitho.jpg"),
+            new(GeneratorKind.PhotoWall, "Photo wall", "A photo in big dots, on tiles that lock together on your wall.", "make-photowall.jpg"),
             .. FeatureSwitch.PhotoToModel ? new Make[] { new(GeneratorKind.Photo, "Photo to model", "A model of a photo, changed the way you ask.", "make-photo.jpg") } : [],
         ]),
     ];

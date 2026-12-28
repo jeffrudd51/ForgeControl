@@ -17,8 +17,8 @@ public partial class ToolsView : UserControl
         InitializeComponent();
         if (FeatureSwitch.MakeSomething) MakeGallery.Fill(MakeGroups, () => Window.GetWindow(this));
         else MakeSection.Visibility = Visibility.Collapsed;
-        // As many tool columns as fit (about 300 px each), up to all five in one row.
-        SizeChanged += (_, e) => ToolGrid.Columns = Math.Clamp((int)((e.NewSize.Width - 48) / 280), 1, 5);
+        // As many tool columns as fit (280 px each and a 16 px gap), up to all five in one row.
+        SizeChanged += (_, e) => ToolGrid.Columns = Math.Clamp((int)((e.NewSize.Width - 48 + 16) / 296), 1, 5);
         Calibration.Changed += () => Dispatcher.BeginInvoke(Reload);
         Loaded += (_, _) => Reload();
     }

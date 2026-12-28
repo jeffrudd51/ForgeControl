@@ -84,6 +84,25 @@ public static class GcodeRemap
         return dst;
     }
 
+    /// <summary>The sliced tools a gcode file picks up (its T lines).</summary>
+    public static HashSet<int> ToolsUsed(string gcode) =>
+        File.ReadLines(gcode).Where(l => l.Length > 1 && l[0] is 'T' or ' ' or '\t').Select(l => ToolLine.Match(l)).Where(m => m.Success)
+            .Select(m => int.Parse(m.Groups[2].Value)).ToHashSet();
+
+    /// <summary>
+    /// A one-filament test, copied so it prints on this head, whichever tool it was sliced for. The slicer sets a test up in
+    /// the head's own slot, an older one in the first, and it can be moved by hand: the file itself says which it was.
+    /// </summary>
+    public static void OnHead(string src, string dst, int head, int heads = 4)
+    {
+        var used = ToolsUsed(src);
+        if (used.Count != 1)
+            throw new InvalidOperationException(used.Count == 0 ? "The test doesn't say which toolhead it prints with. Set it up again."
+                : $"The test uses more than one toolhead ({string.Join(", ", used.Order().Select(t => "T" + t))}). Set it up again.");
+        if (Permutation(new Dictionary<int, int> { [used.First()] = head }, heads) is { } perm) Apply(src, dst, perm, heads);
+        else File.Copy(src, dst, true);
+    }
+
     /// <summary>Writes <paramref name="dst"/>: the gcode with each sliced tool t printed on head perm[t].
     /// Returns the sliced tools the gcode selects (its T lines).
     /// <paramref name="padShortLists"/> gives a 1–3 colour slice's short per-filament lists one entry per head, so the

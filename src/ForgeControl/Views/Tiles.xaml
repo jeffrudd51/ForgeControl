@@ -23,7 +23,7 @@
     <!-- A tool: icon on the left, name and one line beside it. It stretches to its column's width. -->
     <Style x:Key="ToolTile" TargetType="Button">
         <Setter Property="Height" Value="88"/>
-        <Setter Property="Margin" Value="0,0,-1,-1"/>
+        <Setter Property="Margin" Value="0,0,16,16"/>
         <Setter Property="Padding" Value="18,14"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>

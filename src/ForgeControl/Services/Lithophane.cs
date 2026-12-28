@@ -44,9 +44,12 @@ public static class Lithophane
     }
 
     /// <summary>A small PNG of the photo the right way up and turned, for the window's picture.</summary>
-    public static byte[] PreviewPng(string photo, int turn, int most = 720) => TextMesh.OnSta(() =>
+    public static byte[] PreviewPng(string photo, int turn, int most = 720) => Png(LoadTurned(photo, turn), most);
+
+    /// <summary>A picture as a PNG, no bigger than this on its longest side.</summary>
+    internal static byte[] Png(Picture pic, int most = 1200) => TextMesh.OnSta(() =>
     {
-        var bmp = Bitmap(LoadTurned(photo, turn));
+        var bmp = Bitmap(pic);
         var scale = Math.Min(1.0, most / (double)Math.Max(bmp.PixelWidth, bmp.PixelHeight));
         BitmapSource small = scale < 1 ? new TransformedBitmap(bmp, new ScaleTransform(scale, scale)) : bmp;
         var enc = new PngBitmapEncoder();
@@ -280,7 +283,7 @@ public static class Lithophane
     }
 
     /// <summary>The panel's thickness at a point (u across, v up, both 0 to 1): dark is thick.</summary>
-    static double Thickness(Picture pic, double u, double v, double minMm, double maxMm)
+    internal static double Thickness(Picture pic, double u, double v, double minMm, double maxMm)
     {
         var col = Math.Clamp((int)(u * pic.Width), 0, pic.Width - 1);
         var row = Math.Clamp((int)((1 - v) * pic.Height), 0, pic.Height - 1);
@@ -293,7 +296,7 @@ public static class Lithophane
     /// The picture averaged down to one colour per cell of the panel. A 4000-pixel photo on a 0.5 mm grid would
     /// otherwise read one pixel in thirteen, and the noise between them prints as a grainy surface.
     /// </summary>
-    static Picture Fit(Picture pic, int cols, int rows)
+    internal static Picture Fit(Picture pic, int cols, int rows)
     {
         var dst = new byte[cols * rows * 4];
         for (var r = 0; r < rows; r++)

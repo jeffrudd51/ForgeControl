@@ -138,6 +138,12 @@ public sealed class AppSettings
     /// <summary>Filament price per kg for spools without a price of their own (Spools tab).</summary>
     public double FilamentPricePerKg { get; set; } = 20;
 
+    /// <summary>The price of a kilowatt-hour, for the electricity in Stats; 0 while it isn't set.</summary>
+    public double PowerPricePerKwh { get; set; }
+
+    /// <summary>For each ACE that dried for over a day: when that run began, so it's only said once (see DryerWatch).</summary>
+    public Dictionary<string, DateTime> LongDrying { get; set; } = new();
+
     /// <summary>The folder last imported with Import → A folder… (the picker starts there).</summary>
     public string? LastImportFolder { get; set; }
 

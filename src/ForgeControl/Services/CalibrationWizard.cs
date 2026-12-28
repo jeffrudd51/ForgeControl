@@ -117,14 +117,18 @@ public static class CalibrationWizard
     static int Round5Down(int t) => (int)Math.Floor(t / 5.0) * 5;
     static int Round5Up(int t) => (int)Math.Ceiling(t / 5.0) * 5;
 
-    /// <summary>The message the Slicer tab's slicer takes: it picks the presets and sets up its own test.</summary>
-    public static string Message(SlicerTest t, string printer, string process, string filament) =>
+    /// <summary>
+    /// The message the Slicer tab's slicer takes: it picks the presets and sets up its own test in this toolhead's
+    /// filament slot. The other slots keep what they have.
+    /// </summary>
+    public static string Message(SlicerTest t, string printer, string process, string filament, int head) =>
         string.Join("\n",
             "calib",
             "mode=" + t.Mode,
             "printer=" + OneLine(printer),
             "process=" + OneLine(process),
             "filament=" + OneLine(filament),
+            "slot=" + head.ToString(Inv),
             "start=" + t.Start.ToString("0.####", Inv),
             "end=" + t.End.ToString("0.####", Inv),
             "step=" + t.Step.ToString("0.####", Inv));

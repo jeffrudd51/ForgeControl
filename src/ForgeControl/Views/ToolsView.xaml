@@ -17,7 +17,7 @@
             <TextBlock Text="Dial it in" Style="{StaticResource PageHead}" Margin="0,-4,0,14"/>
 
             <!-- The tools stretch across the tab: as many columns as fit, up to all five in one row. -->
-            <UniformGrid x:Name="ToolGrid" Columns="5">
+            <UniformGrid x:Name="ToolGrid" Columns="5" Margin="0,0,-16,-16">
                 <Button Style="{StaticResource ToolTile}" Click="Wizard_Click" AutomationProperties.Name="Filament calibration">
                     <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Filament calibration" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>

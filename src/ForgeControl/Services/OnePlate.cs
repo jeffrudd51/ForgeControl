@@ -178,6 +178,98 @@ public static class OnePlate
     internal static (double W, double D, bool MayTurn) TowerSize(double width, double brim, bool ribs, int attempt) =>
         ((ribs ? Math.Max(width, 50) : width) + 2 * brim, 40 + 20 * attempt + 2 * brim, false);
 
+    /// <summary>
+    /// Deals three or more objects that don't all fit on one plate with the prime tower over as many plates as it takes, each
+    /// with room for its own tower: the slicer fills a plate first and only then finds the tower has no place. False, with
+    /// nothing changed, when they do fit, when there is no tower, or when one doesn't fit even by itself.
+    /// </summary>
+    public static bool Spread(string project, JsonObject machine)
+    {
+        var bed = ProjectConverter.Bed(machine["printable_area"]) ?? (0, 0, 270, 270);
+        JsonObject cfg;
+        string model, settings;
+        var objects = new List<(string Id, double X0, double Y0, double X1, double Y1)>();
+        using (var zip = ZipFile.OpenRead(project))
+        {
+            cfg = ProjectConverter.ReadJson(zip, "Metadata/project_settings.config") ?? new JsonObject();
+            model = ProjectConverter.ReadText(zip, "3D/3dmodel.model") ?? "";
+            settings = ProjectConverter.ReadText(zip, "Metadata/model_settings.config") ?? "";
+            var count = Math.Max(1, Regex.Matches(settings, "<plate>").Count);
+            for (var p = 0; p < count; p++)
+            {
+                var (cx, cy) = ProjectConverter.PlateCorner(p, count, bed);
+                objects.AddRange(ProjectConverter.PlateObjects(zip, p, bed).Select(o => (o.Id, o.X0 + cx - bed.X, o.Y0 + cy - bed.Y, o.X1 + cx - bed.X, o.Y1 + cy - bed.Y)));
+            }
+        }
+        if (objects.Count < 3 || objects.Select(o => o.Id).Distinct().Count() != objects.Count) return false;
+        if (ProjectConverter.Arr(cfg["filament_settings_id"]).Count < 2 || ProjectConverter.Arr(cfg["enable_prime_tower"]).FirstOrDefault() == "0") return false;
+        double Num(string key, double fallback) => ProjectConverter.Arr(cfg[key]).FirstOrDefault() is { } s
+            && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : fallback;
+        var brim = Num("prime_tower_brim_width", 3);
+        var tower = TowerSize(Num("prime_tower_width", 35), brim, ProjectConverter.Arr(cfg["wipe_tower_wall_type"]).FirstOrDefault() == "rib", 1);
+
+        List<Spot>? Lay(IEnumerable<int> which) => Pack(bed.W, bed.D, [.. which.Select(i => (objects[i].X1 - objects[i].X0, objects[i].Y1 - objects[i].Y0, false)), tower]);
+        var left = Enumerable.Range(0, objects.Count).ToList();
+        if (Lay(left) != null) return false;
+        var plates = new List<(List<int> On, List<Spot> Spots)>();
+        while (left.Count > 0)
+        {
+            var on = new List<int>();
+            List<Spot>? spots = null;
+            foreach (var i in left)
+                if (Lay(on.Append(i)) is { } with) { on.Add(i); spots = with; }
+            if (spots == null) return false;
+            plates.Add((on, spots));
+            left.RemoveAll(on.Contains);
+        }
+
+        static string F(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+        var moves = new Dictionary<string, (double Dx, double Dy)>();
+        for (var p = 0; p < plates.Count; p++)
+        {
+            var (cx, cy) = ProjectConverter.PlateCorner(p, plates.Count, bed);
+            for (var k = 0; k < plates[p].On.Count; k++)
+            {
+                var o = objects[plates[p].On[k]];
+                moves[o.Id] = (cx + plates[p].Spots[k].X - o.X0, cy + plates[p].Spots[k].Y - o.Y0);
+            }
+        }
+        model = Regex.Replace(model, @"<item\b[^>]*>", item =>
+        {
+            var t = Regex.Match(item.Value, @"transform=""([^""]+)""");
+            if (!t.Success || !moves.TryGetValue(Regex.Match(item.Value, @"objectid=""(\d+)""").Groups[1].Value, out var by)) return item.Value;
+            var m = t.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+            if (m.Length != 12) return item.Value;
+            (m[9], m[10]) = (m[9] + by.Dx, m[10] + by.Dy);
+            return item.Value.Replace(t.Value, $"transform=\"{string.Join(' ', m.Select(F))}\"");
+        });
+
+        var doc = XDocument.Parse(settings);
+        var old = doc.Root!.Elements("plate").ToList();
+        var instances = old.SelectMany(p => p.Elements("model_instance")).ToList();
+        string IdOf(XElement i) => i.Elements("metadata").FirstOrDefault(m => m.Attribute("key")?.Value == "object_id")?.Attribute("value")?.Value ?? "";
+        if (old.Count == 0 || moves.Keys.Any(id => instances.Count(i => IdOf(i) == id) != 1)) return false;
+        static XElement Meta(string key, string value) => new("metadata", new XAttribute("key", key), new XAttribute("value", value));
+        foreach (var i in instances) i.Remove();
+        while (old.Count < plates.Count)
+        {
+            var extra = new XElement("plate", Meta("plater_id", $"{old.Count + 1}"), Meta("plater_name", ""), Meta("locked", "false"));
+            old[^1].AddAfterSelf(extra);
+            old.Add(extra);
+        }
+        for (var p = old.Count - 1; p >= plates.Count; p--) old[p].Remove();
+        for (var p = 0; p < plates.Count; p++) old[p].Add(plates[p].On.Select(i => instances.First(x => IdOf(x) == objects[i].Id)));
+
+        JsonArray PerPlate(Func<Spot, double> at) => new(plates.Select(p => (JsonNode?)JsonValue.Create(F(at(p.Spots[^1])))).ToArray());
+        cfg["wipe_tower_x"] = PerPlate(s => bed.X + s.X + brim);
+        cfg["wipe_tower_y"] = PerPlate(s => bed.Y + s.Y + brim);
+        ProjectConverter.ReplaceEntry(project, "3D/3dmodel.model", Encoding.UTF8.GetBytes(model));
+        ProjectConverter.ReplaceEntry(project, "Metadata/model_settings.config", Encoding.UTF8.GetBytes(doc.Declaration + "\n" + doc));
+        ProjectConverter.ReplaceEntry(project, "Metadata/project_settings.config",
+            Encoding.UTF8.GetBytes(cfg.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        return true;
+    }
+
     static IEnumerable<string> ObjectIds(XElement plate) => plate.Elements("model_instance").SelectMany(i => i.Elements("metadata"))
         .Where(m => m.Attribute("key")?.Value == "object_id").Select(m => m.Attribute("value")?.Value ?? "");
 

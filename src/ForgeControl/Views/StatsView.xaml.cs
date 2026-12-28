@@ -30,6 +30,7 @@ public partial class StatsView : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, _) => Tiles.Columns = ActualWidth < 760 ? 2 : 4;   // 4 across, 2 when narrow
+        ShowPowerPrice();
     }
 
     static IEnumerable<PrinterViewModel> AllPrinters => ((App)Application.Current).Printers;
@@ -423,8 +424,34 @@ public partial class StatsView : UserControl
 
     // ---- per printer ------------------------------------------------------------------------
 
+    /// <summary>For a test: the page with this history on it.</summary>
+    internal void Show(List<string> printers, List<StatJob> jobs) { (_printers, _jobs) = (printers, jobs); RenderTiles(); RenderPrinterTable(); }
+
+    void ShowPowerPrice() => PowerPriceBox.Text = App.Settings.PowerPricePerKwh is > 0 and var v ? v.ToString("0.####") : "";
+
+    void PowerPrice_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter) PowerPrice_Changed(sender, e);
+    }
+
+    void PowerPrice_Changed(object sender, RoutedEventArgs e)
+    {
+        if (PowerUse.ParsePrice(PowerPriceBox.Text) is { } v && Math.Abs(v - App.Settings.PowerPricePerKwh) > 1e-6)
+        {
+            App.Settings.PowerPricePerKwh = v;
+            App.Settings.Save();
+            RenderPrinterTable();
+        }
+        ShowPowerPrice();
+    }
+
     void RenderPrinterTable()
     {
+        var price = App.Settings.PowerPricePerKwh;
+        string Power(double seconds) => PowerUse.KwhText(PowerUse.Kwh(seconds)) + (PowerUse.Cost(seconds, price) is { } cost ? $" · {Costing.Money(cost)}" : "");
+        var all = _jobs.Sum(j => j.PrintSeconds);
+        PowerNote.Text = $"The printing took about {Power(all)}, counted at {PowerUse.PrintingWatts:0} W: Snapmaker's figure for a U1 while it prints. The ACEs' dryers aren't in it."
+            + (price > 0 ? "" : " Fill in your price to see the cost, here and for each print in the Journal.");
         var rows = _printers.Select((name, i) =>
         {
             var js = _jobs.Where(j => j.Printer == name).ToList();
@@ -437,6 +464,7 @@ public partial class StatsView : UserControl
                 name, js.Count.ToString("N0"), $"{js.Sum(j => j.PrintSeconds) / 3600:N0} h",
                 grams >= 1000 ? $"{grams / 1000:0.0} kg" : $"{grams:0} g",
                 Costing.Money(grams * Costing.AveragePerGram),
+                PowerUse.Cost(js.Sum(j => j.PrintSeconds), price) is { } power ? Costing.Money(power) : PowerUse.KwhText(PowerUse.Kwh(js.Sum(j => j.PrintSeconds))),
                 ended > 0 ? $"{100.0 * fin / ended:0}%" : "—",
                 js.Count(j => j.Outcome == StatOutcome.Cancelled).ToString(), js.Count(j => j.Outcome == StatOutcome.Failed).ToString(),
                 longest > 0 ? Fmt.Duration(longest) : "—",
@@ -444,7 +472,7 @@ public partial class StatsView : UserControl
             };
         }).ToList();
         PrinterTable.Children.Clear();
-        PrinterTable.Children.Add(Table(["Printer", "Prints", "Hours", "Filament", "Cost", "Finished", "Cancelled", "Failed", "Longest", "Last print"],
+        PrinterTable.Children.Add(Table(["Printer", "Prints", "Hours", "Filament", "Cost", "Electricity", "Finished", "Cancelled", "Failed", "Longest", "Last print"],
                                         rows, numericFrom: 1, dots: true));
     }
 

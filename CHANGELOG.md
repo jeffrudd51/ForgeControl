@@ -3,6 +3,30 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.91: Photo Walls, Ornaments and Electricity Costs
+
+### Highlights
+
+- **Photo walls.** Make something turns a photo into dots on tiles that lock together, in up to three colors, as big
+  as you like.
+- **Ornaments, clickers and bearings.** Seven ornament shapes with a name on them, a pocket clicker with your letters
+  on its buttons (it needs keyboard switches), and roller bearings that print in one piece.
+- **Lithophanes in new shapes.** Pick a curved panel, a lamp shade, a heart or a circle under Shape in Lithophane.
+- **What the electricity costs.** Fill in your price per kWh under By printer in Stats, and see about what each
+  printer used, and each print in the Journal.
+
+### Changes and fixes
+
+- **The slicer matches.** The Slicer tab's dark colors are now the same as the rest of ForgeControl.
+- **More bolts and nuts.** Socket, flat, button and thumb heads, and flanged, square and hand-turned nuts.
+- **Drying that never stops.** Alerts tells you once when an ACE has been drying for a day, and suggests a stop
+  point it can reach.
+- **Fixed:** the calibration wizard sets its test up in the filament slot of the toolhead you picked, prints it there, and
+  leaves the other slots as they are.
+- **Fixed:** words in some of the slicer's windows are now easy to read in the dark look.
+- **Fixed:** the buttons under Dial it in on the Tools tab light up on all four sides, and stand apart like the tiles
+  below them.
+
 ## 0.1.0-alpha.90: Tidier Printer Cards
 
 ### Changes and fixes

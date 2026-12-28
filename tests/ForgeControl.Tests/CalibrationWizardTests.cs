@@ -155,9 +155,9 @@ public class CalibrationWizardTests
     [Fact]
     public void The_message_names_the_presets_and_the_range_in_plain_numbers()
     {
-        var m = CalibrationWizard.Message(new SlicerTest("pa_pattern", 0, 0.08, 0.008), "Garage (0.4 nozzle)", "0.20 Standard @Snapmaker U1 (0.4 nozzle)", "Sunlu PLA Silk");
+        var m = CalibrationWizard.Message(new SlicerTest("pa_pattern", 0, 0.08, 0.008), "Garage (0.4 nozzle)", "0.20 Standard @Snapmaker U1 (0.4 nozzle)", "Sunlu PLA Silk", 1);
         Assert.Equal("calib\nmode=pa_pattern\nprinter=Garage (0.4 nozzle)\nprocess=0.20 Standard @Snapmaker U1 (0.4 nozzle)\n" +
-                     "filament=Sunlu PLA Silk\nstart=0\nend=0.08\nstep=0.008", m);
+                     "filament=Sunlu PLA Silk\nslot=1\nstart=0\nend=0.08\nstep=0.008", m);
     }
 
     [Fact]

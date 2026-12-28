@@ -77,6 +77,20 @@ public class NewMakersLiveTests
     [InlineData("box-latch")]
     [InlineData("box-slide")]
     [InlineData("tray-rows")]
+    [InlineData("photowall")]
+    [InlineData("photowall-120")]
+    [InlineData("clicker")]
+    [InlineData("ornament")]
+    [InlineData("ornament-flake")]
+    [InlineData("bearing-608")]
+    [InlineData("bearing-turntable")]
+    [InlineData("shape-curved")]
+    [InlineData("shape-lamp")]
+    [InlineData("shape-heart")]
+    [InlineData("shape-round")]
+    [InlineData("bolts-socket")]
+    [InlineData("bolts-flat")]
+    [InlineData("bolts-thumb")]
     public async Task It_slices(string what)
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
@@ -137,6 +151,17 @@ public class NewMakersLiveTests
             "box-latch" => Generators.Box(60, 40, 30, "Bits", font, false, true, true, 3, 2),
             "box-slide" => Generators.SlidingBox(60, 40, 30, "Bits", font, false, 2, 1),
             "tray-rows" => Organizers.Tray(Organizers.Plan(200, 150), 40, Organizers.Rows("1x2, 4, 2"), false),
+            "photowall" => PhotoWall.Tiles(PhotoWall.Work(MoreMakesTests.Sunset(), Wall(80, 3, 2)), Wall(80, 3, 2)),
+            "photowall-120" => PhotoWall.Tiles(PhotoWall.Work(MoreMakesTests.Sunset(), Wall(120, 2, 2)), Wall(120, 2, 2)),
+            "clicker" => Clickers.Make(new("FC", 2)),
+            "ornament" => Ornaments.Make(new("tree", "Emma", "2026", "Segoe Script")).Parts,
+            "ornament-flake" => Ornaments.Make(new("snowflake", "Noah")).Parts,
+            "bearing-608" => Bearings.Make(Bearings.Sizes[0], 0.2),
+            "bearing-turntable" => Bearings.Make(Bearings.Sizes[^1], 0.2),
+            _ when what.StartsWith("shape-") => LithophaneShapes.Make(MoreMakesTests.Sunset(), new LithophaneShapes.Spec(what[6..], 90, 100, 0.8, 3)),
+            "bolts-socket" => Mechanical.Fasteners("set", "M8", 30, 0.2, 2, "socket", "flange"),
+            "bolts-flat" => Mechanical.Fasteners("set", "M8", 30, 0.2, 1, "flat", "square"),
+            "bolts-thumb" => Mechanical.Fasteners("set", "M8", 30, 0.2, 1, "thumb", "wing"),
             "holder" => Lithophane.Make((LivePainting(work), Path.Combine(work, "painting-photo.png")).Item2, 185, 0.8, 3, true, holder: true),
             "terrain" => Terrain.Make(Terrain.FromSavedTiles(Env("FORGECONTROL_MAKE_TERRAIN")!, at[0], at[1], at[2], "Terrain"),
                                       new(150, at[2], 1.4, false, "FORGE", font, Terrain.SecondColor.Contours, ContourEvery: 100)),
@@ -149,6 +174,7 @@ public class NewMakersLiveTests
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.2"; }
             : what is "puzzle-color" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho")) ColorPhoto.BacklitProcess(p); else ColorPhoto.FrontlitProcess(p); }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
+            : what.StartsWith("photowall") ? PhotoWall.Process : what.StartsWith("shape-") ? Generators.LithophaneProcess
             : what == "holder" ? Generators.LithophaneProcess : what == "vase-thin" ? Vases.SpiralProcess : what is "hook" or "bracket" ? WallHooks.StrongProcess : null,
             null, CancellationToken.None, workRoot: work, nozzles: Env("FORGECONTROL_CONVERT_HF") != null ? Enumerable.Repeat<Nozzle?>(new Nozzle(0.4, true), 4).ToList() : null,
             afterJoin: what == "painting" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.12, 0.2)
@@ -166,7 +192,8 @@ public class NewMakersLiveTests
             Assert.Empty(print.LeftOut);
             Assert.All(parts, p => Assert.Contains("printing object " + p.Name, gcode));
         }
-        if (NewKinds.Contains(what)) Assert.Empty(print.LeftOut);
+        if (what == "photowall-120") Assert.Single(print.LeftOut);      // four of these and the prime tower are too much for one plate
+        else if (NewKinds.Contains(what)) Assert.Empty(print.LeftOut);
         if (what == "vase-thin") Assert.Contains("; spiral_mode = 1", gcode);
         if (what == "painting")
         {
@@ -179,7 +206,11 @@ public class NewMakersLiveTests
         Assert.DoesNotContain("; enable_support = 1", gcode);   // none of them needs supports
     }
 
-    static readonly string[] NewKinds = ["logo", "logo-screws", "keyring-heart", "namesign", "cookie", "toolbin", "vase", "vase-thin", "planter", "hook", "bracket", "box-latch", "box-slide", "tray-rows"];
+    static readonly string[] NewKinds = ["logo", "logo-screws", "keyring-heart", "namesign", "cookie", "toolbin", "vase", "vase-thin", "planter", "hook", "bracket", "box-latch", "box-slide", "tray-rows",
+        "photowall", "photowall-120", "clicker", "ornament", "ornament-flake", "bearing-608", "bearing-turntable", "shape-curved", "shape-lamp", "shape-heart", "shape-round", "bolts-socket", "bolts-flat", "bolts-thumb"];
+
+    static PhotoWall.Spec Wall(double tile, int across, int down) => new(tile, across, down, 4,
+        [System.Windows.Media.Colors.White, System.Windows.Media.Colors.Black, System.Windows.Media.Colors.OrangeRed, System.Windows.Media.Colors.RoyalBlue]);
 
     /// <summary>The rainbow as a 12-piece jigsaw puzzle with its tray, in color or as a lithophane.</summary>
     static List<GeneratedPart> LivePuzzle(string work, bool color)

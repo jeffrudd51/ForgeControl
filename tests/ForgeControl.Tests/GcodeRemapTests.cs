@@ -27,6 +27,37 @@ public class GcodeRemapTests
     public void A_head_the_printer_lacks_is_refused() =>
         Assert.Throws<InvalidOperationException>(() => GcodeRemap.Permutation(new Dictionary<int, int> { [0] = 4 }));
 
+    [Theory]
+    [InlineData(0, 0)] [InlineData(0, 1)] [InlineData(0, 2)] [InlineData(0, 3)]
+    [InlineData(1, 1)] [InlineData(2, 2)] [InlineData(3, 3)] [InlineData(2, 0)] [InlineData(1, 3)]
+    public void A_test_prints_on_the_picked_head_whichever_it_was_sliced_for(int sliced, int head)
+    {
+        var src = Path.GetTempFileName();
+        var dst = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(src, new[] { $"; filament: {sliced + 1}", $"T{sliced}", $"M104 S240 T{sliced}", $"SM_PRINT_AUTO_FEED EXTRUDER={sliced}", "G1 X1 Y2 E.1" });
+            GcodeRemap.OnHead(src, dst, head);
+            Assert.Equal(new[] { $"; filament: {head + 1}", $"T{head}", $"M104 S240 T{head}", $"SM_PRINT_AUTO_FEED EXTRUDER={head}", "G1 X1 Y2 E.1" }, File.ReadAllLines(dst));
+        }
+        finally { File.Delete(src); File.Delete(dst); }
+    }
+
+    [Theory]
+    [InlineData("T0\nT2\n")]
+    [InlineData("G28\n")]
+    public void A_test_on_two_heads_or_none_isnt_guessed_at(string gcode)
+    {
+        var src = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(src, gcode);
+            Assert.Throws<InvalidOperationException>(() => GcodeRemap.OnHead(src, src + ".out", 1));
+            Assert.False(File.Exists(src + ".out"));
+        }
+        finally { File.Delete(src); }
+    }
+
     [Fact]
     public void Apply_renumbers_tools_temperatures_and_filament_lists_but_not_moves()
     {
