@@ -633,7 +633,7 @@ public sealed class PlateRuns
                     Path.GetRelativePath(project.Folder, project.PlateThumbnail(p.Plate)), p.Order, p.Started, p.Status == "queued" ? p.StartAt : null));
             }
         }
-        return items.OrderBy(i => i.Status == "printing" ? 0 : 1).ThenBy(i => i.Order).ToList();
+        return items.OrderBy(i => i.Status == "printing" ? 0 : 1).ThenBy(i => i.StartAt == null).ThenBy(i => i.Order).ToList();
     }
 
     /// <summary>What every waiting plate, and the rest of the printing ones, still needs of each filament (the shopping list).</summary>
@@ -666,18 +666,22 @@ public sealed class PlateRuns
         return (run, rp);
     }
 
-    /// <summary>Moves a plate one place up (-1) or down (+1) among the plates waiting for the same printer (or the same pool).</summary>
+    /// <summary>
+    /// Moves a plate one place up (-1) or down (+1) among the plates waiting for the same printer (or the same pool).
+    /// A plate with a start time is always first (<see cref="NextFor"/>), so nothing passes it.
+    /// </summary>
     public void MoveInQueue(string folder, int plate, int delta)
     {
         var (run, rp) = Find(folder, plate);
         // A printer's queue spans projects; a project's pool ("any free printer") is its own list.
         var group = _runs.Where(r => rp.For != null || r == run)
                          .SelectMany(r => r.Plates.Where(p => p.Status == "queued" && p.For == rp.For).Select(p => (Run: r, Plate: p)))
-                         .OrderBy(x => x.Plate.Order).ToList();
+                         .OrderBy(x => x.Plate.StartAt == null).ThenBy(x => x.Plate.Order).ToList();
         var i = group.FindIndex(x => x.Plate == rp);
         var j = i + Math.Sign(delta);
         if (i < 0 || j < 0 || j >= group.Count) return;
         var other = group[j];
+        if (rp.StartAt != null || other.Plate.StartAt != null) return;   // a plate with a start time stays first
         (rp.Order, other.Plate.Order) = (other.Plate.Order, rp.Order);
         if (rp.Order == other.Plate.Order) rp.Order += Math.Sign(delta) * 0.5;
         Save(run);

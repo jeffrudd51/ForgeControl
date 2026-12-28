@@ -114,6 +114,35 @@ public class StartLaterAndBedDryTests : IDisposable
         finally { await p.Moonraker.DisposeAsync(); }
     }
 
+    [Fact]
+    public async Task A_timed_plate_is_first_everywhere_and_nothing_passes_it()
+    {
+        using var u1 = new PretendU1();
+        var p = await u1.ConnectAsync();
+        try
+        {
+            var (runs, _) = await QueuedAsync(p);
+            foreach (var name in new[] { "Cat", "Dog" })
+                runs.Enqueue(ProjectStore.CreateFromPlates(Path.Combine(_dir, "lib"), name, PlateImporter.Read([Path.Combine(_dir, "a.gcode")]), [], ""), 0, p.Name, null);
+            string Names() => string.Join(" ", runs.Snapshot().Select(i => i.Project));
+            void Move(string name, int by) => runs.MoveInQueue(runs.Snapshot().Single(i => i.Project == name).Folder, 0, by);
+            Assert.Equal("Bunny Cat Dog", Names());
+
+            var dog = runs.Snapshot()[2].Folder;
+            runs.SetStart(dog, 0, DateTime.Now.AddHours(1));   // the last one gets the time
+            Assert.Equal("Dog Bunny Cat", Names());
+            Assert.Contains("Dog", p.NextUpText);
+            Move("Dog", +1);
+            Move("Bunny", -1);
+            Assert.Equal("Dog Bunny Cat", Names());
+            Move("Cat", -1);                                   // the others still change places
+            Assert.Equal("Dog Cat Bunny", Names());
+            runs.SetStart(dog, 0, null);                       // no time any more: back to its own place
+            Assert.Equal("Cat Bunny Dog", Names());
+        }
+        finally { await p.Moonraker.DisposeAsync(); }
+    }
+
     static BedDry Run(int temp = 50) => new() { Printer = "U1", Temp = temp, Started = Noon, Until = Noon.AddHours(8) };
 
     [Fact]
@@ -162,6 +191,30 @@ public class StartLaterAndBedDryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_client_never_heats_a_bed_from_runs_left_in_its_own_settings()
+    {
+        using var u1 = new PretendU1();
+        var p = await u1.ConnectAsync();
+        var (role, key) = (App.Settings.Role, App.Settings.HubKey);
+        try
+        {
+            App.Settings.Role = "client";
+            App.Settings.HubKey = "test-key";
+            App.Settings.BedDries.Add(new BedDry { Printer = "U1", Temp = 50, Started = DateTime.Now.AddMinutes(-5), Until = DateTime.Now.AddHours(2) });
+            var dryer = new BedDryer(new ObservableCollection<PrinterViewModel> { p });
+            await dryer.TickAsync(DateTime.Now);
+            Assert.Empty(u1.Gcode);   // the server runs the drying; a client leaves the bed alone
+        }
+        finally
+        {
+            App.Settings.Role = role;
+            App.Settings.HubKey = key;
+            App.Settings.BedDries.Clear();
+            await p.Moonraker.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public void The_popup_waits_for_the_bed_to_be_clear() => PrinterCardUiTests.UiHost.Run(() =>
     {
         DateTime? set = null;
@@ -201,6 +254,29 @@ public class StartLaterAndBedDryTests : IDisposable
         Assert.Equal(("Stop drying", Visibility.Collapsed), ((string)w.BedGo.Content, w.BedSetup.Visibility));
         w.Close();
         Shot(new PrinterCard { DataContext = p, Width = 560 }, "card-dry.png", 580, 900);
+    });
+
+    [Fact]
+    public void An_idle_printer_says_ready_in_small_letters_and_a_waiting_plate_in_big_ones() => PrinterCardUiTests.UiHost.Run(() =>
+    {
+        var p = new PrinterViewModel(new PrinterConfig { Name = "U1", Host = "10.0.0.51" });
+        p.Moonraker.InjectForTests(LinkState.Online, new Dictionary<string, JsonObject> { ["print_stats"] = new() { ["state"] = "standby" } }, ["print_stats"], null);
+        p.RefreshForTests();
+        foreach (var (width, small, big) in new[] { (560, 23.0, 38.0), (420, 19.0, 26.0) })
+        {
+            p.SetNextUp(null, null, null);
+            p.RefreshForTests();
+            var card = new PrinterCard { DataContext = p, Width = width };
+            for (var i = 0; i < 2; i++) { card.Measure(new Size(width, 900)); card.Arrange(new Rect(0, 0, width, 900)); card.UpdateLayout(); }
+            Assert.Equal(("Ready for the next print", small), (card.HeadlineText.Text, card.HeadlineText.FontSize));
+            p.SetNextUp("Next: Bunny. Clear the bed, then start it.", () => { }, () => { });
+            p.RefreshForTests();
+            card.UpdateLayout();
+            Assert.Equal(("Clear the bed", big), (card.HeadlineText.Text, card.HeadlineText.FontSize));
+        }
+        p.SetNextUp(null, null, null);
+        p.RefreshForTests();
+        Shot(new PrinterCard { DataContext = p, Width = 560 }, "card-ready.png", 580, 700);
     });
 
     static void Shot(FrameworkElement e, string name, int w, int h)

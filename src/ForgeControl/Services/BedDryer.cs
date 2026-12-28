@@ -94,6 +94,8 @@ public sealed class BedDryer
 
     internal async Task TickAsync(DateTime now)
     {
+        // Runs from when this PC was the server: the server dries now. The clock goes on, in case this PC is the server again.
+        if (App.Settings.IsClient) return;
         foreach (var run in Runs.ToList())
         {
             var p = _printers.FirstOrDefault(x => x.Name == run.Printer);

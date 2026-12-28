@@ -169,7 +169,19 @@
                     <TextBlock Text="{Binding NextDetail}" Style="{StaticResource Caption}" FontSize="14" Margin="0,1,0,0"
                                Visibility="{Binding NextDetail, Converter={StaticResource TextToVis}}"/>
                     <TextBlock x:Name="HeadlineText" Text="{Binding Headline}" FontWeight="SemiBold" FontStretch="Condensed" TextWrapping="Wrap"
-                               FontSize="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:38:26}" Margin="0,4,0,4" Visibility="{Binding Headline, Converter={StaticResource TextToVis}}"/>
+                               Margin="0,4,0,4" Visibility="{Binding Headline, Converter={StaticResource TextToVis}}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontSize" Value="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:38:26}"/>
+                                <Style.Triggers>
+                                    <!-- Nothing to do or wait for: said quietly. -->
+                                    <DataTrigger Binding="{Binding IsReady}" Value="True">
+                                        <Setter Property="FontSize" Value="{Binding ActualWidth, ElementName=Root, Converter={StaticResource WidthToSize}, ConverterParameter=520:23:19}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="{Binding JobLine}" Style="{StaticResource Caption}" FontSize="14" TextWrapping="Wrap" Visibility="{Binding JobLine, Converter={StaticResource TextToVis}}"/>
                     <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource LookBadBrush}" TextWrapping="Wrap" Visibility="{Binding ErrorText, Converter={StaticResource TextToVis}}"/>
                     <DockPanel LastChildFill="True">

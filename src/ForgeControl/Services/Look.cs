@@ -40,6 +40,7 @@ public static class Look
 
     static string _mode = System;
     static ResourceDictionary? _ours;
+    static ResourceDictionary? _flat;   // our keys alone, while Windows' high contrast keeps the theme's own
     static bool _watching;
 
     static Color C(uint rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
@@ -68,13 +69,16 @@ public static class Look
         }
 
         if (_ours != null) app.Resources.MergedDictionaries.Remove(_ours);
-        _ours = null;
+        if (_flat != null) app.Resources.MergedDictionaries.Remove(_flat);
+        _ours = _flat = null;
         IsDark = WantsDark(_mode, WindowsDark());
         if (SystemParameters.HighContrast)
         {
             app.ThemeMode = ThemeMode.System;
-            _ours = null;
-            app.Resources.MergedDictionaries.Add(OwnKeys(new ResourceDictionary()));
+            _flat = OwnKeys(new ResourceDictionary());
+            app.Resources.MergedDictionaries.Add(_flat);
+            foreach (Window w in app.Windows) TitleBar(w);
+            Changed?.Invoke();
             return;
         }
         app.ThemeMode = IsDark ? ThemeMode.Dark : ThemeMode.Light;

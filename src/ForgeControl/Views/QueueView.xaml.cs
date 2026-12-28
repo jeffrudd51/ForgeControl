@@ -150,7 +150,7 @@ public partial class QueueView : UserControl
 
     Border PrinterCard(PrinterViewModel p)
     {
-        var mine = _items.Where(i => i.Status == "queued" && i.For == p.Name).OrderBy(i => i.Order).ToList();
+        var mine = _items.Where(i => i.Status == "queued" && i.For == p.Name).OrderBy(i => i.StartAt == null).ThenBy(i => i.Order).ToList();
         var pools = _items.Where(i => i.Status == "queued" && i.For == null && i.PoolPrinters.Contains(p.Name)).ToList();
         var printing = _items.FirstOrDefault(i => i.Status == "printing" && i.Printer == p.Name);
 
@@ -176,7 +176,8 @@ public partial class QueueView : UserControl
         // Start now: the next plate, when the printer can take it.
         var canStart = p.CanStartPrint && !_busy;
         for (var i = 0; i < mine.Count; i++)
-            panel.Children.Add(Row(mine[i], i + 1, i == 0, i == mine.Count - 1, i == 0 && canStart ? p : null));
+            // A plate with a start time stays first: it doesn't move, and nothing moves above it.
+            panel.Children.Add(Row(mine[i], i + 1, i == 0 || mine[i - 1].StartAt != null, i == mine.Count - 1 || mine[i].StartAt != null, i == 0 && canStart ? p : null));
         if (mine.Count == 0 && pools.Count > 0 && canStart)
         {
             var first = pools.OrderBy(x => x.Order).First();

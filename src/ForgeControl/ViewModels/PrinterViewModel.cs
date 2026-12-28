@@ -341,8 +341,13 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The one thing to know, in big letters: when it's done, or what it waits for.</summary>
     public string Headline { get => _headline; private set => Set(ref _headline, value); }
 
+    bool _isReady;
+    /// <summary>Idle with nothing waiting: the headline doesn't need big letters.</summary>
+    public bool IsReady { get => _isReady; private set => Set(ref _isReady, value); }
+
     void SayHeadline()
     {
+        IsReady = IsOnline && !HasJob && !HasNextUp && JobState is not ("paused" or "error");
         Headline = !IsOnline ? "" : JobState == "paused" ? "Paused" : HasJob ? (EtaText.Length > 0 ? EtaText : "Working out the time")
                  : HasNextUp ? (StartNextCommand == null ? "" : NextUpText.StartsWith("Starts ") ? "Keep the bed clear" : "Clear the bed")
                  : JobState == "error" ? "Stopped with an error" : "Ready for the next print";

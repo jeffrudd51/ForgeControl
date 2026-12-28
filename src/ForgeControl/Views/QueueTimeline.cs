@@ -149,14 +149,14 @@ public partial class QueueView
             mi.Click += (_, _) => go();
             menu.Items.Add(mi);
         }
-        var same = _items.Where(i => i.Status == "queued" && i.For == item.For && (item.For != null || i.Folder == item.Folder)).OrderBy(i => i.Order).ToList();
+        var same = _items.Where(i => i.Status == "queued" && i.For == item.For && (item.For != null || i.Folder == item.Folder)).OrderBy(i => i.StartAt == null).ThenBy(i => i.Order).ToList();
         var at = same.FindIndex(i => i.Folder == item.Folder && i.Plate == item.Plate);
         Add($"Start now on {p.Name}…", () => _ = StartNowAsync(item, p), p.CanStartPrint && at == 0);
         if (item.StartAt != null) Add("Don't start it by itself", () => _ = EditAsync("startat", item));
         else if (item.For != null) Add("Start later…", () => StartLaterPopup.Show(anchor, p.Name, item.Seconds, t => _ = EditAsync("startat", item, at: t)), p.CanStartPrint && at == 0);
         menu.Items.Add(new Separator());
-        Add("Print it earlier", () => _ = EditAsync("up", item), at > 0);
-        Add("Print it later in the row", () => _ = EditAsync("down", item), at >= 0 && at < same.Count - 1);
+        Add("Print it earlier", () => _ = EditAsync("up", item), at > 0 && item.StartAt == null && same[at - 1].StartAt == null);   // a plate with a start time stays first
+        Add("Print it later in the row", () => _ = EditAsync("down", item), at >= 0 && at < same.Count - 1 && item.StartAt == null);
         foreach (var other in TheApp.Printers.Where(o => o.Name != item.For)) Add($"Give it to {other.Name}", () => _ = EditAsync("assign", item, other.Name));
         if (item.For != null && item.PoolPrinters.Count > 0) Add("Give it to any free printer", () => _ = EditAsync("assign", item, null));
         menu.Items.Add(new Separator());

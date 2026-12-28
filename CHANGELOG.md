@@ -3,6 +3,16 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.89: Quieter Cards, a Clearer Queue
+
+### Changes and fixes
+
+- **Quieter idle printers.** "Ready for the next print" on a printer's card is now in smaller letters.
+- **Fixed:** in the Queue, a plate with a start time now always shows first for its printer, and other plates can't be
+  moved ahead of it.
+- **Fixed:** drying a spool on the bed is only ever run by the server, also after a PC changes from server to client.
+- **Fixed:** switching Windows' high contrast on or off now recolors every open window.
+
 ## 0.1.0-alpha.88: A Look of Its Own
 
 ### Highlights
