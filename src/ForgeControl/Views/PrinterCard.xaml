@@ -191,9 +191,9 @@
 
             <!-- Toolheads + ACE: one status row, then one tile per toolhead showing the slot that feeds it -->
             <StackPanel Grid.Row="3">
-                <!-- One row per ACE: [its readings, wrapping] ........ [Dryer] [Unload all] [Eject all]
+                <!-- One row per ACE: [its readings, two lines] ........ [Dryer] [Unload all] [Eject all]
                                                                          [Drying 50° · 3h left]
-                     The first row also carries Bed and Chamber, so one ACE takes two lines, and each ACE's buttons sit beside its own readings. -->
+                     The first row also carries Bed and Chamber, on a line above the ACE's own readings, and each ACE's buttons sit beside its own readings. -->
                 <ItemsControl ItemsSource="{Binding AceUnits}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -217,11 +217,13 @@
                                         <TextBlock Text="{Binding DryerText}" FontSize="14"/>
                                     </Border>
                                 </StackPanel>
-                                <WrapPanel VerticalAlignment="Top">
-                                    <TextBlock Text="{Binding DataContext.BedText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="15" Margin="0,4,20,4"
-                                               Visibility="{Binding IsFirst, Converter={StaticResource BoolToVis}}"/>
-                                    <TextBlock Text="{Binding DataContext.ChamberText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="15" Margin="0,4,20,4"
-                                               Visibility="{Binding IsFirst, Converter={StaticResource BoolToVis}}"/>
+                                <StackPanel VerticalAlignment="Top">
+                                    <!-- Bed and Chamber have a line of their own, so a wider number never moves one of them down beside the ACE -->
+                                    <WrapPanel Visibility="{Binding IsFirst, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding DataContext.BedText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="15" Margin="0,4,20,4"/>
+                                        <TextBlock Text="{Binding DataContext.ChamberText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FontSize="15" Margin="0,4,0,4"/>
+                                    </WrapPanel>
+                                    <WrapPanel>
                                     <TextBlock Text="{Binding TempText}" FontSize="15" Margin="0,4,20,4"/>
                                     <TextBlock Text="{Binding TtgText}" FontSize="15" Margin="0,4,20,4"
                                                Visibility="{Binding TtgText, Converter={StaticResource TextToVis}}"/>
@@ -229,7 +231,8 @@
                                                Visibility="{Binding HumidityText, Converter={StaticResource TextToVis}}"/>
                                     <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource LookBadBrush}" FontSize="13" Margin="0,3,12,3"
                                                Visibility="{Binding ErrorText, Converter={StaticResource TextToVis}}"/>
-                                </WrapPanel>
+                                    </WrapPanel>
+                                </StackPanel>
                             </DockPanel>
                             </Border>
                         </DataTemplate>

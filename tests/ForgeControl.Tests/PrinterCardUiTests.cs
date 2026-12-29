@@ -56,6 +56,65 @@ public class PrinterCardUiTests
         if (failed != null) throw new XunitException("The printer card failed: " + failed);
     }
 
+    [Theory]
+    [InlineData(480)]
+    [InlineData(900)]
+    public void Bed_and_Chamber_keep_a_line_above_the_ace_whatever_the_bed_reads(double width)
+    {
+        Exception? failed = null;
+        UiHost.Run(() =>
+        {
+            try
+            {
+                foreach (var bed in new[] { "Bed 9°", "Bed 71°", "Bed 71° → 75°", "Bed 100° → 105°" })
+                {
+                    var printer = new StubPrinter { Name = "Mr. Orange", BedText = bed, ChamberText = "Chamber 36°", AceUnits = [new()] };
+                    var card = new PrinterCard { DataContext = printer, Width = width };
+                    card.Measure(new Size(width, 3000));
+                    card.Arrange(new Rect(0, 0, width, 3000));
+                    card.UpdateLayout();
+                    double Top(string text) => Texts(card).Single(t => t.Text == text && t.ActualWidth > 0 && t.IsArrangeValid
+                        && Shown(t)).TranslatePoint(new Point(0, 0), card).Y;
+                    Assert.Equal(Top(bed), Top("Chamber 36°"), 1);
+                    Assert.Equal(Top("ACE 22°"), Top("24% Humidity"), 1);
+                    Assert.True(Top("ACE 22°") > Top(bed) + 10, $"{bed} at {width}: the ACE is on the bed's line");
+                }
+            }
+            catch (Exception e) { failed = e; }
+        });
+        if (failed != null) throw new XunitException("The printer card failed: " + failed);
+    }
+
+    static bool Shown(DependencyObject? o)
+    {
+        for (; o != null; o = System.Windows.Media.VisualTreeHelper.GetParent(o)) if (o is UIElement { Visibility: not Visibility.Visible }) return false;
+        return true;
+    }
+
+    static IEnumerable<TextBlock> Texts(DependencyObject o)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(o); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(o, i);
+            if (c is TextBlock t) yield return t;
+            foreach (var x in Texts(c)) yield return x;
+        }
+    }
+
+    sealed class StubAce
+    {
+        public bool IsFirst => true;
+        public bool ShowControls => true;
+        public bool ShowUnloadAll => true;
+        public bool ShowEjectAll => true;
+        public string Title => "ACE";
+        public string TempText => "ACE 22°";
+        public string HumidityText => "24% Humidity";
+        public string TtgText => "";
+        public string DryerText => "";
+        public string ErrorText => "";
+    }
+
     /// <summary>A card's data, with only what this test looks at; other bindings find nothing and leave it blank.</summary>
     sealed class StubPrinter : INotifyPropertyChanged
     {
@@ -63,6 +122,9 @@ public class PrinterCardUiTests
         public string EjectNote { get => _eject; set { _eject = value; PropertyChanged?.Invoke(this, new(nameof(EjectNote))); } }
         public string Name { get; set; } = "";
         public string Host { get; set; } = "";
+        public string BedText { get; set; } = "";
+        public string ChamberText { get; set; } = "";
+        public List<StubAce> AceUnits { get; set; } = [];
         public string StatusText { get; set; } = "Idle";
 
         bool _hasPending;

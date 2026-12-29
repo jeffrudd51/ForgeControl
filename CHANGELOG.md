@@ -3,6 +3,13 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.93: Steadier Printer Cards
+
+### Changes and fixes
+
+- **Fixed:** the bed and chamber temperatures stay together on a printer's card, with the ACE's readings on the line
+  below.
+
 ## 0.1.0-alpha.92: A Matching Slicer and Easier Calibration
 
 ### Highlights
