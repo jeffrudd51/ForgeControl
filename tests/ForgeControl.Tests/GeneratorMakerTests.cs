@@ -22,8 +22,7 @@ public class GeneratorMakerTests
         GeneratorKind.Logo => "Choose a picture first.",
         GeneratorKind.ToolTray => "Choose a photo first.",
         GeneratorKind.QrSign => "Type the network's name.",
-        GeneratorKind.City => "Type a place and click Get the map.",
-        GeneratorKind.Terrain => "Type a place and click Get the map.",
+        GeneratorKind.Map => "Find a place or double-click the map, then click Make the map.",
         GeneratorKind.Painting => "Choose a photo first.",
         GeneratorKind.ColorPhoto or GeneratorKind.ColorLithophane or GeneratorKind.Puzzle or GeneratorKind.PhotoWall => "Choose a photo first.",
         _ => null,
@@ -67,6 +66,38 @@ public class GeneratorMakerTests
         if (failed != null) throw new XunitException("A maker failed with its default rows: " + failed);
         // The makers that need nothing but their defaults made parts: every other kind says what it needs first.
         Assert.Equal(Enum.GetValues<GeneratorKind>().Count(k => NeedFirst(k) == null), madeParts.Count);
+    }
+
+    /// <summary>
+    /// Make it works out the parts beside the window's thread, and the rows belong to that thread: a maker that reads one
+    /// from the background work fails every time, though its preview is fine (the maps, alpha.55 to 84).
+    /// </summary>
+    [Fact]
+    public void Make_it_reads_no_row_from_the_background()
+    {
+        var failed = new List<string>();
+        var tried = 0;
+        PrinterCardUiTests.UiHost.RunWaiting(() =>
+        {
+            foreach (var kind in Enum.GetValues<GeneratorKind>())
+            {
+                if (NeedFirst(kind) != null && kind != GeneratorKind.Map) continue;
+                try
+                {
+                    var maker = Maker.Create(kind, new FakeHost());
+                    maker.AddRows();
+                    maker.ShowPicked();
+                    if (kind == GeneratorKind.Map)
+                        typeof(MapMaker).GetField("_map", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                            .SetValue(maker, MapModelTests.Hill());
+                    Assert.NotEmpty(maker.PartsToSliceAsync().GetAwaiter().GetResult());
+                    tried++;
+                }
+                catch (Exception e) { failed.Add($"{kind}: {e.Message}"); }
+            }
+        });
+        Assert.True(failed.Count == 0, string.Join("\n", failed));
+        Assert.True(tried > 5);
     }
 
     /// <summary>The window's side, with no window: rows are counted, nothing is shown.</summary>

@@ -110,6 +110,9 @@ internal sealed class FilamentRows
     public Color ColorOf(Fil f) =>
         _host.Printer is { } p && HeadOf(f) is int h && FilamentCheck.LoadedFor(p, h).Color is SolidColorBrush b ? b.Color : f.Ideal;
 
+    /// <summary>The same for rows that may share a toolhead: each toolhead once, with the first of its rows' presets.</summary>
+    public IReadOnlyList<(int Head, string Preset)> Shared(IEnumerable<Fil> rows) => Slice(rows.DistinctBy(HeadOf));
+
     /// <summary>The toolhead and preset of each row given, filament 1 first; says what's missing or picked twice.</summary>
     public IReadOnlyList<(int Head, string Preset)> Slice(IEnumerable<Fil> rows)
     {

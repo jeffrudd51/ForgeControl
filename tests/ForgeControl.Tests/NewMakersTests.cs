@@ -306,7 +306,7 @@ public class NewMakersTests
     // ---- maps ---------------------------------------------------------------------------------------
 
     // Round (51, 0): a 40 × 40 m tower with a courtyard, a house half off the map, a crossroads, a path and a pond.
-    static string Town()
+    internal static string Town()
     {
         static string P(double x, double y) => FormattableString.Invariant($"{{\"lat\":{51 + y / 111195:0.00000000},\"lon\":{x / (111195 * Math.Cos(51 * Math.PI / 180)):0.00000000}}}");
         static string Line(params (double X, double Y)[] p) => "[" + string.Join(",", p.Select(v => P(v.X, v.Y))) + "]";
@@ -340,36 +340,4 @@ public class NewMakersTests
         Assert.Null(CityMap.Coordinates("Paris, France"));
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public void A_map_is_to_scale_and_cut_off_at_the_plates_edge(bool two, bool round)
-    {
-        var parts = CityMap.Make(CityMap.Parse(Town(), "Town", 51, 0, 400), new(100, 400, 1, round, "", "Segoe UI", two));
-        Assert.Equal(two ? 2 : 1, parts.Count);
-        foreach (var p in parts) Closed(p.Mesh);
-        var b = Box(parts[0].Mesh);
-        Assert.Equal(100, b.X1 - b.X0, 1);
-        Assert.Equal(100, b.Y1 - b.Y0, 1);
-        Assert.Equal(2 + 60 * 0.25, b.Z1, 1);   // 60 m at 1:4000
-
-        // Over the courtyard there is no roof; on the tower's side there is.
-        bool Roof(double x, double y) => parts[0].Mesh.Faces.Any(t => t.All(v => v.Z > 16) && Covers(t, x, y));
-        Assert.True(Roof(8.8, 12.4));
-        Assert.False(Roof(12.5, 12.4));
-        if (!two) return;
-        var s = Box(parts[1].Mesh);
-        Assert.Equal(2.6, s.Z1, 2);
-        Assert.True(s.X0 >= -50.01 && s.X1 <= 50.01);
-    }
-
-    [Fact]
-    public void A_map_needs_a_place_it_has()
-    {
-        var area = CityMap.Parse(Town(), "Town", 51, 0, 400);
-        Assert.Throws<InvalidOperationException>(() => CityMap.Make(area, new(100, 900, 1, false, "", "Segoe UI", false)));
-        var named = Box(CityMap.Make(area, new(100, 400, 1, false, "TOWN", "Segoe UI", false))[0].Mesh);
-        Assert.True(named.Y0 < -55);   // the name's strip is in front of the map
-    }
 }

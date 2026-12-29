@@ -12,11 +12,13 @@ namespace ForgeControl.Views.Makers;
 public sealed class LithophaneMaker : Maker
 {
     readonly TextBlock _photoName = new(), _sizeNote = null!;
+    readonly TextBlock[] _moreNames = [new(), new(), new()];
+    readonly string?[] _more = new string?[3];
     readonly CheckBox _frame, _lying, _holder, _holderOnly;
     readonly ComboBox _turn;
     readonly ComboBox _what, _form;
     readonly CheckBox _base;
-    readonly List<UIElement> _pictureRows = new(), _frameRows = new(), _whatRows = new(), _panelRows = new(), _lampRows = new();
+    readonly List<UIElement> _pictureRows = new(), _frameRows = new(), _whatRows = new(), _panelRows = new(), _lampRows = new(), _highRows = new(), _moreRows = new();
     string? _photo;
 
     public LithophaneMaker(IMakerHost host) : base(host)
@@ -45,7 +47,7 @@ public sealed class LithophaneMaker : Maker
         "A photo, landscape or portrait, as a thin panel: thick where the photo is dark, thin where it is light, so the picture shows when light " +
         "shines through it. It stands on the bed, with feet at the bottom, and prints in one color. Or tick the holder (it leans the picture back a little): " +
         "a base it slides into, with a shelf behind it for an LED tea light. Or make a light frame for it, with room for a USB LED board. " +
-        "It can also be a curved panel that stands by itself, a lamp shade, or a heart or a circle to hang in a window.";
+        "It can also be a curved panel that stands by itself, a lamp shade, a ball, a column or a box with up to four photos round it, or a heart or a circle to hang in a window.";
     public override Action<System.Text.Json.Nodes.JsonObject>? ProcessTweak => Frame != null ? null : Generators.LithophaneProcess;
 
     /// <summary>A shape other than the flat panel, or null.</summary>
@@ -59,9 +61,15 @@ public sealed class LithophaneMaker : Maker
         Row("Shape", _form);
         _whatRows.AddRange([Row("What to make", _what), _what]);
         Row("Photo", FileRow(_photoName, "No photo yet", PickPhoto));
+        for (var i = 0; i < _more.Length; i++)
+        {
+            var k = i;
+            var pick = FileRow(_moreNames[k], "None", () => PickMore(k));
+            _moreRows.AddRange([Row(new[] { "Second photo", "Third photo", "Fourth photo" }[k], pick), pick]);
+        }
         Row("Turn the photo", _turn);
         _width = (TextBlock)Num("Longest side", "width", 120, 40, 220)[0];
-        _lampRows.AddRange(Num("Height", "high", 110, 40, 220));
+        _highRows.AddRange(Num("Height", "high", 110, 40, 220));
         Num("Thin side", "min", 0.8, 0.6, 2, 0.2, "0.0");
         Num("Thick side", "max", 3, 1.6, 6, 0.2, "0.0");
         _panelRows.AddRange([Row("", _frame), _frame]);
@@ -78,7 +86,9 @@ public sealed class LithophaneMaker : Maker
         if (_frameRows.Count == 0) return;
         ShowRows(_whatRows, Form == null);
         ShowRows(_panelRows, Form == null);
-        ShowRows(_lampRows, Form == "lamp");
+        ShowRows(_highRows, Form is "lamp" or "column" or "six" or "box");
+        ShowRows(_lampRows, Form == "lamp" || LithophaneShapes.Holds(Form));
+        ShowRows(_moreRows, LithophaneShapes.Holds(Form));
         ShowRows(_pictureRows, Form == null && Frame == null);
         ShowRows(_frameRows, Frame != null);
         Changed();
@@ -90,12 +100,22 @@ public sealed class LithophaneMaker : Maker
     void FormPicked()
     {
         if (_frameRows.Count == 0) return;
-        _width.Text = Form switch { "lamp" => "Width across", "curved" => "Width along the curve", "heart" or "round" => "Width", _ => "Longest side" };
-        SliderOf("width").Value = Form switch { "lamp" => 90, "curved" => 150, "heart" or "round" => 100, _ => 120 };
+        _width.Text = Form switch { "lamp" or "ball" or "column" or "six" or "box" => "Width across", "curved" => "Width along the curve", "heart" or "round" => "Width", _ => "Longest side" };
+        SliderOf("width").Value = Form switch { "lamp" => 90, "ball" => 120, "column" => 80, "six" => 90, "box" => 90, "curved" => 150, "heart" or "round" => 100, _ => 120 };
+        SliderOf("high").Value = Form switch { "column" or "six" => 180, "box" => 90, _ => 110 };
         ShowPicked();
     }
 
-    LithophaneShapes.Spec FormSpec() => new(Form!, N("width"), N("high"), N("min"), N("max"), _base.IsChecked == true, Turn);
+    LithophaneShapes.Spec FormSpec() => new(Form!, N("width"), N("high"), N("min"), N("max"), _base.IsChecked == true, Turn, _more.Where(f => f != null && File.Exists(f)).Select(f => f!).ToList());
+
+    /// <summary>One more photo to go round it; no pick takes the one there away.</summary>
+    void PickMore(int k)
+    {
+        var file = Host.PickFile("Another photo", "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*");
+        _more[k] = file;
+        _moreNames[k].Text = file == null ? "None" : Path.GetFileName(file);
+        Changed();
+    }
 
     LightFrame.Spec FrameSpec()
     {
@@ -183,6 +203,8 @@ public sealed class LithophaneMaker : Maker
             Host.ShowPng(png, form switch
             {
                 "curved" => "It stands on its own, printed upright. The picture is on the outside of the curve: put a light behind it.",
+                "ball" => "The photos go round the ball. Use an LED light only: a candle or a hot bulb melts it.",
+                "column" or "six" or "box" => "The photos go round it in turn; with one photo it is on every side. Use an LED light only: a candle or a hot bulb melts it.",
                 "lamp" => "The photo's middle is cut to go all the way round. Use an LED light only: a candle or a hot bulb melts it.",
                 _ => "The photo's middle, cut to the shape. It prints lying flat; hang it in a window or in front of a light.",
             });

@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 namespace ForgeControl.Views;
 
-public enum GeneratorKind { Swatch, NamePlate, Box, Photo, Lithophane, Words, Keyring, CookieCutter, Gridfinity, Drawer, QrSign, City, Spool, Fasteners, Jar, Gear, Puzzle, Painting, Terrain, Handle, ColorLithophane, ColorPhoto, Logo, NameSign, ToolTray, Vase, Hook, PhotoWall, Clicker, Ornament, Bearing }
+public enum GeneratorKind { Swatch, NamePlate, Box, Photo, Lithophane, Words, Keyring, CookieCutter, Gridfinity, Drawer, QrSign, Map, Spool, Fasteners, Jar, Gear, Puzzle, Painting, Handle, ColorLithophane, ColorPhoto, Logo, NameSign, ToolTray, Vase, Hook, PhotoWall, Clicker, Ornament, Bearing, PhoneStand, Bricks, Mouthpiece }
 
 /// <summary>
 /// The Tools generators: a few fields, a live picture in the spools' colors, then Make it (laid out and sliced with
@@ -626,6 +626,13 @@ public partial class GeneratorWindow : Window, IMakerHost
     void PlaceNote() => PreviewNote.VerticalAlignment =
         PreviewImage.Source == null && Preview3D.Visibility != Visibility.Visible ? VerticalAlignment.Center : VerticalAlignment.Bottom;
     void IMakerHost.ShowStatus(string text) => Show(Note, WorkStatus = text, (Brush)FindResource("TextFillColorSecondaryBrush"));
+    void IMakerHost.ShowView(FrameworkElement? view)
+    {
+        if (_picker != null) return;   // the phone shows pictures only
+        if (_view != null) PreviewArea.Children.Remove(_view);
+        if ((_view = view) != null) PreviewArea.Children.Add(_view);
+    }
+    FrameworkElement? _view;
     void IMakerHost.SetBusy(bool on) { Working = on; if (!on) WorkStatus = ""; Busy(on); }
     List<Color> IMakerHost.PartColors() => PartColors();
 

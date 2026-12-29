@@ -515,7 +515,7 @@ can make below them. Click one to open it.
   - **Tool holder**: take a photo of a tool on a sheet of paper and get a Gridfinity bin with a pocket in its shape. The
     paper gives the size.
   - **Lithophane**: your photo, landscape or portrait, to hold up to a light. Its holder leans it back a little, with room
-    for a tea light behind it. It can also be a curved panel, a lamp shade (for an LED), or a heart or a circle to hang.
+    for a tea light behind it. It can also be a curved panel, a lamp shade, a ball, a column or a box with up to four photos (for an LED), or a heart or a circle to hang.
   - **Photo wall**: a photo as dots in one to three colors, on tiles that lock together, as big as you like.
   - **Ornament**: seven shapes with a name on them and a loop for a ribbon.
   - **Clicker**: a pocket case with your letters on its buttons, around real keyboard switches (you buy those).
@@ -539,13 +539,18 @@ can make below them. Click one to open it.
   - **Drawer handle**: 28 pulls and knobs with rounded edges, for M3 or M4 screws, none needing supports. Pulls are made
     to your drawer's hole spacing: staple, arched, tapered, ribbed, a cup pull, one that holds a label, and more. Most
     print on their side, so they're strong where you pull.
-  - **City map**: any address in four colors: buildings at their real heights, streets, water, and grass with little
-    trees. The map comes from OpenStreetMap (© OpenStreetMap contributors), and buildings it misses from Overture Maps.
-    The place you type is sent to OpenStreetMap when you click **Get the map**.
-  - **Terrain map**: real hills and valleys, painted where satellites saw bare ground, grass and trees, water and snow.
-    Heights come from the US Geological Survey in the US and Mapzen Terrain Tiles elsewhere; the colors come from ESA
-    WorldCover. Type a place (or a latitude and longitude) and click **Get the map**; the place is sent to OpenStreetMap
-    to find it. Or use two colors, for contour lines or snow above a height.
+  - **Map**: drag a frame over a live map, or type a place, and print that piece of the world with its hills, buildings at
+    their real heights, streets, water, woods and snow, each in its own color. Add a trail from a GPX file, a name, a plate
+    behind it and magnet holes. Square, rectangle, round, hexagon or octagon. The map comes from OpenStreetMap
+    (© OpenStreetMap contributors), with more buildings from Overture Maps; heights from the US Geological Survey in the US
+    and Mapterhorn or Mapzen Terrain Tiles elsewhere; what covers the ground from ESA WorldCover. The place you look at is sent to them.
+  - **Building bricks**: plain bricks, plates, tiles, slopes and round ones that click onto LEGO bricks. Or bring in a set's
+    parts list (Rebrickable's CSV) and print the plain parts in it by color; it says how many have special shapes and don't
+    print. Not made or approved by the LEGO Group.
+  - **Phone stand**: pick your phone and case, a style (flames, honeycomb, mountains, sunrise, slats, cat or plain) and how far
+    it leans back, with a gap for the cable and words on the foot.
+  - **Mouthpieces**: for four saxophones and six kinds of brass, to try shapes and to practice on. Measure your own, print the
+    three test pieces, then the mouthpiece in the size that fits.
   - **Filament painting**: a photo printed flat in thin layers of 2 to 4 filaments. Dark parts stay low in the darkest
     filament and light parts rise to the lightest; each filament prints from its own toolhead, so there are no color
     changes. Set each filament's see-through (1 mm for a dark color, 3 mm for white) to preview how the layers blend.

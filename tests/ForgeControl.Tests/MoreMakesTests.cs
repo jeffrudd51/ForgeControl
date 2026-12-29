@@ -203,6 +203,31 @@ public class MoreMakesTests
         Shot("litho-" + shape, parts, White);
     }
 
+    [Theory]
+    [InlineData("ball", 110, 0), InlineData("column", 80, 180), InlineData("six", 90, 160), InlineData("box", 90, 90)]
+    public void A_lamp_with_photos_round_it_is_closed_and_as_big_as_asked(string shape, double wide, double high)
+    {
+        // Light and dark, in turn round it.
+        static Lithophane.Picture One(byte v) => new([.. Enumerable.Range(0, 400).SelectMany(_ => new byte[] { v, v, v, 255 })], 20, 20);
+        var parts = LithophaneShapes.Round([One(255), One(0)], new(shape, wide, high, 0.8, 3));
+        Good(parts);
+        Assert.Equal(2, parts.Count);
+        var b = Box(parts[0].Mesh);
+        Assert.Equal(0, b.Z0, 3);
+        Assert.Equal(wide, b.Y1 - b.Y0, shape == "ball" ? 4.5 : 0.5);   // a ball is widest where its photo may be thin
+        if (high > 0) Assert.Equal(high, b.Z1, 3);
+        // The front one, at the middle of its height, is the first or the second whole: thin or thick, not between.
+        var h = b.Z1 * (shape == "ball" ? 0.42 : 0.5) + (shape == "ball" ? 0 : 6);
+        var front = parts[0].Mesh.Faces.SelectMany(t => t).Where(v => Math.Abs(v.X) < 1 && v.Y < 0 && Math.Abs(v.Z - h) < 1).ToList();
+        var thick = front.Max(v => -v.Y) - front.Min(v => -v.Y);
+        Assert.True(Math.Abs(thick - 0.8) < 0.25 || Math.Abs(thick - 3) < 0.25, $"{thick:0.00}");
+        // The base fits: its ring goes inside.
+        Assert.True(Box(parts[1].Mesh).Z1 == 8);
+
+        Shot("litho-" + shape, LithophaneShapes.Round([Sunset(), Sunset(320, 320)], new(shape, wide, high, 0.8, 3)), White);
+        Assert.Throws<InvalidOperationException>(() => LithophaneShapes.Round(Enumerable.Repeat(One(9), 5).ToList(), new(shape, wide, 100, 0.8, 3)));
+    }
+
     [Fact]
     public void A_lithophanes_dark_parts_are_thick_and_the_picture_is_not_mirrored()
     {

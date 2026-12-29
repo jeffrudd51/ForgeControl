@@ -14,18 +14,19 @@ public class MakeWindowTests
     [Fact]
     public void The_cards_are_grouped_under_their_headings_in_order()
     {
-        Assert.Equal(new[] { "Signs and gifts", "Organizing", "Around the house", "Parts", "Maps", "Photos" }, MakeWindow.Groups.Select(g => g.Heading));
-        Assert.Equal(new[] { GeneratorKind.NamePlate, GeneratorKind.NameSign, GeneratorKind.Logo, GeneratorKind.Keyring, GeneratorKind.Ornament, GeneratorKind.QrSign, GeneratorKind.CookieCutter, GeneratorKind.Puzzle, GeneratorKind.Clicker, GeneratorKind.Words },
+        Assert.Equal(new[] { "Signs and gifts", "Games and music", "Organizing", "Around the house", "Parts", "Maps", "Photos" }, MakeWindow.Groups.Select(g => g.Heading));
+        Assert.Equal(new[] { GeneratorKind.NamePlate, GeneratorKind.NameSign, GeneratorKind.Logo, GeneratorKind.Keyring, GeneratorKind.Ornament, GeneratorKind.QrSign, GeneratorKind.CookieCutter, GeneratorKind.Words },
             MakeWindow.Groups[0].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.Bricks, GeneratorKind.Puzzle, GeneratorKind.Clicker, GeneratorKind.Mouthpiece }, MakeWindow.Groups[1].Makes.Select(m => m.Kind));
         Assert.Equal(new[] { GeneratorKind.Gridfinity, GeneratorKind.ToolTray, GeneratorKind.Drawer, GeneratorKind.Box, GeneratorKind.Jar, GeneratorKind.Spool },
-            MakeWindow.Groups[1].Makes.Select(m => m.Kind));
-        Assert.Equal(new[] { GeneratorKind.Vase, GeneratorKind.Hook, GeneratorKind.Handle }, MakeWindow.Groups[2].Makes.Select(m => m.Kind));
-        Assert.Equal(new[] { GeneratorKind.Fasteners, GeneratorKind.Gear, GeneratorKind.Bearing }, MakeWindow.Groups[3].Makes.Select(m => m.Kind));
-        Assert.Equal(new[] { GeneratorKind.City, GeneratorKind.Terrain }, MakeWindow.Groups[4].Makes.Select(m => m.Kind));
-        Assert.Equal(new[] { GeneratorKind.Painting, GeneratorKind.Lithophane, GeneratorKind.ColorPhoto, GeneratorKind.ColorLithophane, GeneratorKind.PhotoWall }, MakeWindow.Groups[5].Makes.Select(m => m.Kind));
+            MakeWindow.Groups[2].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.PhoneStand, GeneratorKind.Vase, GeneratorKind.Hook, GeneratorKind.Handle }, MakeWindow.Groups[3].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.Fasteners, GeneratorKind.Gear, GeneratorKind.Bearing }, MakeWindow.Groups[4].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.Map }, MakeWindow.Groups[5].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.Painting, GeneratorKind.Lithophane, GeneratorKind.ColorPhoto, GeneratorKind.ColorLithophane, GeneratorKind.PhotoWall }, MakeWindow.Groups[6].Makes.Select(m => m.Kind));
         // The filament swatch stays on its own card in Tools, not here.
         Assert.DoesNotContain(MakeWindow.Groups.SelectMany(g => g.Makes), m => m.Kind == GeneratorKind.Swatch);
-        Assert.Equal(29, MakeWindow.Groups.Sum(g => g.Makes.Length));
+        Assert.Equal(31, MakeWindow.Groups.Sum(g => g.Makes.Length));
     }
 
     [Fact]

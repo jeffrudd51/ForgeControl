@@ -324,7 +324,7 @@ nobody noted from the day it is first seen, so nothing is called overdue on a gu
   printed or opened in ForgeControl Slicer.
 - **`Solids`** has the closed shapes the newer makers share (a skin through a chain of outlines, any flat shape with
   holes, a grid of squares). **`Organizers`** makes Gridfinity bins and baseplates and drawer trays,
-  **`QrSigns`** QR signs (with our own encoder, `QrCode`), and **`CityMap`** a piece of a town.
+  **`QrSigns`** QR signs (with our own encoder, `QrCode`), and **`MapModel`** a piece of the world.
 - **`Field`** keeps a flat shape as distances on a grid, so it can grow, shrink, soften and join others without its outline
   crossing itself; `Loops` turns it back into outlines. **`PictureShapes`** reads a simple picture into flat areas of up to
   four colors, and **`Signs`** (keyrings, name plates, logo and name signs) and **`CookieCutters`** build on both.
@@ -335,13 +335,17 @@ nobody noted from the day it is first seen, so nothing is called overdue on a gu
   the prime tower over more plates. **`LithophaneShapes`**, **`Ornaments`**, **`Clickers`**, **`Bearings`** and
   **`BoltHeads`** are the other shapes.
 - Makers that take a moment (`SlowMaker`) build and draw off the window's thread, and only the newest drawing shows.
-- **`CityMap`** asks OpenStreetMap's Nominatim for the place and Overpass for the map, only when the user clicks Get
+- **`Bricks`** makes building bricks to the common 8 mm size and reads a set's parts list; **`PhoneStands`** has the phones'
+  sizes and the stands; **`Mouthpieces`** turns brass ones round an axis and makes saxophone ones with **`SolidShape`**, which
+  makes a closed solid from any function of a point.
+- **`MapModel`** puts the two sources below on one model: `Draped` lays water, green, streets and trails over the hills, and
+  each color is one part per piece, named apart (the slicer refuses two parts of one name). `MapPicker` is the live map.
+- **`CityMap`** asks OpenStreetMap's Nominatim for the place and Overpass for the map, only when the user clicks Make
   the map. `OvertureBuildings` fills in the buildings and heights it hasn't got, from Overture Maps' tiles (PMTiles, read
   in ranges). Buildings, streets, water and green are a part each, with a filament each. Both are free, shared servers: one request a click, a wait that doubles when they are busy, and the credit
   in the window. A QR sign's text can be a Wi-Fi password, so it goes into no title, file name, setting or log.
-- **`Terrain`** gets heights from USGS 3DEP in the US and Mapzen's tiles elsewhere, and `LandCover` reads ESA WorldCover
-  (ranges of its cloud TIFFs) for what covers the ground. The ground is one mesh, painted: `Slicer3mf.Paint` gives each
-  top triangle its filament in the project. A source that fails leaves the map without it, not without a map.
+- **`Terrain`** gets heights from USGS 3DEP in the US, else Mapterhorn's, else Mapzen's coarser tiles, and `LandCover` reads ESA WorldCover
+  (ranges of its cloud TIFFs) for what covers the ground. A source that fails leaves the map without it, not without a map.
 - **`Sculpt`** turns a list of soft shapes (spheres, ellipsoids, tapered capsules, boxes, rings, cones, wedges, tubes,
   with `subtract`, `blend`, `mirror`, `colour` and textures) into one smooth closed mesh and preview pictures. It is
   Claude's tool for organic parts.

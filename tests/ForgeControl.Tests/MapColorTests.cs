@@ -16,7 +16,6 @@ public class MapColorTests
         $"{{\"type\":\"way\",\"tags\":{{{tags}}},\"geometry\":[" + string.Join(",", metres.Select(p => FormattableString.Invariant($"{{\"lat\":{p.Y / 111195:0.########},\"lon\":{p.X / 111195:0.########}}}"))) + "]}";
     static string Square(string tags, double x0, double y0, double x1, double y1) => Way(tags, (x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0));
     static CityMap.Area Town(params string[] ways) => CityMap.Parse("{\"elements\":[" + string.Join(",", ways) + "]}", "Town", 0, 0, 400);
-    static CityMap.Spec Four(bool round = false, bool trees = true) => new(100, 400, 1, round, "", "Segoe UI", false, true, trees);
 
     static bool Over(Mesh m, double x, double y) => m.Faces.Any(t =>
     {
@@ -24,40 +23,6 @@ public class MapColorTests
         double p = S(0, 1), q = S(1, 2), r = S(2, 0);
         return p > 0 && q > 0 && r > 0;
     });
-
-    [Fact]
-    public void A_town_has_a_part_for_each_color_and_none_for_what_it_has_not_got()
-    {
-        string house = Square("\"building\":\"house\"", 20, 20, 60, 60), road = Way("\"highway\":\"primary\"", (0, -300), (0, 300)),
-               park = Square("\"leisure\":\"park\"", -180, -180, 180, -20), lake = Square("\"natural\":\"water\"", -150, -150, -50, -50);
-        var tree = "{\"type\":\"node\",\"tags\":{\"natural\":\"tree\"},\"lat\":-0.0009,\"lon\":0.0009}";   // in the park, 100 m each way
-
-        var all = CityMap.Make(Town(house, road, park, lake, tree), Four());
-        Assert.Equal(new[] { "map", "streets", "water", "green" }, all.Select(p => p.Name));
-        Assert.Equal(new[] { 1, 2, 3, 4 }, all.Select(p => p.Filament));
-        foreach (var p in all) NewMakersTests.Closed(p.Mesh);
-        // The lake is a hole in the park, and the road runs through both.
-        Assert.True(Over(all[2].Mesh, -25, -25));
-        Assert.False(Over(all[3].Mesh, -25, -25));
-        Assert.True(Over(all[3].Mesh, 35, -35));
-        Assert.False(Over(all[3].Mesh, 0.1, -25));
-        Assert.True(all[3].Mesh.Faces.SelectMany(t => t).Max(v => v.Z) > 3.4);   // the tree
-        Assert.Equal(2.4, CityMap.Make(Town(house, road, park, lake, tree), Four(trees: false))[3].Mesh.Faces.SelectMany(t => t).Max(v => v.Z), 2);
-
-        // No water: the green takes the third filament, so nothing asks for a blue spool.
-        var dry = CityMap.Make(Town(house, road, park), Four(round: true));
-        Assert.Equal(new[] { ("map", 1), ("streets", 2), ("green", 3) }, dry.Select(p => (p.Name, p.Filament)));
-    }
-
-    [Fact]
-    public void An_island_in_a_lake_stays_land()
-    {
-        string Ring(double r) => "[" + string.Join(",", new[] { (-r, -r), (r, -r), (r, r), (-r, r), (-r, -r) }.Select(p => FormattableString.Invariant($"{{\"lat\":{p.Item2 / 111195:0.########},\"lon\":{p.Item1 / 111195:0.########}}}"))) + "]";
-        var lake = "{\"type\":\"relation\",\"tags\":{\"natural\":\"water\"},\"members\":[{\"type\":\"way\",\"role\":\"outer\",\"geometry\":" + Ring(150) + "},{\"type\":\"way\",\"role\":\"inner\",\"geometry\":" + Ring(60) + "}]}";
-        var water = CityMap.Make(Town(lake, Square("\"building\":\"yes\"", -20, -20, 20, 20)), Four()).Single(p => p.Name == "water").Mesh;
-        Assert.True(Over(water, 25, 0.3));
-        Assert.False(Over(water, 10, 0.3));
-    }
 
     [Fact]
     public void The_sea_lies_on_the_right_of_its_coast()
@@ -218,31 +183,6 @@ public class MapColorTests
         return new("Land", 0, 0, 10, heights) { Covers = covers };
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void The_ground_is_painted_where_the_satellite_saw_it(bool round)
-    {
-        var area = Land();
-        var spec = new Terrain.Spec(100, 10, 1, round, "HILL", "Segoe UI", Terrain.SecondColor.Land, ContourEvery: 200);
-        var parts = Terrain.Make(area, spec);
-        Assert.Equal(new[] { "terrain", "contours", "name" }, parts.Select(p => p.Name));
-        Assert.All(parts, p => Assert.Equal((1, "terrain"), (p.Filament, p.Group)));
-        foreach (var p in parts) NewMakersTests.Closed(p.Mesh);
-        var paint = Terrain.Paint(parts[0].Mesh, area, spec, out var used);
-        Assert.Equal(new[] { Terrain.Cover.Ground, Terrain.Cover.Green, Terrain.Cover.Water }, used);   // no snow here, so no filament for it
-        int At(double x, double y) => paint[Enumerable.Range(0, paint.Length).First(i => parts[0].Mesh.Faces[i] is var t && Covers(t, x, y))];
-        Assert.Equal((1, 2, 3, 1), (At(0.1, 20.1), At(25.1, 0.1), At(-25.1, -25.1), At(-30.1, 30.1)));
-        // Sides and bottom stay the ground's color.
-        for (var i = 0; i < paint.Length; i++) if (parts[0].Mesh.Faces[i].All(v => v.Z == 0)) Assert.Equal(1, paint[i]);
-        Assert.Equal(parts[0].Mesh.Triangles, Terrain.ByFilament(parts[0].Mesh, paint).Sum(x => x.Mesh.Triangles));
-
-        // Snow above a height joins in, but never on water.
-        Terrain.Paint(parts[0].Mesh, area, spec with { SnowAbove = 1200 }, out used);
-        Assert.Equal(new[] { Terrain.Cover.Ground, Terrain.Cover.Green, Terrain.Cover.Water, Terrain.Cover.Snow }, used);
-        Assert.Contains("Get the map again", Assert.Throws<InvalidOperationException>(() => Terrain.Make(area with { Covers = null }, spec)).Message);
-    }
-
     static bool Covers((float X, float Y, float Z)[] t, double x, double y)
     {
         double S(int a, int b) => (t[b].X - t[a].X) * (y - t[a].Y) - (t[b].Y - t[a].Y) * (x - t[a].X);
@@ -258,28 +198,4 @@ public class MapColorTests
         Assert.Equal(new double[] { 0, -3, 5, 0 }, heights.Cast<double>());
     }
 
-    [Fact]
-    public void Paint_finds_its_triangles_in_a_project_that_moved_and_reordered_them()
-    {
-        var mesh = new Mesh().Box(10, 20, 0, 40, 60, 5);
-        var paint = Enumerable.Range(0, mesh.Triangles).Select(i => i % 4 + 1).ToArray();
-        var file = Path.Combine(Path.GetTempPath(), $"fc-paint-{Guid.NewGuid():N}.3mf");
-        try
-        {
-            var body = new StringBuilder("<model xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources><object id=\"1\"><mesh><vertices>");
-            var order = Enumerable.Range(0, mesh.Triangles).Reverse().ToList();
-            foreach (var i in order) foreach (var v in mesh.Faces[i]) body.Append(FormattableString.Invariant($"<vertex x=\"{v.X - 25}\" y=\"{v.Y - 40}\" z=\"{v.Z - 2.5}\"/>"));
-            body.Append("</vertices><triangles>");
-            for (var k = 0; k < order.Count; k++) body.Append($"<triangle v1=\"{k * 3}\" v2=\"{k * 3 + 1}\" v3=\"{k * 3 + 2}\"/>");
-            body.Append("</triangles></mesh></object></resources></model>");
-            using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
-            using (var w = new StreamWriter(zip.CreateEntry("3D/Objects/object_1.model").Open())) w.Write(body);
-            Slicer3mf.Paint(file, mesh, paint);
-            using var made = ZipFile.OpenRead(file);
-            using var read = made.GetEntry("3D/Objects/object_1.model")!.Open();
-            var codes = System.Xml.Linq.XDocument.Load(read).Descendants().Where(e => e.Name.LocalName == "triangle").Select(e => e.Attribute("paint_color")?.Value ?? "").ToList();
-            Assert.Equal(order.Select(i => PictureColors.PaintCode(paint[i])), codes);
-        }
-        finally { File.Delete(file); }
-    }
 }

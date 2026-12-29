@@ -59,7 +59,7 @@ public class GeneratorWindowLayoutTests
                             if (right > fields.ActualWidth + 0.5) wrong.Add($"{kind} at {w}: \"{t.Text}\" ends at {right:0} of {fields.ActualWidth:0}");
                         }
                         if (Environment.GetEnvironmentVariable("FORGECONTROL_UI_SHOTS") is { Length: > 0 }
-                            && (kind is GeneratorKind.ColorLithophane or GeneratorKind.Lithophane or GeneratorKind.City or GeneratorKind.Terrain or GeneratorKind.Logo or
+                            && (kind is GeneratorKind.ColorLithophane or GeneratorKind.Lithophane or GeneratorKind.Map or GeneratorKind.Logo or
                                 GeneratorKind.NameSign or GeneratorKind.ToolTray or GeneratorKind.CookieCutter or GeneratorKind.Drawer or GeneratorKind.Box or GeneratorKind.Hook or
                                 GeneratorKind.PhotoWall or GeneratorKind.Clicker or GeneratorKind.Ornament or GeneratorKind.Bearing or GeneratorKind.Fasteners))
                         {

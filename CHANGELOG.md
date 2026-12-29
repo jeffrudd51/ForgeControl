@@ -3,6 +3,26 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.94: Maps, Bricks and a New Logo
+
+### Highlights
+
+- **A new logo.** An anvil in front of the forge's flame, with FC glowing in the iron. It is on ForgeControl, ForgeControl
+  Slicer and the phone page.
+- **New Make something pictures.** Every tile in Tools has a new picture in ForgeControl's colors, drawn from the
+  models it makes: our logo as a cookie, a volcano puzzle, a working gear train, bricks that spell FC and more.
+- **One Map tool, much better.** Drag a frame over a live map to pick your piece of the world, then print its hills,
+  buildings, streets, water, woods and snow together, each in its own color. Add a hiking or bike trail from a GPX file,
+  a name, a plate behind it and magnets. Square, rectangle, round, hexagon or octagon. It replaces City map and Terrain
+  map.
+- **Building bricks.** Bricks, plates, tiles, slopes and round ones that click onto LEGO bricks, with a fit you can set.
+  Or bring in a set's parts list and print the plain parts in it, color by color.
+- **Phone stand.** Pick your phone's make and model, your case and a style: flames, honeycomb, mountains, sunrise, slats
+  or a cat that peeks over the top. With a gap for the cable, and words on the foot if you like.
+- **Mouthpieces.** For soprano, alto, tenor and baritone sax, trumpet, cornet, French horn, trombone, euphonium and tuba,
+  with test pieces to find the size that fits yours.
+- **Lithophane balls, columns and boxes.** One photo wrapped round, or up to four, one a side. Under Shape in Lithophane.
+
 ## 0.1.0-alpha.93: Steadier Printer Cards
 
 ### Changes and fixes

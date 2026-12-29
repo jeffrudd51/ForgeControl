@@ -50,6 +50,8 @@ public interface IMakerHost
     void ShowNote(string text);
     /// <summary>A plain line under the picture while a make runs.</summary>
     void ShowStatus(string text);
+    /// <summary>Something of the maker's own where the picture goes (a map to pick a place on), or null for the picture.</summary>
+    void ShowView(FrameworkElement? view) { }
     /// <summary>The busy bar under the picture.</summary>
     void SetBusy(bool on);
 }
@@ -83,7 +85,7 @@ public abstract class Maker
         GeneratorKind.Gridfinity => new GridfinityMaker(host),
         GeneratorKind.Drawer => new DrawerMaker(host),
         GeneratorKind.QrSign => new QrSignMaker(host),
-        GeneratorKind.City => new CityMaker(host),
+        GeneratorKind.Map => new MapMaker(host),
         GeneratorKind.Spool => new SpoolMaker(host),
         GeneratorKind.Handle => new HandleMaker(host),
         GeneratorKind.Fasteners => new FastenersMaker(host),
@@ -91,7 +93,6 @@ public abstract class Maker
         GeneratorKind.Gear => new GearMaker(host),
         GeneratorKind.Puzzle => new PuzzleMaker(host),
         GeneratorKind.Painting => new PaintingMaker(host),
-        GeneratorKind.Terrain => new TerrainMaker(host),
         GeneratorKind.ColorLithophane => new ColorPhotoMaker(host, backlit: true),
         GeneratorKind.ColorPhoto => new ColorPhotoMaker(host, backlit: false),
         GeneratorKind.Logo => new LogoMaker(host),
@@ -103,6 +104,9 @@ public abstract class Maker
         GeneratorKind.Clicker => new ClickerMaker(host),
         GeneratorKind.Ornament => new OrnamentMaker(host),
         GeneratorKind.Bearing => new BearingMaker(host),
+        GeneratorKind.Mouthpiece => new MouthpieceMaker(host),
+        GeneratorKind.Bricks => new BricksMaker(host),
+        GeneratorKind.PhoneStand => new PhoneStandMaker(host),
         _ => new CookieCutterMaker(host),
     };
 

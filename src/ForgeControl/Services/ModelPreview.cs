@@ -53,10 +53,13 @@ public static class ModelPreview
     {
         var group = new Model3DGroup();
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
-        foreach (var (mesh, color, dx) in parts)
+        var shaded = new List<Vector3D>[parts.Count];
+        Parallel.For(0, parts.Count, k => shaded[k] = SmoothNormals(parts[k].Mesh));
+        for (var k = 0; k < parts.Count; k++)
         {
-            var g = new MeshGeometry3D();
-            var normals = SmoothNormals(mesh);
+            var (mesh, color, dx) = parts[k];
+            var normals = shaded[k];
+            var g = new MeshGeometry3D { Positions = new(normals.Count), Normals = new(normals.Count) };
             var i = 0;
             foreach (var t in mesh.Faces)
                 foreach (var v in t)
@@ -95,31 +98,38 @@ public static class ModelPreview
     {
         static (long, long, long) Key((double X, double Y, double Z) p) =>
             ((long)Math.Round(p.X * 1000), (long)Math.Round(p.Y * 1000), (long)Math.Round(p.Z * 1000));
-        var faces = mesh.Faces.ToList();
-        var area = new Vector3D[faces.Count];
-        var at = new Dictionary<(long, long, long), List<int>>();
+        var faces = mesh.Faces;
+        // Corners at one place, as a chain: the last one there, and from each the one before.
+        var (area, unit) = (new Vector3D[faces.Count], new Vector3D[faces.Count]);
+        var (place, before) = (new int[faces.Count * 3], new int[faces.Count * 3]);
+        var ids = new Dictionary<(long, long, long), int>(faces.Count);
+        var last = new List<int>(faces.Count);
         for (var f = 0; f < faces.Count; f++)
         {
             var (a, b, c) = (faces[f][0], faces[f][1], faces[f][2]);
-            area[f] = Vector3D.CrossProduct(new Vector3D(b.X - a.X, b.Y - a.Y, b.Z - a.Z), new Vector3D(c.X - a.X, c.Y - a.Y, c.Z - a.Z));
-            foreach (var p in faces[f])
+            var v = area[f] = Vector3D.CrossProduct(new Vector3D(b.X - a.X, b.Y - a.Y, b.Z - a.Z), new Vector3D(c.X - a.X, c.Y - a.Y, c.Z - a.Z));
+            unit[f] = v.Length > 1e-12 ? v / v.Length : new Vector3D();
+            for (var i = 0; i < 3; i++)
             {
-                var k = Key(p);
-                if (!at.TryGetValue(k, out var list)) at[k] = list = new List<int>();
-                list.Add(f);
+                var corner = f * 3 + i;
+                if (ids.TryAdd(Key(faces[f][i]), last.Count)) last.Add(-1);
+                var id = ids[Key(faces[f][i])];
+                (place[corner], before[corner], last[id]) = (id, last[id], corner);
             }
         }
         var cos = Math.Cos(Crease * Math.PI / 180);
-        var unit = area.Select(v => v.Length > 1e-12 ? v / v.Length : new Vector3D()).ToArray();
-        var normals = new List<Vector3D>(faces.Count * 3);
-        for (var f = 0; f < faces.Count; f++)
-            foreach (var p in faces[f])
+        var all = new Vector3D[faces.Count * 3];
+        Parallel.For(0, faces.Count, f =>
+        {
+            for (var i = 0; i < 3; i++)
             {
                 var n = new Vector3D();
-                foreach (var o in at[Key(p)])
-                    if (Vector3D.DotProduct(unit[f], unit[o]) >= cos) n += area[o];
-                normals.Add(n.Length > 1e-12 ? n / n.Length : unit[f]);
+                for (var o = last[place[f * 3 + i]]; o >= 0; o = before[o])
+                    if (Vector3D.DotProduct(unit[f], unit[o / 3]) >= cos) n += area[o / 3];
+                all[f * 3 + i] = n.Length > 1e-12 ? n / n.Length : unit[f];
             }
+        });
+        var normals = new List<Vector3D>(all);
         return normals;
     }
 

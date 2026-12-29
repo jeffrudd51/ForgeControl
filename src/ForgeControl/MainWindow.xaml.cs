@@ -968,11 +968,11 @@ public partial class MainWindow : Window
         // The generator windows that are offered: built, laid out and closed (no photo or model is loaded).
         foreach (var kind in FeatureSwitch.MakeSomething
                      ? new[] { GeneratorKind.Swatch, GeneratorKind.Lithophane, GeneratorKind.Words, GeneratorKind.Keyring, GeneratorKind.CookieCutter,
-                             GeneratorKind.Gridfinity, GeneratorKind.Drawer, GeneratorKind.QrSign, GeneratorKind.City, GeneratorKind.Terrain,
+                             GeneratorKind.Gridfinity, GeneratorKind.Drawer, GeneratorKind.QrSign, GeneratorKind.Map,
               GeneratorKind.Spool, GeneratorKind.Fasteners, GeneratorKind.Jar, GeneratorKind.Gear, GeneratorKind.Puzzle, GeneratorKind.Painting, GeneratorKind.Handle,
                              GeneratorKind.ColorLithophane, GeneratorKind.ColorPhoto, GeneratorKind.NamePlate, GeneratorKind.Box, GeneratorKind.Logo,
                              GeneratorKind.NameSign, GeneratorKind.ToolTray, GeneratorKind.Vase, GeneratorKind.Hook,
-                             GeneratorKind.PhotoWall, GeneratorKind.Clicker, GeneratorKind.Ornament, GeneratorKind.Bearing }
+                             GeneratorKind.PhotoWall, GeneratorKind.Clicker, GeneratorKind.Ornament, GeneratorKind.Bearing, GeneratorKind.PhoneStand, GeneratorKind.Bricks, GeneratorKind.Mouthpiece }
                      : new[] { GeneratorKind.Swatch })
         {
             var g = new GeneratorWindow(kind)

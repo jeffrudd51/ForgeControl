@@ -15,7 +15,6 @@ public class NewMakersLiveTests
     [InlineData("baseplate")]
     [InlineData("tray")]
     [InlineData("sign")]
-    [InlineData("city")]
     [InlineData("puzzle")]
     [InlineData("gears")]
     [InlineData("jar")]
@@ -47,7 +46,6 @@ public class NewMakersLiveTests
     [InlineData("colorlitho-240-phone")]   // on its side with a stand there is no room for the tower
     [InlineData("puzzle-color")]
     [InlineData("puzzle-gray")]
-    [InlineData("terrain")]
     [InlineData("holder")]
     [InlineData("handle-blocks")]
     [InlineData("handle-bolted")]
@@ -88,6 +86,11 @@ public class NewMakersLiveTests
     [InlineData("shape-lamp")]
     [InlineData("shape-heart")]
     [InlineData("shape-round")]
+    [InlineData("shape-ball")]
+    [InlineData("phone-stand")]
+    [InlineData("bricks")]
+    [InlineData("mouth-sax")]
+    [InlineData("mouth-trumpet")]
     [InlineData("bolts-socket")]
     [InlineData("bolts-flat")]
     [InlineData("bolts-thumb")]
@@ -96,9 +99,6 @@ public class NewMakersLiveTests
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
         if (Env("FORGECONTROL_MAKE_SLICE") is not { } work || Env("FORGECONTROL_CONVERT_MACHINE") is not { } machine) return;
         const string font = "Segoe UI";
-        if (what == "city" && Env("FORGECONTROL_MAKE_MAP") == null) return;
-        if (what == "terrain" && (Env("FORGECONTROL_MAKE_TERRAIN") == null || Env("FORGECONTROL_MAKE_AT") == null)) return;
-        double[] at = what is "city" or "terrain" ? Env("FORGECONTROL_MAKE_AT")!.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray() : [];
         var parts = what switch
         {
             "bin" => Organizers.Bin(new(2, 1, 4, 3, 1, true, true, true)),
@@ -106,6 +106,10 @@ public class NewMakersLiveTests
             "tray" => Organizers.Tray(Organizers.Plan(400, 300), 45, 2, 2),
             "sign" => QrSigns.QrSign(QrCode.WiFi("Forge", "hot anvil 42"), "Scan for Wi-Fi", font, 90, true),
             "puzzle" => Puzzle.Make(new(150, 100, 5, 4, Words: "FORGE", Font: font, Tray: true)),
+            "phone-stand" => PhoneStands.Make(new(PhoneStands.Phones[0].Phones[1], "flames", Words: "FORGECONTROL")).Parts,
+            "bricks" => Bricks.SetOut([(new("brick", 4, 2), 4), (new("slope", 2, 2), 2), (new("plate", 1, 2), 4), (new("round", 2, 2), 2)], 0.06),
+            "mouth-sax" => [new("mouthpiece", Mouthpieces.Make(Mouthpieces.Saxes[1], "even"))],
+            "mouth-trumpet" => [new("mouthpiece", Mouthpieces.Make(Mouthpieces.Horns[0]))],
             "gears" => Mechanical.Gears(new(2, 30, 10, 8, "herringbone", 15)),
             "jar" => Mechanical.Jar(new(70, 80)),
             "bolts" => Mechanical.Fasteners("set", "M10", 30, 0.2),
@@ -163,9 +167,7 @@ public class NewMakersLiveTests
             "bolts-flat" => Mechanical.Fasteners("set", "M8", 30, 0.2, 1, "flat", "square"),
             "bolts-thumb" => Mechanical.Fasteners("set", "M8", 30, 0.2, 1, "thumb", "wing"),
             "holder" => Lithophane.Make((LivePainting(work), Path.Combine(work, "painting-photo.png")).Item2, 185, 0.8, 3, true, holder: true),
-            "terrain" => Terrain.Make(Terrain.FromSavedTiles(Env("FORGECONTROL_MAKE_TERRAIN")!, at[0], at[1], at[2], "Terrain"),
-                                      new(150, at[2], 1.4, false, "FORGE", font, Terrain.SecondColor.Contours, ContourEvery: 100)),
-            _ => CityMap.Make(CityMap.Parse(File.ReadAllText(Env("FORGECONTROL_MAKE_MAP")!), "", at[0], at[1], at[2]), new(150, at[2], 1, false, "CHICAGO", font, true)),
+            _ => throw new InvalidOperationException("No make called " + what),
         };
         var colors = parts.Max(p => p.Filament);
         var print = await Generators.SliceAsync("Live " + what, parts, machine, Env("FORGECONTROL_CONVERT_PROCESS")!,
