@@ -104,7 +104,8 @@ public class LithophaneTests
             Assert.InRange(panel.Max(p => p.X) - panel.Min(p => p.X), 99.5, 100.5);
             Assert.InRange(panel.Max(p => p.Y) - panel.Min(p => p.Y), 105.5, 106.5);
             // The tab is the full thickness all the way across.
-            Assert.All(panel.Where(p => p.Y - panel.Min(q => q.Y) < 5.5 && p.Z > 0.01), p => Assert.InRange(p.Z, 2.99, 3.01));
+            var foot = panel.Min(q => q.Y);
+            Assert.All(panel.Where(p => p.Y - foot < 5.5 && p.Z > 0.01), p => Assert.InRange(p.Z, 2.99, 3.01));
             // The holder: 5 mm walls round a slot 0.4 mm wider and thicker than the panel, 6 mm deep, on a 3 mm floor.
             var stand = Vertices(parts[1].Mesh);
             Assert.InRange(stand.Max(p => p.X), 110.39, 110.41);                    // 100.4 + 2 x 5

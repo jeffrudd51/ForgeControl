@@ -40,6 +40,8 @@ public sealed class CalibrationJob
     public DateTime? Printed { get; set; }
     public DateTime? Saved { get; set; }
     public string? SavedAs { get; set; }
+    /// <summary>Set aside: kept in the list a while so another paired PC lets go of it too, and never shown.</summary>
+    public bool Gone { get; set; }
 
     /// <summary>Made by the slicer's own test for the calibration wizard (its mode: "temp", "flow", "pa_pattern"), or null.</summary>
     public string? SlicerMode { get; set; }
@@ -1084,7 +1086,9 @@ public static class Calibration
 
     // ---- the jobs list (so a result can be entered after the print, even after a restart) --------
 
-    public static List<CalibrationJob> Jobs()
+    public static List<CalibrationJob> Jobs() => All().Where(j => !j.Gone).ToList();
+
+    static List<CalibrationJob> All()
     {
         try { return File.Exists(JobsFile) ? JsonSerializer.Deserialize<List<CalibrationJob>>(File.ReadAllText(JobsFile)) ?? new() : new(); }
         catch (Exception e) { Log.Warn("Calibration: the list of test prints can't be read", e); return new(); }
@@ -1096,9 +1100,7 @@ public static class Calibration
     {
         lock (JobsGate)
         {
-            var all = Jobs().Where(j => j.Id != job.Id).Append(job).OrderByDescending(j => j.Made).Take(20).ToList();
-            Directory.CreateDirectory(Root);
-            File.WriteAllText(JobsFile, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
+            Write(All().Where(j => j.Id != job.Id).Append(job));
         }
         Changed?.Invoke();
     }
@@ -1107,10 +1109,49 @@ public static class Calibration
     {
         lock (JobsGate)
         {
-            var all = Jobs().Where(j => j.Id != job.Id).ToList();
-            File.WriteAllText(JobsFile, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
+            // One that printed may be on another paired PC's list too: it is kept as set aside, so it goes there as well.
+            var others = All().Where(j => j.Id != job.Id);
+            job.Gone = true;
+            Write(job.Printed != null ? others.Append(job) : others);
         }
         Changed?.Invoke();
+    }
+
+    static void Write(IEnumerable<CalibrationJob> jobs)
+    {
+        Directory.CreateDirectory(Root);
+        var file = JobsFile;
+        File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(jobs.OrderByDescending(j => j.Made).Take(40), new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(file + ".tmp", file, overwrite: true);
+    }
+
+    /// <summary>The tests other paired PCs should know: the ones that printed, with their results.</summary>
+    public static List<CalibrationJob> Shared() => All().Where(j => j.Printed != null).ToList();
+
+    /// <summary>
+    /// Takes over tests from another paired PC. The same test in both lists: the one further along counts (set aside,
+    /// then saved, then printed). True when something changed here.
+    /// </summary>
+    public static bool Merge(IEnumerable<CalibrationJob> theirs)
+    {
+        static int Stage(CalibrationJob j) => j.Gone ? 3 : j.Saved != null ? 2 : j.Printed != null ? 1 : 0;
+        var changed = false;
+        lock (JobsGate)
+        {
+            var all = All();
+            foreach (var j in theirs.Where(j => j is { Printed: not null, Id.Length: > 0 }))
+            {
+                var mine = all.FindIndex(x => x.Id == j.Id);
+                if (mine >= 0 && Stage(all[mine]) >= Stage(j)) continue;
+                // Older than everything a full list keeps: it would be dropped again at once.
+                if (mine < 0 && all.Count >= 40 && j.Made < all.Min(x => x.Made)) continue;
+                if (mine >= 0) all[mine] = j; else all.Add(j);
+                changed = true;
+            }
+            if (changed) Write(all);
+        }
+        if (changed) Changed?.Invoke();
+        return changed;
     }
 
     /// <summary>

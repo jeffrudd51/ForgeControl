@@ -20,38 +20,14 @@ public partial class ToolsView : UserControl
         // As many tool columns as fit (280 px each and a 16 px gap), up to all five in one row.
         SizeChanged += (_, e) => ToolGrid.Columns = Math.Clamp((int)((e.NewSize.Width - 48 + 16) / 296), 1, 5);
         Calibration.Changed += () => Dispatcher.BeginInvoke(Reload);
+        // A test that printed while the app was closed, or that another PC started, waits here for its result too.
+        IsVisibleChanged += (_, e) => { if (e.NewValue is true) _ = WaitingTests.LookAsync(((App)Application.Current).Printers); };
         Loaded += (_, _) => Reload();
     }
-
-    bool _askedHistory;
 
     public void Reload()
     {
         BuildList();
-        if (!_askedHistory) { _askedHistory = true; RecoverPrinted(); }
-    }
-
-    /// <summary>
-    /// A print carries on when ForgeControl closes. If a test printed while the app was away, the printer's history
-    /// knows: mark it, so the test waits for a result instead of asking for a second print (and more filament).
-    /// </summary>
-    async void RecoverPrinted()
-    {
-        var pending = Calibration.Jobs().Where(j => j.Printed == null && j.Saved == null && j.Gcode.Length > 0).ToList();
-        foreach (var group in pending.GroupBy(j => j.Printer))
-        {
-            var p = ((App)Application.Current).Printers.FirstOrDefault(x => x.Name == group.Key);
-            if (p == null) continue;
-            try
-            {
-                var history = await PrinterFiles.HistoryAsync(p.Moonraker, 50);
-                // A finished print only: one still printing waits until it is done. And it must have started after the
-                // test was made, because a test made again has the same file name as the one before it.
-                var printed = history.Where(h => h.Status == "completed").Select(h => (h.File, h.Started));
-                if (Calibration.MarkPrinted(group, printed)) BuildList();
-            }
-            catch (Exception e) { Log.Warn($"Calibration: couldn't read {p.Name}'s history for a printed test", e); }
-        }
     }
 
     void BuildList()

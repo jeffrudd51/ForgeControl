@@ -20,7 +20,7 @@ $Source = (Resolve-Path $Source).Path.TrimEnd('\')
 $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 $scripts = Split-Path $Source
-$names = 'apply-forge-patch.ps1', 'forge-brand.ps1', 'forge-design.ps1', 'forge-fins.ps1', 'forge-theme.ps1', 'trim-profiles.ps1', 'run-build.ps1'
+$names = 'apply-forge-patch.ps1', 'forge-brand.ps1', 'forge-design.ps1', 'forge-fins.ps1', 'forge-look.ps1', 'forge-theme.ps1', 'trim-profiles.ps1', 'run-build.ps1'
 
 # Every file but the build's own output, editor state and the project's AI helper files.
 $skip = '^(build|\.vs|\.git|\.agents|\.claude)\\|^deps\\(build|DL_CACHE)\\'
@@ -51,7 +51,7 @@ LICENSE.txt. There is no warranty.
 
 This folder is the complete source the program is built from, with the changes already made. What was changed:
 - forgecontrol\apply-forge-patch.ps1: running inside ForgeControl's window, and handing prints and saved files to it
-- forgecontrol\forge-brand.ps1, forge-theme.ps1, forge-design.ps1: name, icons, colors and layout
+- forgecontrol\forge-brand.ps1, forge-theme.ps1, forge-look.ps1, forge-design.ps1: name, icons, colors and layout
 - forgecontrol\forge-fins.ps1: the Support fins switch. It runs support_fins_orca.py (https://github.com/gittrahan/support-fins,
   MIT), unchanged, with numpy 2.5.5 and mini-racer 0.14.1 from https://pypi.org. The setup has these in resources\forge_fins.
 - forgecontrol\trim-profiles.ps1: printer profiles ForgeControl doesn't use are left out

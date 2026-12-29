@@ -43,6 +43,21 @@ public class SlicerHost : HwndHost
         FitChild();
     }
 
+    /// <summary>
+    /// Moves the hidden window to its place in the layout as it is now. WPF only moves it once it shows, so it came up
+    /// at its old size first and covered what had been opened beside it.
+    /// </summary>
+    public void PlaceWhileHidden()
+    {
+        if (IsVisible || Container == IntPtr.Zero || ActualWidth <= 0 || ActualHeight <= 0) return;
+        if (PresentationSource.FromVisual(this) is not { CompositionTarget: { } target, RootVisual: { } root }) return;
+        var at = TransformToAncestor(root).TransformBounds(new Rect(RenderSize));
+        at.Transform(target.TransformToDevice);
+        SetWindowPos(Container, IntPtr.Zero, (int)Math.Round(at.X), (int)Math.Round(at.Y), (int)Math.Round(at.Width), (int)Math.Round(at.Height),
+                     0x0004 /* NOZORDER */ | 0x0010 /* NOACTIVATE */);
+        FitChild();
+    }
+
     int _calls, _resizes;
     DateTime _since = DateTime.Now;
 

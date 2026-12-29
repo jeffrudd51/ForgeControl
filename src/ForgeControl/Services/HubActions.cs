@@ -132,6 +132,8 @@ public static class HubActions
             try { return Results.Json(new SaveReply("", App.Journal.Edit(e))); }
             catch (Exception ex) { return Fail(ex.Message, 404); }
         }));
+        // Printed calibration tests, so a result can be entered on any paired PC.
+        app.MapPost("/api/calibration/tests", (List<CalibrationJob> theirs) => Ui(() => { Calibration.Merge(theirs); return Calibration.Shared(); }));
         app.MapGet("/api/care", () => Ui(() => App.Care.View(DateTime.Now)));
         app.MapPost("/api/care/edit", (CareEdit e) => Ui<IResult>(() =>
         {

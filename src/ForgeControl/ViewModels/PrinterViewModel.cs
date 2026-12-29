@@ -965,6 +965,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
     async void BeginStaging(string file)
     {
         if (App.Settings.IsClient) return;   // the server stages it
+        if (Staging.IsTest(file)) { _job = null; return; }   // a calibration test: nothing to save afterwards
         if (_job != null && _job.Info.File == file && _job.Info.Status == "printing") return;
         try { _job = await Staging.BeginAsync(_mr, Name, _config.MoonrakerPort, file); }
         catch { _job = null; }
@@ -1066,7 +1067,7 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         var job = _job ?? Staging.All().FirstOrDefault(j => j.Info.Printer == Name && j.Info.Status == "printing" && j.Info.File == file);
         _job = null;
         if (job == null || job.Info.File != file) return;
-        if (state != "complete") { Staging.Discard(job); return; }
+        if (state != "complete" || Staging.IsTest(file)) { Staging.Discard(job); return; }
 
         job.Info.Status = "finished";
         job.Info.Ended = DateTime.Now;

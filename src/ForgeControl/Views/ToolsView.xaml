@@ -18,9 +18,9 @@
 
             <!-- The tools stretch across the tab: as many columns as fit, up to all five in one row. -->
             <UniformGrid x:Name="ToolGrid" Columns="5" Margin="0,0,-16,-16">
-                <Button Style="{StaticResource ToolTile}" Click="Wizard_Click" AutomationProperties.Name="Filament calibration">
+                <Button Style="{StaticResource ToolTile}" Click="Wizard_Click" AutomationProperties.Name="Calibrate">
                     <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Filament calibration" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="Calibrate" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Style="{StaticResource Caption}" FontSize="14" Margin="0,3,0,0" Text="Every test in order, saved to the preset"/>
                         </StackPanel>
                 </Button>

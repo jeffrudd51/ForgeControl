@@ -20,6 +20,22 @@ public class StagingTests
     }
 
     [Fact]
+    public void A_calibration_test_is_never_offered_for_the_library()
+    {
+        Assert.True(Staging.IsTest("ForgeControl/Calibration_Temperature_PETG_T3.gcode"));
+        Assert.False(Staging.IsTest("ForgeControl/Benchy.gcode"));
+        Assert.False(Staging.IsTest("Calibration_cube.gcode"));   // a file of yours
+        var job = Stage("Mr. Orange", out var folder);
+        try
+        {
+            job.Info.File = "ForgeControl/Calibration_Flow_PETG_T3.gcode";
+            job.Save();
+            Assert.DoesNotContain(Staging.Pending("Mr. Orange"), j => j.Folder == folder);
+        }
+        finally { try { Directory.Delete(folder, true); } catch { } }
+    }
+
+    [Fact]
     public void A_discarded_print_stops_waiting_even_when_its_gcode_is_still_open()
     {
         var job = Stage("Mr. Orange", out var folder);

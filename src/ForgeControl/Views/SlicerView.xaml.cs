@@ -527,6 +527,9 @@ public partial class SlicerView : UserControl
         }
     }
 
+    /// <summary>The tab is about to show beside a pane that was just opened: the slicer's window takes its new size first.</summary>
+    public void PlaceWhileHidden() => _host.PlaceWhileHidden();
+
     /// <summary>The tab was opened: start the slicer the first time (or again if it was closed).</summary>
     public void Shown()
     {

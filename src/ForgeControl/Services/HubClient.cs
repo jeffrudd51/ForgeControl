@@ -182,6 +182,8 @@ public static class HubClient
         return r.IsSuccessStatusCode ? await r.Content.ReadAsByteArrayAsync() : null;
     }
     public static Task<SaveReply> EditJournalAsync(JournalEdit e) => PostAsync<SaveReply>("/api/journal/edit", e);
+    /// <summary>Gives the server this PC's printed calibration tests and gets the ones it has (a server from 0.1.0-alpha.92).</summary>
+    public static Task<List<CalibrationJob>> ShareTestsAsync(List<CalibrationJob> mine) => PostAsync<List<CalibrationJob>>("/api/calibration/tests", mine);
     public static Task<List<CarePrinter>> CareAsync() => SendAsync<List<CarePrinter>>(HttpMethod.Get, "/api/care");
     public static Task<SaveReply> EditCareAsync(CareEdit e) => PostAsync<SaveReply>("/api/care/edit", e);
     public static Task<ShopList> ShoppingAsync() => SendAsync<ShopList>(HttpMethod.Get, "/api/shopping");

@@ -84,6 +84,12 @@ public static class Staging
 {
     public static string Root => Path.Combine(AppSettings.LocalFolder, "staging");
 
+    /// <summary>
+    /// One of ForgeControl's calibration tests, by the name it gives them on the printer (so also one another PC sent):
+    /// its result goes into the preset, and the print is never offered for the Library.
+    /// </summary>
+    public static bool IsTest(string file) => file.Replace('\\', '/').StartsWith("ForgeControl/Calibration_", StringComparison.OrdinalIgnoreCase);
+
     static readonly HttpClient Download = new() { Timeout = TimeSpan.FromMinutes(30) };
 
     static string Safe(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '-').ToArray());
@@ -260,7 +266,7 @@ public static class Staging
 
     /// <summary>Finished prints still waiting for Save / Don't save, newest first.</summary>
     public static List<StagedJob> Pending(string printer) =>
-        All().Where(j => j.Info.Printer == printer && j.Info.Status == "finished")
+        All().Where(j => j.Info.Printer == printer && j.Info.Status == "finished" && !IsTest(j.Info.File))
              .OrderByDescending(j => j.Info.Ended ?? j.Info.Started).ToList();
 
     /// <summary>Unsaved prints are kept for 7 days; folders without a readable job.json are removed.</summary>

@@ -265,6 +265,7 @@ public partial class CalibrationWindow : Window
                                           spoolPa: _job.Kind != CalibrationKind.PressureAdvance, calibration: true);
             _job.Printed = DateTime.Now;
             Calibration.Save(_job);
+            (Application.Current.MainWindow as MainWindow)?.ScrollTo(p.Name);   // the Printers tab, to watch it
             ShowResult();
             Note(ResultNote, $"Printing on {p.Name} now (about {Minutes(_job.Minutes)}). Enter the result when it's done: you can close this and come back from Tools → Test prints.",
                  Colors2.Green);

@@ -3,6 +3,30 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.92: A Matching Slicer and Easier Calibration
+
+### Highlights
+
+- **The slicer looks like the rest.** The Slicer tab has ForgeControl's lettering, tabs, buttons and icons, dark and
+  light.
+- **Pick up where you left off.** Calibrate opens right on the test that waits for its result, even after ForgeControl
+  was closed, or when you started it on another of your paired PCs (each PC needs this version).
+- **Watch the test print.** When a calibration test starts printing, the Printers tab opens, with the calibration
+  panel still beside it.
+
+### Changes and fixes
+
+- **Fixed:** the calibration panel lists the filament in every toolhead as soon as the printer connects, and follows
+  along when you change a spool.
+- **Fixed:** the calibration panel no longer opens as an empty white area next to the slicer.
+- **Fixed:** the next calibration test clears the last one off the slicer's plate by itself. A test plate no longer
+  asks to be saved or restored.
+- **Tests stay out of the Library.** A finished calibration test no longer asks whether to save it to the Library.
+- **Other nozzles.** The README on GitHub now covers using different nozzle sizes and High Flow nozzles, which work but
+  aren't fully tested yet.
+- **Calibrate.** The Filament calibration button on the Tools tab is now called Calibrate, since it does the filament
+  and the printer.
+
 ## 0.1.0-alpha.91: Photo Walls, Ornaments and Electricity Costs
 
 ### Highlights

@@ -41,6 +41,9 @@ public partial class CalibrationWizardPane : UserControl
     double? _picked;        // the choice picked in the read phase
     CancellationTokenSource? _cts;
     PrinterViewModel? _watched;
+    PrinterViewModel? _listed;   // the printer whose toolheads are in the list: its filament can change while it shows
+    string? _autoPreset;         // the preset picked for the spool (another one was picked by hand)
+    bool _relabeling;
     DateTime _lastLive;
 
         /// <summary>Opens the wizard in the main window's right pane, for this printer and toolhead when given.</summary>
@@ -54,7 +57,38 @@ public partial class CalibrationWizardPane : UserControl
     /// <summary>The pane is shown for this printer and toolhead (when given): the main window calls this.</summary>
     public void Prepare(PrinterViewModel? printer = null, int? head = null, bool printerMode = false)
     {
+        Choose(printer, head, printerMode);
+        if (printerMode) return;
+        PickUpWaiting(printer?.Name, head);
+        _ = LookForWaitingAsync(printer?.Name, head);
+    }
+
+    readonly HashSet<string> _pickedUp = new();   // tests the pane went to by itself: once each, then it opens as usual
+
+    /// <summary>Goes to the test that printed and still waits for what you see on it (or is printing now).</summary>
+    bool PickUpWaiting(string? printer, int? head)
+    {
+        if (_job is { Printed: not null } shown && _pickedUp.Contains(shown.Id) || _waiting || _making || _measuring) return false;
+        if (WaitingTests.Waiting(Calibration.Jobs().Where(j => !_pickedUp.Contains(j.Id) && _printers.Any(p => p.Name == j.Printer)), printer, head) is not { } job) return false;
+        _pickedUp.Add(job.Id);
+        Prepare(job);
+        return true;
+    }
+
+    /// <summary>The same for a test this PC doesn't know about yet: printed while the app was closed, or started on another PC.</summary>
+    async Task LookForWaitingAsync(string? printer, int? head)
+    {
+        (object?, int, string?, WizardStep, CalibrationJob?, bool) Showing() => (Printer, Head, Preset, _step, _job, _showStep);
+        var before = Showing();
+        await WaitingTests.LookAsync(_printers.ToList());
+        // Only while the pane is as it was opened: not under your hands.
+        if (IsVisible && Showing() == before) PickUpWaiting(printer, head);
+    }
+
+    void Choose(PrinterViewModel? printer, int? head, bool printerMode)
+    {
         if (printer != null) PrinterBox.SelectedItem = PrinterBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag == printer);
+        UpdateHeads();
         if (head is int h) HeadBox.SelectedItem = HeadBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag is int x && x == h);
         if (printerMode) PrinterMode.IsChecked = true;
         else if (head != null) FilamentMode.IsChecked = true;
@@ -65,7 +99,7 @@ public partial class CalibrationWizardPane : UserControl
     public void Prepare(CalibrationJob job)
     {
         var p = ((App)Application.Current).Printers.FirstOrDefault(x => x.Name == job.Printer);
-        Prepare(p, job.Head, printerMode: ForPrinter(job.Kind));
+        Choose(p, job.Head, ForPrinter(job.Kind));
         if (ForPrinter(job.Kind)) _printerStep = job.Kind == CalibrationKind.WallSpeed ? PrinterStep.WallSpeed : PrinterStep.FirstLayer;
         else
         {
@@ -132,23 +166,69 @@ public partial class CalibrationWizardPane : UserControl
     void Printer_Changed(object sender, SelectionChangedEventArgs e)
     {
         HeadBox.Items.Clear();
+        if (_listed != null) _listed.Changed -= OnListedChanged;
+        _listed = Printer;
+        if (_listed != null) _listed.Changed += OnListedChanged;
         if (Printer is not { } p) { Refresh(); return; }
         var heads = p.Tools.Count > 0 ? p.Tools.Count : 4;
         for (var h = 0; h < heads; h++)
-            HeadBox.Items.Add(new ComboBoxItem { Content = $"T{h} · {FilamentCheck.LoadedFor(p, h).Text}", Tag = h });
+            HeadBox.Items.Add(new ComboBoxItem { Content = HeadText(p, h), Tag = h });
         HeadBox.SelectedIndex = 0;
         if (!FilamentSide) { _job = null; Refresh(); }
     }
 
+    /// <summary>"T1 · Sunlu PLA". A printer that hasn't answered yet isn't called empty.</summary>
+    static string HeadText(PrinterViewModel p, int head)
+    {
+        var loaded = FilamentCheck.LoadedFor(p, head);
+        return loaded.Empty && !p.IsOnline ? $"T{head}" : $"T{head} · {loaded.Text}";
+    }
+
+    void OnListedChanged()
+    {
+        if (IsVisible) UpdateHeads();
+    }
+
+    /// <summary>
+    /// The toolheads' filaments as they are now. The pane is built before the printers have answered, and a spool can be
+    /// swapped while it shows. A preset picked for the old spool follows; one picked by hand, or a test under way, stays.
+    /// </summary>
+    internal void UpdateHeads()
+    {
+        if (Printer is not { } p || HeadBox.SelectedItem is not ComboBoxItem { Tag: int head } at) return;
+        var changed = false;
+        foreach (var i in HeadBox.Items.Cast<ComboBoxItem>())
+        {
+            var text = HeadText(p, (int)i.Tag);
+            if (text == i.Content as string) continue;
+            i.Content = text;
+            changed |= i == at;
+        }
+        if (!changed) return;
+        // A closed ComboBox keeps showing the text it had when the item was picked: pick it again.
+        _relabeling = true;
+        HeadBox.SelectedItem = null;
+        HeadBox.SelectedItem = at;
+        _relabeling = false;
+        if (_job != null || _waiting || _making || _measuring || Preset != _autoPreset) return;
+        if (FilamentPicks.PresetFor(FilamentCheck.LoadedFor(p, head)) is { } best && best != Preset) PickPreset(p);
+        else Refresh();
+    }
+
     void Head_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (Printer is not { } p || HeadBox.SelectedIndex < 0) return;
+        if (!_relabeling && Printer is { } p && HeadBox.SelectedIndex >= 0) PickPreset(p);
+    }
+
+    void PickPreset(PrinterViewModel p)
+    {
         var loaded = FilamentCheck.LoadedFor(p, Head);
         PresetBox.Items.Clear();
         foreach (var n in ProjectConverter.Filaments()) PresetBox.Items.Add(new ComboBoxItem { Content = SlicerProfiles.Pretty(n), Tag = n });
         var best = FilamentPicks.PresetFor(loaded);
         PresetBox.SelectedItem = PresetBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == best)
                                  ?? (PresetBox.Items.Count > 0 ? PresetBox.Items[0] : null);
+        _autoPreset = Preset;
     }
 
     void Preset_Changed(object sender, SelectionChangedEventArgs e)
@@ -158,6 +238,12 @@ public partial class CalibrationWizardPane : UserControl
         _showStep = false;
         ForgetPreset();
         _step = NextStep();
+        // A test of this spool that printed and has no result yet comes first.
+        if (Printer is { } p && Preset is { } preset && WaitingTests.Waiting(Calibration.Jobs().Where(j => !ForPrinter(j.Kind)), p.Name, Head, preset) is { } job)
+        {
+            _step = CalibrationWizard.Steps.FirstOrDefault(s => CalibrationWizard.KindOf(s) == job.Kind, _step);
+            _job = job;
+        }
         Refresh();
     }
 
@@ -242,6 +328,8 @@ public partial class CalibrationWizardPane : UserControl
         Dispatcher.BeginInvoke(() =>
         {
             ForgetPreset();
+            // The result was entered, or the test set aside, in another window or on another PC.
+            if (_job is { Printed: not null, Saved: null } at && Calibration.Shared().FirstOrDefault(j => j.Id == at.Id) is { } now && (now.Gone || now.Saved != null)) _job = null;
             if (_job == null && FilamentSide && DoneSteps.Contains(_step)) _step = NextStep();
             Refresh();
         });
@@ -460,7 +548,8 @@ public partial class CalibrationWizardPane : UserControl
         if (Printer is not { } p) return null;
         var kind = Kind;
         return Calibration.Jobs()
-            .Where(j => j.Saved == null && j.Kind == kind && j.Printer == p.Name && j.Made > DateTime.Now.AddDays(-7) && File.Exists(j.Gcode)
+            .Where(j => j.Saved == null && j.Kind == kind && j.Printer == p.Name && j.Made > DateTime.Now.AddDays(-7)
+                        && (j.Printed != null || File.Exists(j.Gcode))      // reading a printed one needs no file
                         && (kind == CalibrationKind.ZOffset ? j.Sheet : kind == CalibrationKind.WallSpeed || j.Filament == Preset && j.Head == Head)
                         && (!InSlicer || j.SlicerMode != null))
             .OrderByDescending(j => j.Made).FirstOrDefault();
@@ -1528,8 +1617,10 @@ public partial class CalibrationWizardPane : UserControl
             job.Printed = DateTime.Now;
             Calibration.Save(job);
             _wasPrinting = true;
+            _pickedUp.Add(job.Id);
             Refresh();
             Say(Note, $"Started on {p.Name}: about {Minutes(job.Minutes)}.", Colors2.Green);
+            Host?.ScrollTo(p.Name);   // the Printers tab, to watch it; this pane stays beside it
         }
         catch (Exception ex)
         {

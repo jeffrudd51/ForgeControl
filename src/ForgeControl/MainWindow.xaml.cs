@@ -402,17 +402,27 @@ public partial class MainWindow : Window
     /// <summary>Opens the calibration wizard in the right pane, for this printer and toolhead when given.</summary>
     public void OpenWizard(PrinterViewModel? printer = null, int? head = null, bool printerMode = false)
     {
-        TryShowSlicer();     // the slicer's tests are set up in the Slicer tab, which stays on the left
-        ShowWizard(true);
+        ShowWizardBesideSlicer();     // the slicer's tests are set up in the Slicer tab, which stays on the left
         Wizard.Prepare(printer, head, printerMode);
     }
 
     /// <summary>Opens the calibration wizard on a test made earlier (Tools → Test prints).</summary>
     public void OpenWizard(CalibrationJob job)
     {
-        TryShowSlicer();
-        ShowWizard(true);
+        ShowWizardBesideSlicer();
         Wizard.Prepare(job);
+    }
+
+    /// <summary>
+    /// The pane first, then the Slicer tab: the slicer's window then appears at its final width. Shown the other way
+    /// round it covered the pane's place for a moment, and Windows could leave that part of the screen white.
+    /// </summary>
+    void ShowWizardBesideSlicer()
+    {
+        ShowWizard(true);
+        if (IsVisible) { UpdateLayout(); Slicer.PlaceWhileHidden(); }
+        TryShowSlicer();
+        ScheduleRepaint();
     }
 
     public void CloseWizard() => ShowWizard(false);
@@ -837,6 +847,19 @@ public partial class MainWindow : Window
         for (var child = GetWindow(hwnd, GW_CHILD); child != IntPtr.Zero; child = GetWindow(child, GW_HWNDNEXT))
             if (child != slicer)
                 RedrawWindow(child, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        // Beside the slicer, asking Windows isn't enough: the pane could stay white until another tab was opened. A
+        // change WPF has to draw (too faint to see, behind everything in the pane) puts the whole pane up again.
+        if (SlicerShown && (ClaudeShown || WizardShown))
+            SidePane.Background = ReferenceEquals(SidePane.Background, FaintBrush) ? System.Windows.Media.Brushes.Transparent : FaintBrush;
+    }
+
+    static readonly System.Windows.Media.Brush FaintBrush = Faint();
+
+    static System.Windows.Media.Brush Faint()
+    {
+        var b = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(1, 128, 128, 128));
+        b.Freeze();
+        return b;
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

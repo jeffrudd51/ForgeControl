@@ -149,7 +149,7 @@
         <GridSplitter x:Name="Splitter" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent"
                       Visibility="Collapsed" DragCompleted="Splitter_DragCompleted" ToolTip="Drag to resize"/>
         <!-- The right column: the Claude panel or the calibration wizard, one at a time -->
-        <Grid Grid.Column="2">
+        <Grid x:Name="SidePane" Grid.Column="2">
             <v:ClaudePanel x:Name="Claude" Visibility="Collapsed"/>
             <v:CalibrationWizardPane x:Name="Wizard" Visibility="Collapsed"/>
         </Grid>

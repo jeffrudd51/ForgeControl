@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/jeffrudd51/ForgeControl?include_prereleases&label=release)](https://github.com/jeffrudd51/ForgeControl/releases) [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)](https://www.microsoft.com/windows/windows-11)
 
-**A native Windows 11 app for Snapmaker U1 printers, their Anycubic ACE 2 Pro units, and Anycubic Kobra printers on Rinkhals (experimental).**
+**A native Windows 11 app for Snapmaker U1 printers, their Anycubic ACE 2 Pro units, and Anycubic Kobra printers on Rinkhals (experimental). Different nozzle sizes and High Flow nozzles, even mixed on one printer, work too (still being tested).**
 
 ForgeControl shows every printer live on one screen: the camera, the toolheads, the ACE slots and the spools in them.
 It keeps a Library of the prints worth keeping, queues multi-plate projects across printers, measures and saves each
@@ -24,6 +24,9 @@ One PC can run it on its own. It can also keep the Library for a few PCs, with t
   any slot and on any printer. What a print uses is counted as it prints, so a nearly empty spool warns you first.
 - **Tune a filament with a guided wizard.** Temperature, flow, pressure advance, retraction, cooling and more, with a
   test print, a picture to read and the value saved straight into the slicer preset.
+- **Mix your nozzles.** Give each toolhead its own nozzle: 0.2 for fine detail next to a 0.4, a bigger one, or a High
+  Flow one. ForgeControl reads what is fitted and slices and checks for it. The option is there, but it hasn't been
+  [fully tested](#other-nozzle-sizes-and-types-not-fully-tested) yet.
 - **Print without leaving the app.** ForgeControl Slicer, built on the newest stable OrcaSlicer, runs in the Slicer tab next
   to the printers. A finished plate goes to the Library, to a printer, or to a queue.
 - **Ask Claude while you work.** A side panel runs Claude Code on your own account, with your printers and presets at
@@ -182,6 +185,25 @@ any PC.
   wind every spool out of it. The chamber light comes on before loads, unloads and ejects.
 - **MultiACE updates:** when a newer MultiACE is out (checked about every 12 hours), the printer card shows
   "MultiACE x available". Click it to install, while the printer is idle.
+
+## Other nozzle sizes and types (not fully tested)
+
+Your printer doesn't have to have four 0.4 mm nozzles. ForgeControl can work with other sizes (0.2, 0.6, 0.8) and with
+High Flow nozzles, and each toolhead can have a different one. **It hasn't been tested much on real prints yet**: most
+of our printing is done with standard 0.4 mm nozzles. Start with a small print, and please
+[tell us how it went](https://github.com/jeffrudd51/ForgeControl/issues).
+
+- **It sees what is fitted.** Each toolhead on the printer card shows its nozzle as the printer reports it: 0.4, 0.8,
+  HF for High Flow, HS for hardened steel.
+- **It slices for it.** In the Slicer tab, set each toolhead's size and type. Projects that ForgeControl slices for you
+  use the nozzles that are really on the printer.
+- **It checks before printing.** A plate sliced for another nozzle size, or for High Flow when the toolhead has a
+  standard nozzle, isn't sent, and you're told why. A plate for a standard nozzle may run on a High Flow one of the
+  same size.
+- **Fine detail on a smaller nozzle.** With a 0.2 next to a 0.4, the Print window can give the words or small details to
+  the 0.2 and leave the rest to the 0.4. It shows what that costs in time.
+- **Not yet:** the calibration tests are made for 0.4 mm nozzles, standard or High Flow. For another size, start from
+  the slicer's own presets.
 
 ## Anycubic Kobra printers (experimental)
 
@@ -463,7 +485,7 @@ The list is kept on the server; paired PCs show the same.
 **Tools** in the top bar is a set of tiles: the tools across the top, and the things you
 can make below them. Click one to open it.
 
-- **Filament calibration**: the wizard, every filament test in order, for one spool. See
+- **Calibrate**: the wizard, every filament test in order, for one spool. See
   [Calibrating a filament](#calibrating-a-filament).
 - **One calibration test**: pick the printer, the toolhead with the spool, its filament preset and a test. Do the tests in the
   order they're numbered (first layer, temperature, cooling, flow, fine flow, pressure advance, retraction, max flow,
@@ -531,12 +553,12 @@ can make below them. Click one to open it.
   anything first. Once Print has sent it, the make windows close and the Printers tab shows it printing.
 
 Under the tiles, **Waiting for your result** lists a test that has printed but has no result yet: **Enter result…** or
-**Remove**. A test that finished while ForgeControl was closed shows up here too, once the printer's history shows it
-finished.
+**Remove**. A test that printed while ForgeControl was closed shows up here too, and so does one started on another of
+your paired PCs. **Calibrate** opens right on it.
 
 ## Calibrating a filament
 
-**Tools → Filament calibration** opens the wizard in the right pane, beside the
+**Tools → Calibrate** opens the wizard in the right pane, beside the
 Slicer tab, and takes a spool from new to tuned, step by step: temperature, flow, fine flow, pressure advance,
 retraction, ironing, cooling, and (optional) max speed and fit and bridges. Pick the printer and toolhead; the spool's preset is picked for
 you. **The printer** instead does the first layer (Z offset) and toolhead alignment, which the U1 runs on its own
@@ -553,7 +575,8 @@ that printer skips those speeds, whatever the filament.
 - Before printing it checks the printer is free and the right filament is on that toolhead. Clear the bed when the
   step says so, before you click: the print starts by itself as soon as the checks pass, so those buttons are one
   click. If a check fails, it says which one and keeps the **Print** button.
-- While the test prints it shows the progress. When it's done it shows a picture taken just before the bed lowered,
+- When the test starts printing, the Printers tab opens so you can watch it, and the wizard stays beside it. It shows
+  the progress. When it's done it shows a picture taken just before the bed lowered,
   the guide to reading it, and the choices in the order you see them. **Ask Claude** goes through the part against the
   guide and says which to pick.
 - **Fit and bridges** makes parts fit and undersides clean. It prints a small block to measure with calipers and nine
