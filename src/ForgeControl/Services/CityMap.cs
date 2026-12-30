@@ -21,7 +21,10 @@ public static class CityMap
     /// <summary>A shape on the map in metres from the middle (X east, Y north): its outlines, holes among them.</summary>
     /// <param name="Known">The map gives its height; otherwise it is a guess.</param>
     /// <param name="Part">A piece of a building that is already counted (a tower's steps).</param>
-    public sealed record Building(List<List<Point>> Rings, double Height, bool Known = true, bool Part = false);
+    /// <param name="RoofHigh">How much of the height is its roof, or 0.</param>
+    /// <param name="Facing">The field that stands on one side only look at.</param>
+    public sealed record Building(List<List<Point>> Rings, double Height, bool Known = true, bool Part = false,
+                                  MapRoofs.Top Roof = MapRoofs.Top.Flat, double RoofHigh = 0, List<Point>? Facing = null);
     public sealed record Street(List<Point> Line, double Wide);
 
     /// <summary>The map round a place, <paramref name="Meters"/> across.</summary>
@@ -33,6 +36,7 @@ public static class CityMap
         /// <summary>Rivers and streams the map has as a line.</summary>
         public List<Street> Rivers { get; } = new();
         public List<Point> Trees { get; } = new();
+        public List<MapRoofs.Pitch> Pitches { get; } = new();
     }
 
     // ---- the map ------------------------------------------------------------------------------------
@@ -164,6 +168,8 @@ public static class CityMap
             .Select(p => new Point((p.GetProperty("lon").GetDouble() - lon) * east, (p.GetProperty("lat").GetDouble() - lat) * PerDegree)).ToList();
         var coast = new List<List<Point>>();
         var towers = new List<Building>();
+        var stadiums = new List<int>();
+        var grounds = new List<List<Point>>();
         foreach (var e in doc.RootElement.GetProperty("elements").EnumerateArray())
         {
             if (!e.TryGetProperty("tags", out var tags)) continue;
@@ -179,17 +185,22 @@ public static class CityMap
                 : Rings(members.EnumerateArray().Where(m => m.GetProperty("type").GetString() == "way").Select(Line).ToList());
             rings.RemoveAll(r => r.Count < 2);
             if (rings.Count == 0) continue;
+            if (Tag("leisure") == "stadium") grounds.AddRange(rings.Where(r => r.Count > 3));
             if (Tag("building") is { Length: > 0 } kind)
             {
                 if (kind == "no" || Tag("location") == "underground") continue;
                 rings.RemoveAll(r => r.Count < 4);
-                if (rings.Count > 0) area.Buildings.Add(new(rings, HeightOf(kind, Tag("height"), Tag("building:levels")), Tag("height") + Tag("building:levels") != ""));
+                if (rings.Count == 0) continue;
+                if (kind is "stadium" or "grandstand" || Tag("leisure") == "stadium") stadiums.Add(area.Buildings.Count);
+                area.Buildings.Add(new(rings, HeightOf(kind, Tag("height"), Tag("building:levels")), Tag("height") + Tag("building:levels") != "",
+                    Roof: MapRoofs.Named(Tag("roof:shape")), RoofHigh: Number(Tag("roof:height"))));
             }
             else if (Tag("building:part") is { Length: > 0 } part)
             {
                 rings.RemoveAll(r => r.Count < 4);
                 if (part != "no" && rings.Count > 0 && Tag("height") + Tag("building:levels") != "")
-                    towers.Add(new(rings, HeightOf(part, Tag("height"), Tag("building:levels")), Part: true));
+                    towers.Add(new(rings, HeightOf(part, Tag("height"), Tag("building:levels")), Part: true,
+                        Roof: MapRoofs.Named(Tag("roof:shape")), RoofHigh: Number(Tag("roof:height"))));
             }
             else if (Tag("highway") is { Length: > 0 } road)
             {
@@ -206,6 +217,7 @@ public static class CityMap
                 rings.RemoveAll(r => r.Count < 4);
                 if (rings.Count == 0) continue;
                 if (Tag("natural") == "water" || Tag("waterway") == "riverbank") { area.Water.Add(rings); continue; }
+                if (Tag("leisure") == "pitch") area.Pitches.AddRange(rings.Select(r => new MapRoofs.Pitch(r, MapRoofs.Played(Tag("sport")))));
                 var wood = Tag("natural") == "wood" || Tag("landuse") == "forest";
                 if (wood) area.Woods.Add(rings);
                 if (wood || Tag("natural") is "scrub" or "grassland" or "heath" or "wetland"
@@ -215,6 +227,7 @@ public static class CityMap
             }
         }
         if (Sea(coast, meters / 2) is { Count: > 0 } sea) area.Water.Add(sea);
+        MapRoofs.FindStands(area, stadiums, grounds, towers);
         AddTowers(area, towers);
         return area;
     }
@@ -279,7 +292,9 @@ public static class CityMap
                 if (!h.Box.IntersectsWith(box)) continue;
                 var both = Rect.Intersect(h.Box, box);
                 double shared = both.Width * both.Height, all = h.Box.Width * h.Box.Height + box.Width * box.Height - shared;
-                if (shared < all * 0.5 && !Inside(h.Rings, middle) && !Inside(m.Rings, h.Middle)) continue;
+                // A big one that the edge of a tile cut in two has its middle elsewhere, but lies on the same outline.
+                if (shared < all * 0.5 && !Inside(h.Rings, middle) && !Inside(m.Rings, h.Middle)
+                    && m.Rings.SelectMany(r => r).Count(p => Inside(h.Rings, p) || MapRoofs.Away(h.Rings, p) < 2) < 0.8 * m.Rings.Sum(r => r.Count)) continue;
                 same = true;
                 if (!area.Buildings[h.Index].Known && m.Height > 0) area.Buildings[h.Index] = area.Buildings[h.Index] with { Height = Math.Clamp(m.Height, 2.5, 900), Known = true };
             }
@@ -371,21 +386,23 @@ public static class CityMap
         return sea;
     }
 
+    static double Number(string s)
+    {
+        s = s.Trim();
+        var feet = s.EndsWith("ft", StringComparison.OrdinalIgnoreCase) || s.EndsWith('\'');
+        var digits = new string(s.TakeWhile(c => char.IsDigit(c) || c == '.').ToArray());
+        return double.TryParse(digits, NumberStyles.Float, Inv, out var v) ? feet ? v * 0.3048 : v : 0;
+    }
+
     /// <summary>In metres: what the map says, else three a floor, else what that kind of building usually is.</summary>
     internal static double HeightOf(string kind, string height, string floors)
     {
-        static double Number(string s)
-        {
-            s = s.Trim();
-            var feet = s.EndsWith("ft", StringComparison.OrdinalIgnoreCase) || s.EndsWith('\'');
-            var digits = new string(s.TakeWhile(c => char.IsDigit(c) || c == '.').ToArray());
-            return double.TryParse(digits, NumberStyles.Float, Inv, out var v) ? feet ? v * 0.3048 : v : 0;
-        }
         var h = Number(height) is > 0 and var m ? m : Number(floors) is > 0 and var f ? f * 3 + 1 : kind switch
         {
             "garage" or "garages" or "shed" or "carport" or "roof" or "hut" => 3,
             "house" or "detached" or "semidetached_house" or "terrace" or "bungalow" => 7,
             "church" or "cathedral" => 18,
+            "stadium" => 20,
             "apartments" or "office" or "hotel" or "hospital" or "commercial" => 14,
             _ => 8,
         };

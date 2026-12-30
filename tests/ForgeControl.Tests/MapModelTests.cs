@@ -143,7 +143,7 @@ public class MapModelTests
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var map = await MapModel.FetchAsync(new(f[6], N(0), N(1), N(2), N(3)), null, CancellationToken.None);
         log.AppendLine($"{f[6]}: fetched {clock.Elapsed.TotalSeconds:0.0} s; {map.Town?.Buildings.Count} buildings, {map.Town?.Streets.Count} streets; {MapModel.CreditOf(map)}");
-        var spec = new MapModel.Spec(N(4), Enum.Parse<MapModel.Shape>(f[5]), MapModel.HillsFor(map), Border: 5, Words: f[6]);
+        var spec = new MapModel.Spec(N(4), Enum.Parse<MapModel.Shape>(f[5]), MapModel.HillsFor(map), Border: 5, Words: f[6], Tall: f.Length > 7 ? N(7) : 1);
         foreach (var draft in new[] { false, true })
         {
             clock.Restart();
@@ -151,7 +151,7 @@ public class MapModelTests
             log.AppendLine($"draft {draft}: {clock.Elapsed.TotalSeconds:0.0} s, hills x{spec.Hills}, {made.Parts.Sum(p => p.Mesh.Triangles):n0} triangles: {string.Join(", ", made.Parts.Select(p => $"{p.Role} {p.Mesh.Triangles:n0}"))}");
             if (draft) continue;
             clock.Restart();
-            File.WriteAllBytes(Path.Combine(folder, f[6] + ".png"), ModelPreview.Render(made.Parts.Select(p => (p.Mesh, Ideal(p.Role), 0.0)).ToList()));
+            File.WriteAllBytes(Path.Combine(folder, f[6] + ".png"), ModelPreview.Render(made.Parts.Select(p => (p.Mesh, Ideal(p.Role), 0.0)).ToList(), 1100));
             log.AppendLine($"drawn {clock.Elapsed.TotalSeconds:0.0} s");
         }
         File.WriteAllText(Path.Combine(folder, f[6] + ".txt"), log.ToString());

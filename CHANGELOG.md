@@ -3,6 +3,18 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.97: Real Stadiums
+
+### Highlights
+
+- **Stadiums on the Map tool.** Print your team's home with rows of seats rising from the field to the rim. Football and
+  soccer fields get their lines.
+- **Domes and pitched roofs on maps.** Domes come out round and hipped roofs slope, wherever the map knows the roof's shape.
+
+### Changes and fixes
+
+- **Fixed:** the smallest maps, under about 400 m across, now load everywhere.
+
 ## 0.1.0-alpha.96: Color Calibration
 
 ### Highlights

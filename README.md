@@ -549,7 +549,7 @@ can make below them. Click one to open it.
   - **Drawer handle**: 28 pulls and knobs with rounded edges, for M3 or M4 screws, none needing supports. Pulls are made
     to your drawer's hole spacing: staple, arched, tapered, ribbed, a cup pull, one that holds a label, and more. Most
     print on their side, so they're strong where you pull.
-  - **Map**: drag a frame over a live map, or type a place, and print that piece of the world with its hills, buildings at
+  - **Map**: drag a frame over a live map, or type a place, and print that piece of the world with its hills, buildings (stadiums with their stands, domes too) at
     their real heights, streets, water, woods and snow, each in its own color. Add a trail from a GPX file, a name, a plate
     behind it and magnet holes. Square, rectangle, round, hexagon or octagon. The map comes from OpenStreetMap
     (© OpenStreetMap contributors), with more buildings from Overture Maps; heights from the US Geological Survey in the US

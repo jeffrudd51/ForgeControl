@@ -240,6 +240,13 @@ public static class MapModel
             else Tidy(water, 1.2);
             var green = parks ? Empty() : Field.Of(on, seen(Terrain.Cover.Green));
             if (parks) foreach (var x in town!.Green) Fill(green, x.Select(r => r.Select(Mm).ToList()).ToList());
+            // A field is green whatever the satellite saw, with its lines on it.
+            if (close && town != null)
+                foreach (var x in town.Pitches.Where(x => MapRoofs.Marked(x.Sport)))
+                {
+                    Fill(green, [x.Ring.Select(Mm).ToList()]);
+                    foreach (var (a, b) in MapRoofs.Lines(x, Mm, scale)) Bar(streets, a, b, 0.25);
+                }
             var white = seen(Terrain.Cover.Snow);
             var snow = double.IsNaN(s.SnowAbove) ? Field.Of(on, white) : Field.Of(on, (x, y) => Math.Max(white(x, y), (Meters(x, y) - s.SnowAbove) * scale));
             Tidy(green, 1.2);
@@ -313,7 +320,9 @@ public static class MapModel
                     double z0 = double.MaxValue, z1 = double.MinValue;
                     foreach (var p in b.Rings.SelectMany(r => r).Select(Mm))
                         if (top.At(Math.Clamp(p.X, x0, x1), Math.Clamp(p.Y, y0, y1)) is var z) (z0, z1) = (Math.Min(z0, z), Math.Max(z1, z));
-                    CityMap.Stand(mesh, shape, Math.Max(plate + 0.2, z0 - 0.6), Math.Max(z1 + 0.8, (z0 + z1) / 2 + b.Height * scale * s.Tall));
+                    var bottom = Math.Max(plate + 0.2, z0 - 0.6);
+                    if (b.Roof == MapRoofs.Top.Flat) CityMap.Stand(mesh, shape, bottom, Math.Max(z1 + 0.8, (z0 + z1) / 2 + b.Height * scale * s.Tall));
+                    else MapRoofs.Raise(mesh, b, Mm, Edge, bottom, (z0 + z1) / 2, z1 + 0.8, (scale, scale * s.Tall), s.Draft ? 0.4 : 0.2);
                     if (s.Trees && close) Fill(built, b.Rings.Select(r => r.Select(Mm).ToList()).ToList());
                 }
                 if (mesh.Triangles > 0) list.Add(new(Role.Buildings, mesh, 0));

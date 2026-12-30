@@ -183,4 +183,14 @@ public class TerrainTests
             Assert.All(level.SelectMany(l => new[] { l.A, l.B }).Where(Inside).GroupBy(p => (Math.Round(p.X, 4), Math.Round(p.Y, 4))),
                        g => Assert.Equal(0, g.Count() % 2));
     }
+
+    [Fact]
+    public async Task The_smallest_map_asks_for_no_tile_there_isnt()
+    {
+        var asked = new List<string>();
+        await Assert.ThrowsAnyAsync<Exception>(() => Terrain.FetchAtAsync(41.7, -86.23, 0.3, "Here", null, CancellationToken.None,
+            (url, _) => { lock (asked) asked.Add(url); throw new InvalidOperationException("no"); }));
+        Assert.NotEmpty(asked);
+        Assert.All(asked, url => Assert.Contains("/terrarium/15/", url));
+    }
 }

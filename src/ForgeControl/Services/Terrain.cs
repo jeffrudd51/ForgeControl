@@ -49,11 +49,11 @@ public static class Terrain
     }
 
     /// <summary>The zoom and tile range for an area of <paramref name="km"/> km across: at most 4 tiles each way.</summary>
-    public static (int Zoom, int X0, int Y0, int X1, int Y1) TileWindow(double lat, double lon, double km)
+    public static (int Zoom, int X0, int Y0, int X1, int Y1) TileWindow(double lat, double lon, double km, int most = 18)
     {
         double dLat = km * 1000 / 2 / PerDegree;
         double dLon = dLat / Math.Max(0.1, Math.Cos(lat * Math.PI / 180));
-        for (var z = 18; z >= 1; z--)
+        for (var z = most; z >= 1; z--)
         {
             var (x0, y0) = TileOf(lat + dLat, lon - dLon, z);
             var (x1, y1) = TileOf(lat - dLat, lon + dLon, z);
@@ -84,7 +84,14 @@ public static class Terrain
         status?.Report("Getting the height map…");
         Area? sharp = null;
         if (download == null)
-            try { sharp = await SharpAsync(lat, lon, km, place, ct); }
+            try
+            {
+                // The coarse tiles are 256 pixels, so the same window one zoom out has the same detail in a quarter of the tiles.
+                var zoom = Math.Clamp(TileWindow(lat, lon, km).Zoom - 1, 1, 17);
+                try { sharp = await SharpAsync(lat, lon, km, zoom, place, ct); }
+                // How far in the tiles go differs from place to place; this far they all do, or nearly.
+                catch when (zoom > 14 && !ct.IsCancellationRequested) { sharp = await SharpAsync(lat, lon, km, 14, place, ct); }
+            }
             catch (Exception e) when (!ct.IsCancellationRequested) { Log.Warn("Map: no heights from Mapterhorn, so the coarser ones", e); }
         var area = sharp ?? await CoarseAsync(lat, lon, km, place, status, ct, download);
         if (download != null) return area;
@@ -108,10 +115,13 @@ public static class Terrain
         return area;
     }
 
+    /// <summary>The coarse tiles go no further in than this.</summary>
+    const int CoarseZoom = 15;
+
     static async Task<Area> CoarseAsync(double lat, double lon, double km, string place, IProgress<string>? status, CancellationToken ct,
                                         Func<string, CancellationToken, Task<byte[]>>? download)
     {
-        var w = TileWindow(lat, lon, km);
+        var w = TileWindow(lat, lon, km, CoarseZoom);
         var fetch = new Dictionary<(int X, int Y), Task<byte[]>>();
         for (var y = w.Y0; y <= w.Y1; y++)
             for (var x = w.X0; x <= w.X1; x++)
@@ -121,10 +131,8 @@ public static class Terrain
     }
 
     /// <summary>Mapterhorn's heights: the countries' own laser surveys where they are open, else Copernicus. Its tiles are 512 pixels.</summary>
-    static async Task<Area> SharpAsync(double lat, double lon, double km, string place, CancellationToken ct)
+    static async Task<Area> SharpAsync(double lat, double lon, double km, int zoom, string place, CancellationToken ct)
     {
-        // The coarse tiles are 256 pixels, so the same window one zoom out has the same detail in a quarter of the tiles.
-        var zoom = Math.Clamp(TileWindow(lat, lon, km).Zoom - 1, 1, 17);
         double dLat = km * 1000 / 2 / PerDegree, dLon = dLat / Math.Max(0.1, Math.Cos(lat * Math.PI / 180));
         var (x0, y0) = TileOf(lat + dLat, lon - dLon, zoom);
         var (x1, y1) = TileOf(lat - dLat, lon + dLon, zoom);

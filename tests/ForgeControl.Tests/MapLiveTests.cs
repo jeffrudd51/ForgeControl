@@ -30,6 +30,7 @@ public class MapLiveTests
     [Theory]
     [InlineData("chicago", "41.8875,-87.6230,1200", MapModel.Shape.Square, 5)]
     [InlineData("halfdome", "37.7458,-119.5335,8000", MapModel.Shape.Hexagon, 0)]
+    [InlineData("notredame", "41.6984,-86.2338,320", MapModel.Shape.Square, 5)]
     [InlineData("monterey", "36.6090,-121.8940,1600", MapModel.Shape.Round, 0)]
     public async Task A_real_place(string name, string at, MapModel.Shape shape, double border)
     {
