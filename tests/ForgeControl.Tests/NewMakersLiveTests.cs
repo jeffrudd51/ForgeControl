@@ -109,6 +109,7 @@ public class NewMakersLiveTests
     [InlineData("shape-heart")]
     [InlineData("shape-round")]
     [InlineData("shape-ball")]
+    [InlineData("colorcard")]
     [InlineData("riser-board")]
     [InlineData("riser-braces")]
     [InlineData("riser-cross")]
@@ -196,6 +197,7 @@ public class NewMakersLiveTests
             _ when what.StartsWith("plate-") => Keyrings.Make(new("SAMANTHA", "Workshop", Cap: 16, Shape: what[6..], Loop: "none", Background: "diamond", Colors: 3, Thick: 4, Bolts: true, Behind: Signs.Back.Screws, Foot: true)).Parts,
             _ when what.StartsWith("cookie-") => CookieCutters.Make(OrnamentArt.Cookie(what[7..]), new(90)).Parts,
             _ when what.StartsWith("hook-") => WallHooks.Make(new(what[5..], 150, 25)),
+            "colorcard" => ColorCard.Make(),
             "vase" => Vases.Make(new()),
             "vase-thin" => Vases.Make(new(Thin: true)),
             "planter" => Vases.Make(new("ribs", "flare", 120, 100, Planter: true)),
@@ -226,13 +228,13 @@ public class NewMakersLiveTests
             Enumerable.Repeat(Env("FORGECONTROL_CONVERT_FILAMENT")!, colors).ToList(), (Env("FORGECONTROL_CONVERT_HEADS")?.Split(',').Select(int.Parse).Take(colors) ?? Enumerable.Range(0, colors)).ToList(), 4,
             // The painting's bands are whole 0.12 mm layers: the window sets the process and the object to that, as here.
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.2"; }
-            : what is "puzzle-color" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho")) ColorPhoto.BacklitProcess(p); else ColorPhoto.FrontlitProcess(p); }
+            : what is "puzzle-color" or "colorcard" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho") || what == "colorcard") ColorPhoto.BacklitProcess(p); else ColorPhoto.FrontlitProcess(p); }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
             : what.StartsWith("photowall") ? PhotoWall.Process : what.StartsWith("shape-") ? Generators.LithophaneProcess
             : what == "holder" ? Generators.LithophaneProcess : what == "vase-thin" ? Vases.SpiralProcess : what is "hook" or "bracket" ? WallHooks.StrongProcess : null,
             null, CancellationToken.None, workRoot: work, nozzles: Env("FORGECONTROL_CONVERT_HF") != null ? Enumerable.Repeat<Nozzle?>(new Nozzle(0.4, true), 4).ToList() : null,
             afterJoin: what == "painting" ? f => Slicer3mf.SetObjectLayerHeight(f, 0.12, 0.2)
-                : what is "puzzle-color" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? f => ColorPhoto.Finish(f, 0.08) : null);
+                : what is "puzzle-color" or "colorcard" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? f => ColorPhoto.Finish(f, 0.08) : null);
         var gcode = File.ReadAllText(print.Gcode);
         if (what.StartsWith("colorlitho"))
         {

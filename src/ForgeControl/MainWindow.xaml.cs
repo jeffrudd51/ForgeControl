@@ -972,7 +972,7 @@ public partial class MainWindow : Window
               GeneratorKind.Spool, GeneratorKind.Fasteners, GeneratorKind.Jar, GeneratorKind.Gear, GeneratorKind.Puzzle, GeneratorKind.Painting, GeneratorKind.Handle,
                              GeneratorKind.ColorLithophane, GeneratorKind.ColorPhoto, GeneratorKind.NamePlate, GeneratorKind.Box, GeneratorKind.Logo,
                              GeneratorKind.NameSign, GeneratorKind.ToolTray, GeneratorKind.Vase, GeneratorKind.Hook,
-                             GeneratorKind.PhotoWall, GeneratorKind.Clicker, GeneratorKind.Ornament, GeneratorKind.Bearing, GeneratorKind.PhoneStand, GeneratorKind.Bricks, GeneratorKind.Mouthpiece, GeneratorKind.ShelfLegs }
+                             GeneratorKind.PhotoWall, GeneratorKind.Clicker, GeneratorKind.Ornament, GeneratorKind.Bearing, GeneratorKind.PhoneStand, GeneratorKind.Bricks, GeneratorKind.Mouthpiece, GeneratorKind.ShelfLegs, GeneratorKind.ColorCard }
                      : new[] { GeneratorKind.Swatch })
         {
             var g = new GeneratorWindow(kind)

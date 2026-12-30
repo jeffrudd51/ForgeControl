@@ -95,8 +95,21 @@ public static class ColorPhoto
     /// How much light of each channel (red, green, blue: 0 to 1) a filament lets through per mm, as a log: a filament
     /// shows its own colour at its see-through thickness, so channel c passes (colour_c)^(mm / seeThrough).
     /// </summary>
-    static double[] Absorb(FilamentPainting.Filament f) =>
+    static double[] Absorb(FilamentPainting.Filament f, bool lit) =>
+        lit && f.Measured?.Lit is { } measured ? measured :
         new double[] { f.Color.R, f.Color.G, f.Color.B }.Select(v => Math.Log(Math.Max(v, 8.0) / 255.0) / f.SeeThrough).ToArray();
+
+    /// <summary>
+    /// On white: the log of the light left per mm, in and out again, and the colour thick plastic ends at. Without the
+    /// color card's numbers it goes on getting darker, down to nothing.
+    /// </summary>
+    static (double[] Log, double[] End) OnWhite(FilamentPainting.Filament f) =>
+        f.Measured is { OnWhite: { } log, End: { } end } ? (log, end) : ([.. Absorb(f, false).Select(a => 2 * a)], new double[3]);
+
+    static bool Known(Spec s) => !s.Backlit && s.Colors.All(f => f.Measured is { OnWhite: not null, End: not null });
+
+    /// <summary>The see-through of the white with light behind it: measured, or as picked.</summary>
+    static double WhiteSee(Spec s) => s.White.Measured?.WhiteLit is > 0 and var mm ? mm : s.White.SeeThrough;
 
     /// <summary>The picture averaged down to <paramref name="cols"/> by <paramref name="rows"/> cells: RGB, row 0 the top.</summary>
     internal static byte[] Average(Lithophane.Picture pic, int cols, int rows)
@@ -151,26 +164,100 @@ public static class ColorPhoto
     }
 
     /// <summary>The colour of a cell as it will look: front-lit off the white, or back-lit through everything (0 to 1).</summary>
-    static double[] Seen(Spec s, double[][] absorb, double[] whiteAbsorb, int[] layers, int white)
+    static double[] Seen(Spec s, double[][] absorb, (double[] Log, double[] End)[] onWhite, int[] layers, int white)
     {
-        var passes = s.Backlit ? 1 : 2;
         var outp = new double[3];
         for (var c = 0; c < 3; c++)
         {
-            var log = 0.0;
-            for (var k = 0; k < layers.Length; k++) log += passes * absorb[k][c] * layers[k] * s.LayerHeight;
-            if (s.Backlit) log += WhiteLog(s, white * s.LayerHeight);
-            else log += Math.Log(Math.Max(s.White.Color.ToArgbChannel(c), 8) / 255.0);
-            outp[c] = Math.Exp(log);
+            if (s.Backlit)
+            {
+                var log = WhiteLog(s, white * s.LayerHeight);
+                for (var k = 0; k < layers.Length; k++) log += absorb[k][c] * layers[k] * s.LayerHeight;
+                outp[c] = Math.Exp(log);
+            }
+            else outp[c] = Through(onWhite, layers, s.LayerHeight, c) * Math.Max(s.White.Color.ToArgbChannel(c), 8) / 255.0;
         }
         return outp;
+    }
+
+    /// <summary>One channel on white after these layers, from the white up, against the white alone.</summary>
+    static double Through((double[] Log, double[] End)[] onWhite, int[] layers, double lh, int c)
+    {
+        var v = 1.0;
+        for (var k = 0; k < layers.Length; k++)
+            if (layers[k] > 0) v = onWhite[k].End[c] + (v - onWhite[k].End[c]) * Math.Exp(onWhite[k].Log[c] * layers[k] * lh);
+        return v;
+    }
+
+    /// <summary>
+    /// The layers of each colour for every cell, when the color card measured all three: of every stack that can print, the
+    /// one that looks nearest, and what it is off by goes to the cells after it. What no stack can show (the darkest
+    /// shadows) is eased into what they can, so it keeps its drawing.
+    /// </summary>
+    static void Match(Spec s, byte[] rgb, int[][,] made, int rows, int cols, int most)
+    {
+        most = Math.Min(most, 12);
+        var onWhite = s.Colors.Select(OnWhite).ToArray();
+        double[] tint = [.. Enumerable.Range(0, 3).Select(c => Math.Max(s.White.Color.ToArgbChannel(c), 8) / 255.0)];
+        var stacks = new List<(int[] N, double[] V)>();
+        for (var a = 0; a <= most; a++)
+        for (var b = 0; b <= most; b++)
+        for (var d = 0; d <= most; d++)
+        {
+            int[] n = [a, b, d];
+            stacks.Add((n, [.. Enumerable.Range(0, 3).Select(c => Through(onWhite, n, s.LayerHeight, c))]));
+        }
+        var dark = stacks.Min(k => Luma(k.V));
+        // The nearest stack for each of 48 steps a channel, worked out once.
+        const int fine = 48;
+        const double lo = -0.2, span = 1.4, light = 3;
+        var near = new int[fine * fine * fine];
+        Parallel.For(0, fine, r =>
+        {
+            for (var g = 0; g < fine; g++)
+            for (var b = 0; b < fine; b++)
+            {
+                double[] want = [lo + span * (r + 0.5) / fine, lo + span * (g + 0.5) / fine, lo + span * (b + 0.5) / fine];
+                var (least, best) = (double.MaxValue, 0);
+                for (var i = 0; i < stacks.Count; i++)
+                {
+                    var v = stacks[i].V;
+                    double x = want[0] - v[0], y = want[1] - v[1], z = want[2] - v[2], l = 0.299 * x + 0.587 * y + 0.114 * z;
+                    var off = x * x + y * y + z * z + light * l * l;
+                    if (off < least) (least, best) = (off, i);
+                }
+                near[(r * fine + g) * fine + b] = best;
+            }
+        });
+        int Step(double v) => Math.Clamp((int)((v - lo) / span * fine), 0, fine - 1);
+        var err = Enumerable.Range(0, 3).Select(_ => new double[rows + 1, cols + 2]).ToArray();
+        for (var r = 0; r < rows; r++)
+        for (var i = 0; i < cols; i++)
+        {
+            var on = r % 2 == 0 ? 1 : -1;
+            var c = on > 0 ? i : cols - 1 - i;
+            var want = new double[3];
+            for (var k = 0; k < 3; k++) want[k] = Math.Min(1, rgb[(r * cols + c) * 3 + k] / 255.0 / tint[k]);
+            var lift = dark * Math.Pow(1 - Luma(want), 2);
+            for (var k = 0; k < 3; k++) want[k] += lift + err[k][r, c + 1];
+            var (n, v) = stacks[near[(Step(want[0]) * fine + Step(want[1])) * fine + Step(want[2])]];
+            for (var k = 0; k < 3; k++)
+            {
+                made[k][r, c] = n[k];
+                var left = Math.Clamp(want[k] - v[k], -0.25, 0.25);
+                err[k][r, c + 1 + on] += left * 7 / 16;
+                err[k][r + 1, c + 1 - on] += left * 3 / 16;
+                err[k][r + 1, c + 1] += left * 5 / 16;
+                err[k][r + 1, c + 1 + on] += left * 1 / 16;
+            }
+        }
     }
 
     /// <summary>
     /// The white's light, as a log, relative to its thinnest: back-lit white dims evenly as it gets thicker. The colours
     /// here are a screen's numbers, which go up with about the 2.2nd root of the light, so the light's log is that much less.
     /// </summary>
-    static double WhiteLog(Spec s, double mm) => -(mm - s.WhiteMin) / s.White.SeeThrough / Gamma;
+    static double WhiteLog(Spec s, double mm) => -(mm - s.WhiteMin) / WhiteSee(s) / Gamma;
     const double Gamma = 2.2;
 
     static double Luma(double[] v) => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
@@ -194,10 +281,16 @@ public static class ColorPhoto
 
         var lh = s.LayerHeight;
         var most = Math.Max(1, (int)Math.Round(s.Depth / lh));
-        var absorb = s.Colors.Select(Absorb).ToArray();
+        var absorb = s.Colors.Select(f => Absorb(f, false)).ToArray();
         var colorLayers = s.Colors.Select(_ => new int[rows, cols]).ToArray();
         var white = new int[rows, cols];
         var whiteMin = Math.Max(1, (int)Math.Round(s.WhiteMin / lh));
+        if (Known(s))
+        {
+            Match(s, rgb, colorLayers, rows, cols, most);
+            for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) white[r, c] = whiteMin;
+            return new Plan(cols, rows, w, h, colorLayers, white, most);
+        }
         // Whole layers are coarse steps (a colour has only a handful), so each cell's rounding is passed on to the cells
         // after it (Floyd–Steinberg, back and forth): a smooth sky comes out smooth, not in rings. Of the ways to round the
         // three colours, the one that keeps the light even wins: a cyan dot goes beside a magenta one, not on top of it,
@@ -294,7 +387,7 @@ public static class ColorPhoto
 
         var lh = s.LayerHeight;
         var most = Math.Max(1, (int)Math.Round(s.Depth / lh));
-        var absorb = s.Colors.Select(Absorb).ToArray();
+        var absorb = s.Colors.Select(f => Absorb(f, true)).ToArray();
         var layers = s.Colors.Select(_ => new int[rows, cols]).ToArray();
         var tops = s.Colors.Select(_ => new double[rows, cols]).ToArray();
         var white = new int[rows, cols];
@@ -331,7 +424,7 @@ public static class ColorPhoto
                     below = n;
                 }
                 // The light the colours take, as mm of white, and their own height: what the white has to even out.
-                dim[r, c] = -Math.Log(Math.Max(Luma(log.Select(Math.Exp).ToArray()), 1e-3)) * Gamma * s.White.SeeThrough;
+                dim[r, c] = -Math.Log(Math.Max(Luma(log.Select(Math.Exp).ToArray()), 1e-3)) * Gamma * WhiteSee(s);
                 top[r, c] = below * lh;
             }
         });
@@ -408,15 +501,15 @@ public static class ColorPhoto
     /// <summary>How the picture will look: one pixel per cell (RGBA), row 0 the top.</summary>
     public static FilamentPainting.Look Looks(Plan plan, Spec s)
     {
-        var absorb = s.Colors.Select(Absorb).ToArray();
-        var whiteAbsorb = Absorb(s.White);
+        var absorb = s.Colors.Select(f => Absorb(f, s.Backlit)).ToArray();
+        var onWhite = s.Colors.Select(OnWhite).ToArray();
         var rgba = new byte[plan.Cols * plan.Rows * 4];
         // Back-lit, the brightest the panel gets is the thinnest white with no colour: show that as white.
         for (var r = 0; r < plan.Rows; r++)
         for (var c = 0; c < plan.Cols; c++)
         {
             var layers = plan.ColorLayers.Select(k => k[r, c]).ToArray();
-            var seen = Seen(s, absorb, whiteAbsorb, layers, plan.WhiteLayers[r, c]);
+            var seen = Seen(s, absorb, onWhite, layers, plan.WhiteLayers[r, c]);
             var i = (r * plan.Cols + c) * 4;
             for (var k = 0; k < 3; k++) rgba[i + k] = (byte)Math.Clamp(Math.Round(seen[k] * 255), 0, 255);
             rgba[i + 3] = 255;

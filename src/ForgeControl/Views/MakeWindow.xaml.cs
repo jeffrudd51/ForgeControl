@@ -63,6 +63,7 @@ public partial class MakeWindow : Window
             new(GeneratorKind.ColorPhoto, "Color photo", "A photo in full color on a flat panel, from white, cyan, magenta and yellow.", "make-colorphoto.jpg"),
             new(GeneratorKind.ColorLithophane, "Color lithophane", "A lithophane in full color that glows with a light behind it.", "make-colorlitho.jpg"),
             new(GeneratorKind.PhotoWall, "Photo wall", "A photo in big dots, on tiles that lock together on your wall.", "make-photowall.jpg"),
+            new(GeneratorKind.ColorCard, "Color calibration", "Print a card, take a photo of it, and your color photos and lithophanes come out true.", "make-colorcard.jpg"),
             .. FeatureSwitch.PhotoToModel ? new Make[] { new(GeneratorKind.Photo, "Photo to model", "A model of a photo, changed the way you ask.", "make-photo.jpg") } : [],
         ]),
     ];

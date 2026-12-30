@@ -3,6 +3,16 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.96: Color Calibration
+
+### Highlights
+
+- **Color calibration.** Print a small card in white, cyan, magenta and yellow, take a photo of it, and ForgeControl learns
+  what your filaments really look like together. Color photos, puzzles and lithophanes then come out truer. It's under
+  Photos in Make something.
+- **Read the color card on the plate.** Got a USB camera above the plate? Leave the card where it printed and press **Read
+  it with the printer's camera**. No photo needed for color photos and puzzles.
+
 ## 0.1.0-alpha.95: Gifts, Stands and New Spools
 
 ### Highlights

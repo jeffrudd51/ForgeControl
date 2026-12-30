@@ -13,8 +13,8 @@ public static class FilamentPainting
 {
     public const double TopMm = 3.0;
 
-    /// <summary>One filament of the painting: its printed colour, and how far light goes through it (mm).</summary>
-    public sealed record Filament(Color Color, double SeeThrough);
+    /// <summary>One filament of the painting: its printed colour, how far light goes through it (mm), and what the color card measured, if it did.</summary>
+    public sealed record Filament(Color Color, double SeeThrough, FilamentColors.Measured? Measured = null);
 
     /// <summary>Width in mm, the base (mm at the lowest, darkest point), the layer height, and 2 to 4 filaments.</summary>
     public sealed record Spec(double Width, double Base, double LayerHeight, IReadOnlyList<Filament> Filaments);

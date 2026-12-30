@@ -110,6 +110,9 @@ internal sealed class FilamentRows
     public Color ColorOf(Fil f) =>
         _host.Printer is { } p && HeadOf(f) is int h && FilamentCheck.LoadedFor(p, h).Color is SolidColorBrush b ? b.Color : f.Ideal;
 
+    /// <summary>What the color card found for a row's filament, or null.</summary>
+    public FilamentColors.Measured? MeasuredFor(Fil f) => FilamentColors.For(PresetOf(f), ColorOf(f));
+
     /// <summary>The same for rows that may share a toolhead: each toolhead once, with the first of its rows' presets.</summary>
     public IReadOnlyList<(int Head, string Preset)> Shared(IEnumerable<Fil> rows) => Slice(rows.DistinctBy(HeadOf));
 

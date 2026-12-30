@@ -26,6 +26,7 @@ public sealed class ColorPhotoMaker : Maker
     readonly List<Slider> _see = new();
     readonly ComboBox _what;
     readonly List<UIElement> _pictureRows = new(), _frameRows = new();
+    readonly List<UIElement[]> _seeRows = new();
     string? _photo;
 
     public ColorPhotoMaker(IMakerHost host, bool backlit) : base(host)
@@ -71,7 +72,8 @@ public sealed class ColorPhotoMaker : Maker
         for (var i = 0; i < 4; i++)
         {
             _pictureRows.AddRange(_fils.Add(Names[i], Ideal[i], Row).Rows);
-            _pictureRows.AddRange(Num($"{Names[i]} see-through", $"see{i}", _backlit ? ColorPhoto.LitSeeThrough[i] : i == 0 ? 1.0 : 1.2, _backlit ? 0.1 : 0.2, 6, _backlit ? 0.05 : 0.1, _backlit ? "0.00" : "0.0"));
+            _seeRows.Add(Num($"{Names[i]} see-through", $"see{i}", _backlit ? ColorPhoto.LitSeeThrough[i] : i == 0 ? 1.0 : 1.2, _backlit ? 0.1 : 0.2, 6, _backlit ? 0.05 : 0.1, _backlit ? "0.00" : "0.0"));
+            _pictureRows.AddRange(_seeRows[^1]);
             _see.Add(SliderOf($"see{i}"));
         }
         if (!_backlit) return;
@@ -87,6 +89,15 @@ public sealed class ColorPhotoMaker : Maker
         ShowRows(_pictureRows, Frame == null);
         ShowRows(_frameRows, Frame != null);
         Changed();
+    }
+
+    /// <summary>The color card measured this filament for this kind of light: its see-through isn't asked.</summary>
+    bool Measured(int i) => _fils.MeasuredFor(_fils.All[i]) is { } m && (_backlit ? i == 0 ? m.WhiteLit > 0 : m.Lit != null : i == 0 || m.OnWhite != null);
+    bool AllMeasured => Enumerable.Range(1, 3).All(Measured);
+
+    public override void OnChanged()
+    {
+        for (var i = 0; i < _seeRows.Count; i++) ShowRows(_seeRows[i], Frame == null && !(Measured(i) && AllMeasured));
     }
 
     /// <summary>The frame for the picture these settings make. Read on the window's thread.</summary>
@@ -124,7 +135,7 @@ public sealed class ColorPhotoMaker : Maker
 
     ColorPhoto.Spec Spec()
     {
-        var fils = Enumerable.Range(0, 4).Select(i => new FilamentPainting.Filament(_fils.ColorOf(_fils.All[i]), _see[i].Value)).ToList();
+        var fils = Enumerable.Range(0, 4).Select(i => new FilamentPainting.Filament(_fils.ColorOf(_fils.All[i]), _see[i].Value, _fils.MeasuredFor(_fils.All[i]))).ToList();
         return new ColorPhoto.Spec(N("size"), Turn, N("layer"), N("depth"), fils.Skip(1).ToList(), fils[0], _backlit,
             N("wmin"), _backlit ? N("wmax") : N("wmin"), _stand.IsChecked == true);
     }
@@ -178,7 +189,8 @@ public sealed class ColorPhotoMaker : Maker
     }
 
     public override string MakeNote() =>
-        $"White, cyan, magenta and yellow, each from its own toolhead. {N("layer").ToString("0.00", Inv)} mm layers on a 0.2 mm first layer, which sticks better.";
+        $"White, cyan, magenta and yellow, each from its own toolhead. {N("layer").ToString("0.00", Inv)} mm layers on a 0.2 mm first layer, which sticks better." +
+        (AllMeasured ? " Uses your measured colors." : " For truer colors, print and photograph the card in Color calibration first.");
 
     public override void Redraw()
     {

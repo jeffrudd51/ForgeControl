@@ -1893,6 +1893,32 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
         return list;
     }
 
+    /// <summary>
+    /// Reads the color card lying on the plate with the USB camera above it. The chamber light is on meanwhile; it and
+    /// the camera's settings go back to how they were.
+    /// </summary>
+    public async Task<ColorCard.Reading> ReadColorCardAsync()
+    {
+        if (!HasUsbCamera) throw new InvalidOperationException($"{Name} has no camera above the plate.");
+        if (!CanStartPrint || BusyWith() != null) throw new InvalidOperationException($"{Name} is busy. Look at the card when it's done.");
+        var light = HasLight && !LightOn;
+        async Task Light(bool on)
+        {
+            await GcodeAsync(LightScript(on), timeoutSeconds: 15);
+            LightOn = on;
+            await SetPlugAsync(on);   // the smart plug follows the chamber light
+        }
+        try
+        {
+            if (light) await Light(true);
+            return await BedCamera.ReadCardAsync(WebUrl(CameraFeed.Usb));
+        }
+        finally
+        {
+            if (light) try { await Light(false); } catch (Exception e) { Log.Warn($"{Name}: the light wasn't turned off again: {e.Message}"); }
+        }
+    }
+
     /// <summary>The last picture of the print taken before the bed was lowered (see above), and when; null when there's none.</summary>
     public (byte[] Bytes, DateTime At)? FinishPicture => _lastLook is { } b ? (b, _lastLookAt) : null;
 

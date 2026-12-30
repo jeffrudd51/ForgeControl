@@ -24,6 +24,7 @@ public sealed class PuzzleMaker : Maker
     readonly FilamentRows _fils;
     readonly List<UIElement> _photoRows = new(), _colorRows = new(), _grayRows = new(), _plainRows = new(), _thickRows = new();
     readonly List<Slider> _see = new();
+    readonly List<UIElement> _seeRows = new();
     string? _photo;
 
     public PuzzleMaker(IMakerHost host) : base(host)
@@ -82,6 +83,7 @@ public sealed class PuzzleMaker : Maker
             {
                 var rows = Num($"{names[i]} see-through", $"see{i}", i == 0 ? 1.0 : 1.2, 0.2, 6, 0.1, "0.0");
                 _colorRows.AddRange(rows);
+                _seeRows.AddRange(rows);
                 _see.Add(SliderOf($"see{i}"));
             }
         }
@@ -99,6 +101,12 @@ public sealed class PuzzleMaker : Maker
         ShowRows(_thickRows, Kind != "gray");
         _fils.All[0].HeadLabel.Text = Kind == "color" ? "White" : "Puzzle";
         Changed();
+    }
+
+    /// <summary>The color card measured these colors on white, so their see-through isn't asked.</summary>
+    public override void OnChanged()
+    {
+        if (_fils.All.Count > 0) ShowRows(_seeRows, Kind == "color" && !Enumerable.Range(1, 3).All(i => _fils.MeasuredFor(_fils.All[i])?.OnWhite != null));
     }
 
     public override void AfterHeads()
@@ -171,7 +179,7 @@ public sealed class PuzzleMaker : Maker
         ColorPhoto.Spec? inks = null;
         if (color)
         {
-            var fils = Enumerable.Range(0, 4).Select(i => new FilamentPainting.Filament(_fils.ColorOf(_fils.All[i]), _see[i].Value)).ToList();
+            var fils = Enumerable.Range(0, 4).Select(i => new FilamentPainting.Filament(_fils.ColorOf(_fils.All[i]), _see[i].Value, _fils.MeasuredFor(_fils.All[i]))).ToList();
             inks = new ColorPhoto.Spec(N("size"), Turn, N("layer"), N("depth"), fils.Skip(1).ToList(), fils[0], false, 0.8, 0.8, false);
         }
         return new PhotoPuzzle.Spec(photo, Turn, N("size"), (int)N("pieces"), color ? PhotoPuzzle.Kind.Color : PhotoPuzzle.Kind.Gray,

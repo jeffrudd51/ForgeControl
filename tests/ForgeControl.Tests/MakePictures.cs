@@ -326,6 +326,18 @@ public class MakePictures
             }
             return Scene(parts, turn, tilt);
         }
+        Draw("colorcard", () =>
+        {
+            // Each patch in the color its layers work out to, seen on white.
+            var card = ColorCardTests.CardFrom(false);
+            (double, double, double)? Face(double x, double y, double z)
+            {
+                if (Math.Abs(x) > ColorCard.Wide / 2 - 0.05 || Math.Abs(z) > ColorCard.High / 2 - 0.05) return null;
+                var v = card(x + ColorCard.Wide / 2, ColorCard.High / 2 - z);
+                return (v[0] * 0.96, v[1] * 0.96, v[2] * 0.94);
+            }
+            return Scene(ColorCard.Make().Select(p => new Part(p.Mesh.Turned((x, y, z) => (x, -z, y)), White, Paint: Face)).ToList(), -20, 14);
+        });
         Draw("riser", () => Riser("braces", Ink, true, -28, 14));
         Draw("ex-riser-board", () =>
         {

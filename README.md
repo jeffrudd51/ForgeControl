@@ -527,6 +527,9 @@ can make below them. Click one to open it.
   - **Ornament**: a name cut out of an open frame in ten designs, a family tree with everyone's name on it, ten Christmas scenes in color, and round baubles in four shapes and six patterns, with a name on them.
   - **Clicker**: a pocket case with your letters on its buttons, around real keyboard switches (you buy those).
   - **Roller bearing**: prints in one piece, ready to turn, in the usual sizes or your own.
+  - **Color calibration**: print a small card, take a photo of it, and ForgeControl learns how your white, cyan, magenta
+    and yellow really look together, so color photos, puzzles and lithophanes come out truer. A USB camera above the plate
+    can read the card right where it printed.
   - **Color photo and color lithophane**: full color from white, cyan, magenta and yellow, each with a stand if you want
     one.
   - **Light frame**: for either lithophane, with room for a USB LED board.
