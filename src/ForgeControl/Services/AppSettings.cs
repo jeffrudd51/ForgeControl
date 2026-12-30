@@ -36,6 +36,8 @@ public sealed class WarningSettings
     public bool Care { get; set; } = true;
     public bool Backup { get; set; } = true;
     public bool Disk { get; set; } = true;
+    /// <summary>Alerts at the top of the window: the word, its number, its list and the slim bar. Off: none of them.</summary>
+    public bool Show { get; set; } = true;
     /// <summary>A slim bar under the tabs instead of the number on Alerts.</summary>
     public bool Bar { get; set; }
 
@@ -55,6 +57,8 @@ public sealed class NotificationSettings
     /// turned on: the pictures go to Claude.</summary>
     public bool CheckFirstLayer { get; set; }
     public bool Snapshots { get; set; } = true;
+
+    public void AllOff() => Finished = Failed = Cancelled = Paused = Problems = Offline = FirstLayer = CheckFirstLayer = false;
 
     /// <summary>Phone alerts through ntfy (sent by the server or a single PC only; off until turned on).</summary>
     public bool Phone { get; set; }

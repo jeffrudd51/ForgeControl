@@ -44,7 +44,11 @@ public static class FilamentCheck
         }
         var unit = (ace?["aces"] as JsonArray)?.ElementAtOrDefault(aceIdx) as JsonObject;
         var slotObj = (unit?["slots"] as JsonArray)?.ElementAtOrDefault(slot) as JsonObject;
-        if (type.Length == 0 && J.Str(slotObj?["material"]) is { Length: > 0 } m)
+        // A new spool whose tag was read, in a slot still tied to the last one: the tag says what's in there now.
+        var bound = p.SpoolForSlot(aceIdx, slot);
+        var changed = SlotSpool.IsAnother(bound, J.Str(slotObj?["uid"]));
+        if (changed) bound = null;
+        if ((type.Length == 0 || changed) && J.Str(slotObj?["material"]) is { Length: > 0 } m)
         {
             type = m;
             sub = J.Str(slotObj?["subtype"]) ?? "";
@@ -53,7 +57,7 @@ public static class FilamentCheck
         }
         // A tracked spool's own record wins: it has the type ("High Speed Aurora") and colour as set for it, which an
         // OpenSpool tag can't carry and a factory tag often gets wrong.
-        if (p.SpoolForSlot(aceIdx, slot) is { } spool && J.Str(spool["material"]) is { Length: > 0 } sm)
+        if (bound is { } spool && J.Str(spool["material"]) is { Length: > 0 } sm)
         {
             type = sm;
             sub = J.Str(spool["subtype"]) ?? "";
@@ -62,7 +66,7 @@ public static class FilamentCheck
         }
         // Anycubic's own tags leave the brand blank: take it from the tracked spool, or from the tag's format.
         if (type.Length > 0 && brand.Length == 0)
-            brand = J.Str(p.SpoolForSlot(aceIdx, slot)?["vendor"]) is { Length: > 0 } v && v != "Generic" ? v
+            brand = J.Str(bound?["vendor"]) is { Length: > 0 } v && v != "Generic" ? v
                   : J.Str(slotObj?["tag_format"]) == "anycubic" ? "Anycubic" : "";
         var gate = J.Num(J.At(unit?["gate_status"], slot));
         var empty = gate == 0 || type.Length == 0;

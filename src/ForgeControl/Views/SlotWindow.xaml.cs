@@ -114,16 +114,17 @@ public partial class SlotWindow : Window
         var rec = Recorded();
         string material, brand, sub;
         string? color = null;
+        var another = SlotSpool.IsAnother(_p.SpoolForSlot(_ace, _slot), J.Str(s?["uid"])) && J.Str(s?["material"]) is { Length: > 0 };   // a new spool's tag was read
         // A tracked spool's own record first, then what MultiACE uses (a hand-set entry wins over the RFID tag), then the
         // ACE's slot data.
-        if (GateLoaded && _p.SpoolForSlot(_ace, _slot) is { } sp && J.Str(sp["material"]) is { Length: > 0 } sm)
+        if (!another && GateLoaded && _p.SpoolForSlot(_ace, _slot) is { } sp && J.Str(sp["material"]) is { Length: > 0 } sm)
         {
             material = sm;
             sub = J.Str(sp["subtype"]) ?? "";
             brand = J.Str(sp["vendor"]) ?? "";
             color = J.Str(sp["color"]) is { Length: >= 6 } sc ? "#" + sc.TrimStart('#')[..6].ToUpperInvariant() : null;
         }
-        else if (rec != null && J.Str(rec["type"]) is { Length: > 0 } rt)
+        else if (!another && rec != null && J.Str(rec["type"]) is { Length: > 0 } rt)
         {
             material = rt;
             sub = J.Str(rec["subtype"]) ?? "";

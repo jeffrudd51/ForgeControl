@@ -87,7 +87,10 @@
                     <TextBlock Text="Notifications" Style="{StaticResource PageTitle}"/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel x:Name="WarningsPanel">
-                            <TextBlock Text="Show me when" Style="{StaticResource Group}"/>
+                            <TextBlock Text="Alerts in the window" Style="{StaticResource Group}"/>
+                            <CheckBox x:Name="ShowAlertsBox" Content="Show Alerts at the top" IsChecked="{Binding Show}" Click="Warning_Click"/>
+                            <StackPanel IsEnabled="{Binding IsChecked, ElementName=ShowAlertsBox}">
+                            <TextBlock Text="Show me when" Style="{StaticResource Group}" Margin="0,18,0,8"/>
                             <CheckBox Content="A printer goes offline" IsChecked="{Binding Offline}" Click="Warning_Click"/>
                             <CheckBox Content="A finished print is waiting to be saved" IsChecked="{Binding ToSave}" Click="Warning_Click"/>
                             <CheckBox Content="A spool is running low" IsChecked="{Binding LowSpool}" Click="Warning_Click"/>
@@ -100,11 +103,12 @@
                                 <RadioButton x:Name="WarnCountBox" Style="{StaticResource Segment}" GroupName="WarnShow" Content="A number on Alerts" Click="WarnShow_Click"/>
                                 <RadioButton x:Name="WarnBarBox" Style="{StaticResource Segment}" GroupName="WarnShow" Content="A slim bar" Click="WarnShow_Click"/>
                             </StackPanel>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="Send me an alert when" Style="{StaticResource Group}"/>
+                        <StackPanel x:Name="CardsPanel">
+                            <TextBlock Text="Pop up a card when" Style="{StaticResource Group}"/>
                             <CheckBox Content="A print finishes" IsChecked="{Binding Finished}"/>
                             <CheckBox Content="A print fails (printer error)" IsChecked="{Binding Failed}"/>
                             <CheckBox Content="A print is cancelled from somewhere else" IsChecked="{Binding Cancelled}"/>
@@ -115,6 +119,8 @@
                             <CheckBox Content="Claude sees something wrong with the first layer" IsChecked="{Binding CheckFirstLayer}"/>
                             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="28,0,0,0"
                                        Text="Sends the camera's pictures of each finished first layer to Claude, through Claude Code on the PC that runs ForgeControl. It never stops a print, and stays quiet when the camera can't show it."/>
+                            <Button x:Name="CardsOffButton" Content="Turn all of these off" HorizontalAlignment="Left" Padding="14,6" Margin="0,8,0,0" Click="CardsOff_Click"/>
+                            <TextBlock Text="Phone alerts follow these too." Style="{StaticResource Caption}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

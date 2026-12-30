@@ -269,7 +269,7 @@ public partial class MainWindow : Window
         AttentionItems.Children.Clear();
         if (on.Bar) foreach (var (text, go) in items) AttentionItems.Children.Add(AttentionButton(text, go));
         // Not over the slicer: it needs the room, and the Printers tab shows the same.
-        AttentionBar.Visibility = on.Bar && items.Count > 0 && !SlicerShown ? Visibility.Visible : Visibility.Collapsed;
+        AttentionBar.Visibility = on.Show && on.Bar && items.Count > 0 && !SlicerShown ? Visibility.Visible : Visibility.Collapsed;
         ShowAlerts();
     }
 
@@ -455,6 +455,8 @@ public partial class MainWindow : Window
     /// <summary>A number while something is new or needs you, in red when a printer has trouble; just the word otherwise.</summary>
     void ShowAlerts()
     {
+        AlertsButton.Visibility = App.Settings.Warnings.Show ? Visibility.Visible : Visibility.Collapsed;
+        if (!App.Settings.Warnings.Show) AlertsPopup.IsOpen = false;
         var unseen = AlertLog.Unseen;
         var warnings = App.Settings.Warnings.Bar ? 0 : _attention.Count;
         var n = unseen + warnings;

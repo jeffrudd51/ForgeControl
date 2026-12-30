@@ -9,6 +9,12 @@ namespace ForgeControl.Services;
 /// </summary>
 public static class SlotSpool
 {
+    /// <summary>The slot's tag is plainly another spool's than the one the slot is still tied to: both chips are known, and differ.</summary>
+    public static bool IsAnother(JsonObject? bound, string? slotChip) =>
+        slotChip is { Length: > 0 } && SpoolBook.OwnCode(slotChip)
+        && SpoolBook.Codes(J.Str(bound?["sku"])).Where(SpoolBook.OwnCode).ToList() is { Count: > 0 } chips
+        && !chips.Contains(slotChip, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// The spool in the slot may be another one than <paramref name="bound"/>. With the slot's chip known, the chips
     /// decide; without it, what the slot is said to hold. A spool record with no chip of its own belongs to the slot.

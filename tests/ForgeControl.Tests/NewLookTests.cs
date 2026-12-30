@@ -54,6 +54,17 @@ public class NewLookTests
     }
 
     [Fact]
+    public void Alerts_and_their_cards_can_be_turned_off_and_start_on()
+    {
+        Assert.True(new WarningSettings().Show);
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<WarningSettings>("{\"Bar\":true}")!.Show);   // settings saved before there was a choice
+        var n = new NotificationSettings { FirstLayer = true, CheckFirstLayer = true };
+        n.AllOff();
+        foreach (var kind in new[] { AlertKind.Finished, AlertKind.PlateDone, AlertKind.Failed, AlertKind.Cancelled, AlertKind.Paused, AlertKind.Problem, AlertKind.Offline, AlertKind.FirstLayer, AlertKind.FirstLayerProblem })
+            Assert.False(Notifier.IsOn(n, kind), $"{kind}");
+    }
+
+    [Fact]
     public void A_spool_half_left_looks_half_full()
     {
         Assert.Equal(10, Spool.Wound(1, 4, 10), 3);

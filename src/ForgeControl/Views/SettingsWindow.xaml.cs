@@ -113,6 +113,14 @@ public partial class SettingsWindow : Window
         WarningsPicked();
     }
 
+    void CardsOff_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.Notifications.AllOff();
+        CardsPanel.DataContext = null;   // drawn again, as above
+        CardsPanel.DataContext = _settings.Notifications;
+        _settings.Save();
+    }
+
     void WarnShow_Click(object sender, RoutedEventArgs e) { _settings.Warnings.Bar = WarnBarBox.IsChecked == true; WarningsPicked(); }
 
     void WarningsPicked()

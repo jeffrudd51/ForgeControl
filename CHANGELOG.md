@@ -3,6 +3,20 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.98: Load It and Go
+
+### Highlights
+
+- **Your own profiles, always.** When you have your own print profiles, the slicer picks one of them for every printer,
+  and no longer falls back to a built-in one.
+- **New spools go straight to the slicer.** Load a spool with a tag and the slicer has its filament and color. No Save needed.
+- **Turn Alerts off.** Settings, Notifications has a switch that takes Alerts out of the window, and a button that turns
+  off all the pop-up cards.
+
+### Changes and fixes
+
+- **Fixed:** Button text in the slicer is easy to read on every button, light or dark.
+
 ## 0.1.0-alpha.97: Real Stadiums
 
 ### Highlights
