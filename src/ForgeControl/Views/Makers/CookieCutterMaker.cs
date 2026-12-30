@@ -10,22 +10,24 @@ public sealed class CookieCutterMaker : SlowMaker
     readonly ComboBox _shape = null!, _stamp = null!;
     readonly CheckBox _noBackground = null!;
     readonly TextBlock _fileName = new();
-    readonly List<UIElement> _pictureRows = new();
+    readonly List<UIElement> _pictureRows = new(), _stampRows = new();
     string? _file;
     (string File, bool NoBackground, PictureShapes.Areas Areas)? _read;
 
     public CookieCutterMaker(IMakerHost host) : base(host)
     {
-        _shape = Choose(("Round", "round"), ("Heart", "heart"), ("Star", "star"), ("From a picture", "picture"));
-        _stamp = Choose(("The picture's dark lines", "lines"), ("Where its colors meet", "edges"), ("No stamp", "none"));
+        _shape = Choose([.. OrnamentArt.Cookies, ("Round", "round"), ("Heart", "heart"), ("Star", "star"), ("From a picture", "picture")]);
+        _stamp = Choose(("The lines in it", "lines"), ("Where its colors meet", "edges"), ("No stamp", "none"));
         _noBackground = Check("Remove the background", true, "Takes away the color round the edge of the picture. A see-through background always goes.");
     }
 
     public override string WindowTitle => "Cookie cutter";
     public override string Heading => "Cookie cutter";
     public override string HeaderNote =>
-        "A cutter with a lip to press: round, a heart, a star, or the outline of a picture. A picture also makes a stamp that presses " +
-        "its lines into the cookie. Turn the cutter over to use it: the lip goes on top.";
+        "A cutter with a lip to press, and a stamp that drops through it and presses the details into the cookie. Pick a shape, or make one from " +
+        "your own picture. Turn the cutter over to use it: the lip goes on top. The stamp is shown from both sides, with its handle in the middle of its back.";
+
+    protected override List<GeneratedPart> ToShow(List<GeneratedPart> parts) => CookieCutters.ToShow(parts);
 
     bool Picture => ShapeOf(_shape) == "picture";
     public override string? Missing => Picture && _file == null ? "Choose a picture first." : null;
@@ -39,10 +41,11 @@ public sealed class CookieCutterMaker : SlowMaker
         Num("Wall", "wall", 1.2, 0.8, 2.4, 0.2, "0.0");
         Num("Height", "height", 20, 10, 30);
         _pictureRows.AddRange(Num("Smooth the outline", "soft", 1.5, 0, 6, 0.5, "0.0"));
-        _pictureRows.AddRange([Row("Stamp", _stamp), _stamp]);
+        _stampRows.AddRange([Row("Stamp", _stamp), _stamp]);
     }
 
-    public override void ShowPicked() => ShowRows(_pictureRows, Picture);
+    bool Simple => ShapeOf(_shape) is "round" or "heart" or "star";
+    public override void ShowPicked() { ShowRows(_pictureRows, Picture); ShowRows(_stampRows, !Simple); }
     public override void OnChanged() => ShowPicked();
 
     void Pick()
@@ -56,9 +59,10 @@ public sealed class CookieCutterMaker : SlowMaker
     protected override Func<Built> Job()
     {
         var (shape, wide, wall, high) = (ShapeOf(_shape), N("width"), N("wall"), N("height"));
-        if (!Picture) return () => new(ForgeControl.Services.Makers.CookieCutter(shape, wide, wall, high), "");
+        if (Simple) return () => new(ForgeControl.Services.Makers.CookieCutter(shape, wide, wall, high), "");
         var (file, noBackground, read) = (_file!, _noBackground.IsChecked == true, _read);
-        var spec = new CookieCutters.Spec(wide, wall, high, N("soft"), SizeOf(_stamp));
+        var spec = new CookieCutters.Spec(wide, wall, high, Picture ? N("soft") : 1, SizeOf(_stamp));
+        if (!Picture) return () => { var (parts, note) = CookieCutters.Make(OrnamentArt.Cookie(shape), spec); return new(parts, note); };
         return () =>
         {
             if (read is not { } r || r.File != file || r.NoBackground != noBackground) read = _read = (file, noBackground, PictureShapes.Read(file, 4, noBackground));

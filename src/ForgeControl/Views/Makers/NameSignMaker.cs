@@ -26,6 +26,8 @@ public sealed class NameSignMaker : SignMaker
     protected override bool WithPicture => false;
     protected override int Usable => _middle.IsChecked == true ? 3 : 2;
 
+    protected override List<GeneratedPart> ToShow(List<GeneratedPart> parts) => Signs.Standing(parts);
+
     public override void AddRows()
     {
         Row("Name", _line1);

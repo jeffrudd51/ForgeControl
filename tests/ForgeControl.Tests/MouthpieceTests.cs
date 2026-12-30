@@ -128,4 +128,16 @@ public class MouthpieceTests
             Shot("test-" + (brass ? "brass" : "sax"), parts.Aggregate(new Mesh(), (m, p) => m.Merge(p.Mesh)));
         }
     }
+
+    [Fact]
+    public void Every_starting_size_makes_a_mouthpiece()
+    {
+        foreach (var tag in Mouthpieces.Saxes.Select(s => s.Tag).Concat(Mouthpieces.Horns.Select(h => h.Tag))) Assert.InRange(Mouthpieces.Sizes.Count(s => s.For == tag), 2, 4);
+        Parallel.ForEach(Mouthpieces.Sizes, z =>
+        {
+            var m = Mouthpieces.Saxes.FirstOrDefault(s => s.Tag == z.For) is { } sax ? Mouthpieces.Make(sax with { Tip = z.Tip, Facing = z.Facing }, "even", 0.6)
+                : Mouthpieces.Make(Mouthpieces.Horns.Single(h => h.Tag == z.For) with { Cup = z.Cup, Deep = z.Deep, Throat = z.Throat, Rim = z.Rim });
+            Assert.True(m.Faces.Count > 1000, z.Name);
+        });
+    }
 }

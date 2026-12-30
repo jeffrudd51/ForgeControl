@@ -362,6 +362,9 @@ public class NewToolsTests
     [InlineData("cradle", 90, 35)]
     [InlineData("bracket", 150, 25)]
     [InlineData("bracket", 220, 30)]
+    [InlineData("scroll", 150, 25)]
+    [InlineData("scroll", 220, 25)]
+    [InlineData("web", 150, 25)]
     public void Hooks_are_closed_and_their_screws_have_room(string kind, double reach, double wide)
     {
         var m = Assert.Single(WallHooks.Make(new(kind, reach, wide))).Mesh;

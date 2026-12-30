@@ -21,7 +21,7 @@ public static class PhonePage
 :root {
   --bg: #dde1e0; --card: #f7f8f7; --line: #c6ccca; --edge: #838b89; --ink: #1d2224; --ink2: #525b5d; --ink3: #646d6f;
   --accent: #1d2224; --accent-ink: #f7f8f7; --soft: #e9eceb; --bar: #c6ccca; --nav: #edefee; --pic: #c9cfce;
-  --green: #1f7040; --amber: #8a5a00; --red: #b3261e; --flange: #e3e7e6; --flange2: #9aa3a1; --hub: #c2c9c7;
+  --green: #1f7040; --amber: #8a5a00; --red: #b3261e; --flange: #363f42; --flange2: #7a8488; --hub: #50595d;
   --heat: linear-gradient(90deg, #ff4f2b, #ff8a2e, #ffc04a);
   --big: Bahnschrift, "DIN Condensed", "Roboto Condensed", "sans-serif-condensed", system-ui, sans-serif;
 }
@@ -29,7 +29,7 @@ public static class PhonePage
   :root {
     --bg: #171b1d; --card: #23282b; --line: #3a4144; --edge: #6b716f; --ink: #eeeae0; --ink2: #b4b6b0; --ink3: #979b96;
     --accent: #eeeae0; --accent-ink: #191d1f; --soft: #2b3134; --bar: #3a4144; --nav: #191d1f; --pic: #42474a;
-    --green: #7cc594; --amber: #e9b949; --red: #ff7b72; --flange: #14181a; --flange2: #596164; --hub: #3a4245;
+    --green: #7cc594; --amber: #e9b949; --red: #ff7b72; --flange: #363f42; --flange2: #7a8488; --hub: #50595d;
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -74,8 +74,12 @@ nav .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radi
 .tool:nth-child(odd) { border-right: 1px solid var(--line); }
 .tool.active { background: var(--soft); }
 .tool > div { min-width: 0; }
-.spool { flex: none; border-radius: 50%; border: 1.5px solid var(--flange2); background: var(--flange); display: block; }
-.active .spool { border: 2px solid #ff8a2e; box-shadow: 0 0 9px rgba(255,138,46,.75); }
+.spool { flex: none; display: block; overflow: visible; }
+.spool .edge { fill: var(--flange2); } .spool .wall { fill: var(--flange); } .spool .hub { fill: var(--hub); }
+.spool .wound { stroke: var(--flange2); stroke-width: 2.5; } .spool .rim { stroke: var(--flange2); stroke-width: 4; }
+.spool .turns { fill: none; stroke: #808080; stroke-opacity: .4; stroke-width: 2.5; }
+.spool .none { fill: none; stroke: var(--flange2); stroke-width: 4; stroke-dasharray: 11 9; }
+.active .spool { filter: drop-shadow(0 0 5px rgba(255,138,46,.65)); } .active .spool .rim { stroke: #ff8a2e; stroke-width: 7; }
 .tool .t { font-size: 12px; color: var(--ink3); }
 .tool .temp { font: 600 23px/1.1 var(--big); font-stretch: condensed; }
 .tool .fil { font-size: 13px; color: var(--ink2);
@@ -164,6 +168,7 @@ h2 { font-size: 20px; font-weight: 600; margin: 6px 0 10px; }
 .tools .tool[data-h] { cursor: pointer; }
 .tool .g { font-size: 13px; color: var(--ink3); }
 select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
+input.wide { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border-radius: 3px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
 .qbtns { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .qbtns button { min-height: 36px; padding: 6px 10px; font-size: 13px; }
 .qbtns select { min-height: 36px; padding: 4px 6px; font-size: 13px; max-width: 160px; }
@@ -225,6 +230,9 @@ select.wide { width: 100%; padding: 10px 8px; margin-top: 4px; }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="spoolLight" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-opacity=".22"/><stop offset=".12" stop-color="#fff" stop-opacity="0"/><stop offset=".27" stop-color="#fff" stop-opacity=".34"/>
+  <stop offset=".46" stop-color="#fff" stop-opacity="0"/><stop offset=".55" stop-opacity="0"/><stop offset="1" stop-opacity=".47"/></linearGradient></svg>
 <main id="app"><div class="banner">Loading…</div></main>
 <nav id="nav" hidden>
   <a href="#printers" data-tab="printers">Printers</a>
@@ -511,11 +519,25 @@ function renderAlerts() {
   };
 }
 
-// A spool from the side: its filament is wound as wide as there is left of it.
+// A spool at an angle, its filament wound as thick as there is left of it. The same shape as the app's own (Views/Spool.cs).
 function spool(color, grams, size) {
-  const n = parseFloat(String(grams || "").replace(/[^\d.]/g, "")), left = isNaN(n) ? 1 : Math.min(1, n / 1000), hub = 38;
-  const r = color ? Math.sqrt(hub * hub + (90 * 90 - hub * hub) * left) : hub, c = esc(color || "transparent");
-  return `<i class="spool" style="width:${size}px;height:${size}px;background:radial-gradient(circle closest-side, var(--flange) 0 12%, var(--hub) 13% ${hub}%, ${c} ${hub}% ${r}%, var(--flange) ${r + 1}% 100%)"></i>`;
+  const n = parseFloat(String(grams || "").replace(/[^\d.]/g, "")), left = isNaN(n) ? 1 : Math.max(.03, Math.min(1, n / 1000));
+  const c = esc(color || ""), w = 26 + 61 * left, k = .4, back = -56, front = 42, face = 50;
+  const disc = (x, r, a) => `<ellipse cx="${x}" cy="0" rx="${r * k}" ry="${r}" ${a}/>`, bow = r => `A${r * k} ${r} 0 0 1`;
+  const drum = r => `M${back} ${-r}H${front}${bow(r)} ${front} ${r}H${back}${bow(r)} ${back} ${-r}Z`;
+  const svg = s => `<svg class="spool" width="${size}" height="${size}" viewBox="-100 -100 200 200" aria-hidden="true">${s}</svg>`;
+  if (!c) return svg(`<g class="none">${disc(back, 94, "")}<path d="M${back + 13} -26H7M${back + 13} 26H7"/>${disc(face, 94, "")}${disc(face, 20, "")}</g>`);
+  let turns = "", windows = "";
+  for (let x = back + 11; x < front; x += 11) turns += `M${x} ${w}${bow(w)} ${x} ${-w}`;
+  for (let i = 0; i < 3; i++) {
+    const on = (r, a) => { a = (i * 120 + a) * Math.PI / 180; return `${(face + Math.cos(a) * r * k).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`; };
+    windows += `M${on(82, -73)}${bow(82)} ${on(82, 13)}L${on(40, 13)}A${40 * k} 40 0 0 0 ${on(40, -73)}Z`;
+  }
+  const f = 94 * k, plate = `M${face} -94A${f} 94 0 0 1 ${face} 94A${f} 94 0 0 1 ${face} -94Z`;
+  return svg(`${disc(back - 8, 94, 'class="edge rim"')}${disc(back, 94, 'class="wall rim"')}<path class="hub" d="${drum(26)}"/>
+    <path d="${drum(w)}" fill="${c}" class="wound"/><path d="${turns}" class="turns"/><path d="${drum(w)}" fill="url(#spoolLight)"/>
+    ${disc(front, 94, 'class="edge"')}${disc(face, 86, 'class="wall"')}${disc(front + 3, w, `fill="${c}" class="wound"`)}${disc(front + 3, w, 'opacity=".19"')}
+    <path class="hub" fill-rule="evenodd" d="${plate}${windows}"/>${disc(face, 94, 'class="rim" fill="none"')}${disc(face, 20, 'class="wall"')}`);
 }
 
 function buildCard(card, p) {
@@ -1749,11 +1771,21 @@ function sliceResult(v) {
         <div class="faint">${dur(x.seconds)} · ${Math.round(x.grams)} g</div></div>${colours(x.colors)}</div>`).join("")}</div>
     ${v.saved ? `<div class="card"><div class="ok" style="font-weight:600">In the Library as ${esc(v.saved)}.</div>
         <div class="buttons"><button class="primary grow" id="slOpen">Open it to print</button><button class="grow" id="slNew">Slice something else</button></div></div>`
-      : `<h2>Save to the Library</h2><div class="card">
-        <div class="pend"><input id="slName" maxlength="80" aria-label="Project name"><button class="primary" id="slSave">Save</button></div>
+      : `<h2>Print it</h2><div class="card">
+        <input id="slName" class="wide" maxlength="80" aria-label="Project name">
+        <div class="buttons"><button class="primary grow" id="slPrint">Print</button><button class="grow" id="slSave">Save for later</button></div>
         ${v.source ? `<div class="buttons"><button class="grow" id="slAdd">Add the plate${v.plates.length === 1 ? "" : "s"} to ${esc(v.sourceName || v.source)} instead</button></div>` : ""}
-        <div class="faint" style="margin-top:8px">Print it from the Library: the filament check and the bed question come first, as for any plate.</div></div>
+        <div class="faint" style="margin-top:8px">Either way it goes into the Library. Print checks the filament and asks about the bed first.</div></div>
         <div class="buttons"><button class="grow" id="slAgain">Change the settings</button></div>`}`;
+}
+
+// On to the Print page with the printer it was sliced for picked; several plates are picked from first.
+async function printSliced(v) {
+  projects = null;
+  try { await loadProjects(true); } catch {}
+  if (v.plates.length > 1) { location.hash = "#project/" + encodeURIComponent(v.saved); return; }
+  printCtx = { folder: v.saved, plate: 0, printer: v.printer || null, process: null, check: null, bed: false, anyway: 0 };
+  location.hash = "#print/" + encodeURIComponent(v.saved) + "/0";
 }
 
 function wireResult(v) {
@@ -1766,24 +1798,24 @@ function wireResult(v) {
     if (slicePics[k]) img.src = slicePics[k];
   });
   if (v.saved) {
-    $("#slOpen").onclick = async () => {
-      projects = null;
-      try { await loadProjects(true); } catch {}
-      location.hash = v.plates.length > 1 ? "#project/" + encodeURIComponent(v.saved) : "#print/" + encodeURIComponent(v.saved) + "/0";
-    };
+    $("#slOpen").onclick = () => printSliced(v);
     $("#slNew").onclick = async () => { try { slicePick = null; setSlice(await api("/api/phone/slice/clear", {}), true); } catch (e) { $("#slErr").textContent = e.message; } };
     return;
   }
   $("#slName").value = v.name;
-  const save = async add => {
+  const save = async (add, print) => {
     $("#slErr").textContent = "";
-    document.querySelectorAll("#slSave, #slAdd").forEach(b => b.disabled = true);
+    document.querySelectorAll("#slPrint, #slSave, #slAdd").forEach(b => b.disabled = true);
     try {
       const r = await api("/api/phone/slice/save", { name: $("#slName").value, addToSource: add });
-      toast(r.message); projects = null;
-      setSlice(await api("/api/phone/slice"), true);
-    } catch (e) { $("#slErr").textContent = e.message; document.querySelectorAll("#slSave, #slAdd").forEach(b => b.disabled = false); }
+      projects = null;
+      const now = await api("/api/phone/slice");
+      if (print) { slice = now; sliceShown = ""; await printSliced(now); return; }
+      toast(r.message);
+      setSlice(now, true);
+    } catch (e) { $("#slErr").textContent = e.message; document.querySelectorAll("#slPrint, #slSave, #slAdd").forEach(b => b.disabled = false); }
   };
+  $("#slPrint").onclick = () => save(false, true);
   $("#slSave").onclick = () => save(false);
   $("#slName").onkeydown = e => { if (e.key === "Enter") save(false); };
   $("#slAdd") && ($("#slAdd").onclick = () => save(true));
@@ -1795,7 +1827,7 @@ function renderChoose(el) {
   el.innerHTML = `<div class="card"><div class="row"><div class="grow muted">Signs, boxes, holders, maps and photo panels, made right here.</div><a href="#make"><button>Make something</button></a></div></div>
     <div class="card">
       <div class="muted" style="margin-bottom:10px">Slice a model on ${esc(status?.server || "the server")}: STL, 3MF, OBJ or STEP.
-        It goes into the Library, and you print it from there.</div>
+        Then print it, or keep it in the Library.</div>
       <button class="primary" id="slUpBtn" style="width:100%">Choose a file</button>
       <input type="file" id="slFile" hidden>
       <div class="muted" id="slStatus" style="margin-top:8px"></div><div class="err" id="slErr"></div></div>

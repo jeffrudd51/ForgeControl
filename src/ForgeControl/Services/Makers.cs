@@ -1,34 +1,11 @@
 namespace ForgeControl.Services;
 
 /// <summary>
-/// Two small things to print from the Make something tab: a keyring with words on it, and a cookie cutter with a
-/// rim (and a name on a tab outside it). Made of boxes and triangles, like the other generators, so no model files
-/// ship with the app. Sizes in mm; the bed is X (left → right), Y (front → back), Z up.
+/// The plain cookie cutters: round, a heart or a star. Made of boxes and triangles, like the other generators, so no model
+/// files ship with the app. Sizes in mm; the bed is X (left → right), Y (front → back), Z up.
 /// </summary>
 public static class Makers
 {
-    const double TagThick = 2.4, Raise = 1.2, LoopOuter = 8, LoopHole = 3.2;
-
-    /// <summary>A keyring: a rounded tag with raised words and a loop at the top, one piece.</summary>
-    public static List<GeneratedPart> Keyring(string text, string font, double capMm)
-    {
-        text = (text ?? "").Trim();
-        if (text.Length == 0) throw new InvalidOperationException("Type the words for the keyring.");
-        if (capMm is < 3 or > 20) throw new InvalidOperationException("Letter height is 3 to 20 mm.");
-        font = string.IsNullOrWhiteSpace(font) ? "Segoe UI" : font;
-
-        var (tw, th) = TextMesh.Measure(text, capMm, font);
-        if (tw + 10 > 150) throw new InvalidOperationException("The words are too long for a keyring (150 mm at most); use fewer words or smaller letters.");
-        if (th + 10 > 150) throw new InvalidOperationException("The words are too tall for a keyring (150 mm at most).");
-
-        double W = Math.Max(40, tw + 10), H = Math.Max(18, th + 10);
-        var mesh = new Mesh().Prism(Mesh.RoundedRect(0, 0, W, H, 4), 0, TagThick);
-        Ring(mesh, W / 2, H + 6, LoopOuter, LoopHole, 0, TagThick, 24);
-        // 0.4 mm into the tag, so the words are one solid piece with it.
-        mesh.AddText(text, (W - tw) / 2, (H - th) / 2, TagThick - 0.4, TagThick + Raise, capMm, font);
-        return new() { new("keyring", mesh) };
-    }
-
     /// <summary>
     /// A cookie cutter with a rim. Shape: "round", "heart" or "star".
     /// <paramref name="widthMm"/> is the full width across the rim, so the cutter cuts a cookie a little narrower.
@@ -182,25 +159,6 @@ public static class Makers
     }
 
     // ---- meshing ----------------------------------------------------------------------------------
-
-    /// <summary>A flat ring in the XY plane: outer and inner walls, a top and a bottom, hole through Z.</summary>
-    static void Ring(Mesh m, double cx, double cy, double rOuter, double rInner, double z0, double z1, int segments)
-    {
-        (double, double, double) P(double r, double a, double z) => (cx + r * Math.Cos(a), cy + r * Math.Sin(a), z);
-        for (var i = 0; i < segments; i++)
-        {
-            double a0 = 2 * Math.PI * i / segments, a1 = 2 * Math.PI * (i + 1) / segments;
-            var o0b = P(rOuter, a0, z0); var o1b = P(rOuter, a1, z0);
-            var o0t = P(rOuter, a0, z1); var o1t = P(rOuter, a1, z1);
-            var i0b = P(rInner, a0, z0); var i1b = P(rInner, a1, z0);
-            var i0t = P(rInner, a0, z1); var i1t = P(rInner, a1, z1);
-            // Outside faces out; the hole's wall faces the axis; the rings face up and down.
-            m.Triangle(o0b, o1b, o1t); m.Triangle(o0b, o1t, o0t);
-            m.Triangle(i0b, i0t, i1t); m.Triangle(i0b, i1t, i1b);
-            m.Triangle(o0t, o1t, i1t); m.Triangle(o0t, i1t, i0t);
-            m.Triangle(o0b, i1b, o1b); m.Triangle(o0b, i0b, i1b);
-        }
-    }
 
     /// <summary>A closed wall between two outlines (both counter-clockwise), from z0 to z1.</summary>
     static void Loop(Mesh m, IReadOnlyList<(double X, double Y)> outer, IReadOnlyList<(double X, double Y)> inner, double z0, double z1)

@@ -262,39 +262,6 @@ public class NewMakersTests
     }
 
     [Fact]
-    public void A_sign_has_the_code_standing_on_the_plate_the_right_way_round()
-    {
-        const string link = "https://example.com";
-        var parts = QrSigns.QrSign(link, "Scan me", "Segoe UI", 90, true);
-        Assert.Equal(new[] { 1, 2 }, parts.Select(p => p.Filament));
-        var plate = Box(parts[0].Mesh);
-        var code = Box(parts[1].Mesh);
-        Assert.Equal(90, plate.X1 - plate.X0, 2);
-        Assert.True(plate.Y1 > 95);            // room for the words
-        Assert.Equal(plate.Z1, code.Z0, 3);    // on the plate, not in it: two parts must not overlap
-
-        // Look down on it: the raised squares are the code, its top at the back.
-        var want = QrCode.Make(link);
-        int n = want.GetLength(0);
-        double cell = 90.0 / (n + 8), strip = plate.Y1 - 90;
-        var tops = parts[1].Mesh.Faces.Where(t => t.All(v => Math.Abs(v.Z - code.Z1) < 1e-3)).ToList();
-        for (var r = 0; r < n; r++)
-            for (var c = 0; c < n; c++)
-            {
-                double x = (4 + c + 0.5) * cell, y = strip + (4 + n - r - 0.5) * cell;
-                Assert.Equal(want[r, c], tops.Any(t => Covers(t, x + 0.01, y + 0.013)));
-            }
-        Assert.Throws<InvalidOperationException>(() => QrSigns.QrSign(new string('x', 400), "", "Segoe UI", 50, true));
-    }
-
-    static bool Covers((float X, float Y, float Z)[] t, double x, double y)
-    {
-        double Side((float X, float Y, float Z) p, (float X, float Y, float Z) q) => (q.X - p.X) * (y - p.Y) - (q.Y - p.Y) * (x - p.X);
-        double a = Side(t[0], t[1]), b = Side(t[1], t[2]), c = Side(t[2], t[0]);
-        return a >= 0 && b >= 0 && c >= 0 || a <= 0 && b <= 0 && c <= 0;
-    }
-
-    [Fact]
     public void A_dark_plate_under_a_light_code_is_pointed_out()
     {
         var (white, black, grey) = (System.Windows.Media.Colors.White, System.Windows.Media.Colors.Black, System.Windows.Media.Colors.Silver);

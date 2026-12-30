@@ -49,6 +49,36 @@ public class TextOnModelTests
     }
 
     [Fact]
+    public void A_3mf_and_an_obj_load_like_an_stl_with_every_part_in_its_place()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // The same tetrahedron twice, the second moved 30 mm to the right and 20 mm up, in a file counted in centimetres.
+            const string mesh = "<vertices><vertex x=\"0\" y=\"0\" z=\"0\"/><vertex x=\"1\" y=\"0\" z=\"0\"/><vertex x=\"0\" y=\"1\" z=\"0\"/><vertex x=\"0\" y=\"0\" z=\"2\"/></vertices>" +
+                "<triangles><triangle v1=\"0\" v2=\"2\" v3=\"1\"/><triangle v1=\"0\" v2=\"1\" v3=\"3\"/><triangle v1=\"1\" v2=\"2\" v3=\"3\"/><triangle v1=\"0\" v2=\"3\" v3=\"2\"/></triangles>";
+            var file = Path.Combine(dir, "two.3mf");
+            using (var zip = System.IO.Compression.ZipFile.Open(file, System.IO.Compression.ZipArchiveMode.Create))
+            using (var w = new StreamWriter(zip.CreateEntry("3D/3dmodel.model").Open()))
+                w.Write("<model unit=\"centimeter\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources><object id=\"1\" type=\"model\"><mesh>" + mesh + "</mesh></object>" +
+                    "<object id=\"2\" type=\"model\"><components><component objectid=\"1\"/><component objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 3 0 2\"/></components></object></resources><build><item objectid=\"2\"/></build></model>");
+            var made = TextOnModel.Load(file, 40);
+            var b = Bounds(made);
+            Assert.Equal(8, made.Faces.Count);
+            Assert.Equal((40, 40, 10), (Math.Round(b.MaxX - b.MinX, 3), Math.Round(b.MaxZ, 3), Math.Round(b.MaxY, 3)));
+
+            var obj = Path.Combine(dir, "one.obj");
+            File.WriteAllText(obj, "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n");
+            Assert.Equal(20, Bounds(TextOnModel.Load(obj, 40)).MaxX * 2, 3);
+
+            File.WriteAllText(Path.Combine(dir, "note.txt"), "hello");
+            Assert.Contains("STL, 3MF or OBJ", Assert.Throws<InvalidOperationException>(() => TextOnModel.Load(Path.Combine(dir, "note.txt"), 40)).Message);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void A_stl_with_a_few_extra_bytes_at_the_end_still_loads()
     {
         var dir = Path.Combine(Path.GetTempPath(), "fc-words-" + Guid.NewGuid().ToString("N")[..6]);

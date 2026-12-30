@@ -78,8 +78,30 @@ public class NewMakersLiveTests
     [InlineData("photowall")]
     [InlineData("photowall-120")]
     [InlineData("clicker")]
-    [InlineData("ornament")]
-    [InlineData("ornament-flake")]
+    [InlineData("cutout-ball-flakes")]
+    [InlineData("cutout-bow-flakes")]
+    [InlineData("cutout-house-woods")]
+    [InlineData("cutout-lantern-stars")]
+    [InlineData("ornament-cabin")]
+    [InlineData("ornament-truck")]
+    [InlineData("bauble-ball-snowflakes")]
+    [InlineData("bauble-lantern-gem")]
+    [InlineData("keyring-motel")]
+    [InlineData("keyring-dogtag")]
+    [InlineData("dressed-drop")]
+    [InlineData("dressed-latch")]
+    [InlineData("dressed-slide")]
+    [InlineData("jar-dressed")]
+    [InlineData("plate-bar")]
+    [InlineData("plate-shield")]
+    [InlineData("cookie-truck")]
+    [InlineData("cookie-snowflake")]
+    [InlineData("hook-scroll")]
+    [InlineData("hook-web")]
+    [InlineData("look-knit")]
+    [InlineData("look-leaves")]
+    [InlineData("look-basket")]
+    [InlineData("look-honeycomb")]
     [InlineData("bearing-608")]
     [InlineData("bearing-turntable")]
     [InlineData("shape-curved")]
@@ -87,13 +109,32 @@ public class NewMakersLiveTests
     [InlineData("shape-heart")]
     [InlineData("shape-round")]
     [InlineData("shape-ball")]
-    [InlineData("phone-stand")]
+    [InlineData("riser-board")]
+    [InlineData("riser-braces")]
+    [InlineData("riser-cross")]
+    [InlineData("riser-honeycomb")]
+    [InlineData("riser-scroll")]
+    [InlineData("phone-smooth-pop")]
+    [InlineData("phone-ribbed-pop")]
+    [InlineData("phone-honeycomb-pop")]
+    [InlineData("phone-smooth")]
+    [InlineData("phone-ribbed")]
+    [InlineData("phone-honeycomb")]
+    [InlineData("phone-gears")]
+    [InlineData("phone-easel")]
     [InlineData("bricks")]
     [InlineData("mouth-sax")]
     [InlineData("mouth-trumpet")]
     [InlineData("bolts-socket")]
     [InlineData("bolts-flat")]
     [InlineData("bolts-thumb")]
+    [InlineData("cutout-drop-flake")]
+    [InlineData("cutout-ball-frost")]
+    [InlineData("cutout-ball-holly")]
+    [InlineData("cutout-ball-scrolls")]
+    [InlineData("cutout-ball-trees")]
+    [InlineData("cutout-ball-heart")]
+    [InlineData("ornament-family")]
     public async Task It_slices(string what)
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
@@ -104,9 +145,11 @@ public class NewMakersLiveTests
             "bin" => Organizers.Bin(new(2, 1, 4, 3, 1, true, true, true)),
             "baseplate" => Organizers.Baseplate(3, 2),
             "tray" => Organizers.Tray(Organizers.Plan(400, 300), 45, 2, 2),
-            "sign" => QrSigns.QrSign(QrCode.WiFi("Forge", "hot anvil 42"), "Scan for Wi-Fi", font, 90, true),
+            "sign" => QrSigns.Make(new(QrCode.WiFi("Forge", "hot anvil 42"), "Scan for Wi-Fi", "Forge guests", true, font, 90, true)),
             "puzzle" => Puzzle.Make(new(150, 100, 5, 4, Words: "FORGE", Font: font, Tray: true)),
-            "phone-stand" => PhoneStands.Make(new(PhoneStands.Phones[0].Phones[1], "flames", Words: "FORGECONTROL")).Parts,
+            "riser-board" => ShelfLegs.MakeBoard(new(480, Inlay: true)),
+            _ when what.StartsWith("riser-") => ShelfLegs.Make(new(High: 120, Look: what[6..])).Parts,
+            _ when what.StartsWith("phone-") => PhoneStands.Make(new(PhoneStands.Phones[0].Phones[1], what[6..].Replace("-pop", ""), Words: "FORGECONTROL", Pop: what.EndsWith("-pop"))).Parts,
             "bricks" => Bricks.SetOut([(new("brick", 4, 2), 4), (new("slope", 2, 2), 2), (new("plate", 1, 2), 4), (new("round", 2, 2), 2)], 0.06),
             "mouth-sax" => [new("mouthpiece", Mouthpieces.Make(Mouthpieces.Saxes[1], "even"))],
             "mouth-trumpet" => [new("mouthpiece", Mouthpieces.Make(Mouthpieces.Horns[0]))],
@@ -147,6 +190,12 @@ public class NewMakersLiveTests
             "namesign" => Signs.Make(new(null, 0, "Forge", "", "Segoe Script", 40, "follow", 7, Thick: 4, Raise: 4, Middle: true, Colors: 3, Foot: true)).Parts,
             "cookie" => CookieCutters.Make(PictureShapes.Read(NewToolsTests.Bear(), 4, true), new(80)).Parts,
             "toolbin" => ToolTray.Make(ToolTray.Read(NewToolsTests.ToolPhoto(), "letter", 50), new()).Parts,
+            _ when what.StartsWith("look-") => Vases.Make(new(what[5..])),
+            _ when what.StartsWith("dressed-") => Boxes.Box(new(Label: "NOZZLES", LidWords: "0.4 mm", Lid: what[8..], Finish: "flames", Colors: 3)),
+            "jar-dressed" => Boxes.Jar(new(Label: "SCREWS", LidWords: "M3", Finish: "honeycomb", Colors: 3)),
+            _ when what.StartsWith("plate-") => Keyrings.Make(new("SAMANTHA", "Workshop", Cap: 16, Shape: what[6..], Loop: "none", Background: "diamond", Colors: 3, Thick: 4, Bolts: true, Behind: Signs.Back.Screws, Foot: true)).Parts,
+            _ when what.StartsWith("cookie-") => CookieCutters.Make(OrnamentArt.Cookie(what[7..]), new(90)).Parts,
+            _ when what.StartsWith("hook-") => WallHooks.Make(new(what[5..], 150, 25)),
             "vase" => Vases.Make(new()),
             "vase-thin" => Vases.Make(new(Thin: true)),
             "planter" => Vases.Make(new("ribs", "flare", 120, 100, Planter: true)),
@@ -158,8 +207,11 @@ public class NewMakersLiveTests
             "photowall" => PhotoWall.Tiles(PhotoWall.Work(MoreMakesTests.Sunset(), Wall(80, 3, 2)), Wall(80, 3, 2)),
             "photowall-120" => PhotoWall.Tiles(PhotoWall.Work(MoreMakesTests.Sunset(), Wall(120, 2, 2)), Wall(120, 2, 2)),
             "clicker" => Clickers.Make(new("FC", 2)),
-            "ornament" => Ornaments.Make(new("tree", "Emma", "2026", "Segoe Script")).Parts,
-            "ornament-flake" => Ornaments.Make(new("snowflake", "Noah")).Parts,
+            _ when what.StartsWith("cutout-") => CutOuts.Make(new(what.Split('-')[1], what.Split('-')[2], "Riley", what.Contains("ball") ? "2026" : "", Colors: what.Contains("bow") ? 1 : 3)).Parts,
+            "ornament-family" => Ornaments.Make(new("family", "Riley, Brenna, Grace, Samantha", "2026", "Merry Christmas", "Georgia", 120)).Parts,
+            _ when what.StartsWith("ornament-") => Ornaments.Make(new(what[9..], "Riley", "2026", "From Dad")).Parts,
+            _ when what.StartsWith("bauble-") => Baubles.Make(new(what[7..].Split('-')[0], what[7..].Split('-')[1], "Riley")).Parts,
+            _ when what.StartsWith("keyring-") => Keyrings.Make(new("SAMANTHA", "", "If found call", "555-0100", Shape: what[8..], Background: "flames", Colors: 3)).Parts,
             "bearing-608" => Bearings.Make(Bearings.Sizes[0], 0.2),
             "bearing-turntable" => Bearings.Make(Bearings.Sizes[^1], 0.2),
             _ when what.StartsWith("shape-") => LithophaneShapes.Make(MoreMakesTests.Sunset(), new LithophaneShapes.Spec(what[6..], 90, 100, 0.8, 3)),
@@ -195,7 +247,7 @@ public class NewMakersLiveTests
             Assert.All(parts, p => Assert.Contains("printing object " + p.Name, gcode));
         }
         if (what == "photowall-120") Assert.Single(print.LeftOut);      // four of these and the prime tower are too much for one plate
-        else if (NewKinds.Contains(what)) Assert.Empty(print.LeftOut);
+        else if (NewKinds.Contains(what) || new[] { "cutout-", "ornament-", "bauble-", "keyring-", "dressed-", "jar-", "plate-", "cookie-", "hook-", "look-" }.Any(what.StartsWith)) Assert.Empty(print.LeftOut);
         if (what == "vase-thin") Assert.Contains("; spiral_mode = 1", gcode);
         if (what == "painting")
         {
@@ -209,7 +261,7 @@ public class NewMakersLiveTests
     }
 
     static readonly string[] NewKinds = ["logo", "logo-screws", "keyring-heart", "namesign", "cookie", "toolbin", "vase", "vase-thin", "planter", "hook", "bracket", "box-latch", "box-slide", "tray-rows",
-        "photowall", "photowall-120", "clicker", "ornament", "ornament-flake", "bearing-608", "bearing-turntable", "shape-curved", "shape-lamp", "shape-heart", "shape-round", "bolts-socket", "bolts-flat", "bolts-thumb"];
+        "photowall", "photowall-120", "clicker", "bearing-608", "bearing-turntable", "shape-curved", "shape-lamp", "shape-heart", "shape-round", "bolts-socket", "bolts-flat", "bolts-thumb"];
 
     static PhotoWall.Spec Wall(double tile, int across, int down) => new(tile, across, down, 4,
         [System.Windows.Media.Colors.White, System.Windows.Media.Colors.Black, System.Windows.Media.Colors.OrangeRed, System.Windows.Media.Colors.RoyalBlue]);

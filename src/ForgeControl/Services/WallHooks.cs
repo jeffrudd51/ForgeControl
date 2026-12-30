@@ -7,7 +7,7 @@ namespace ForgeControl.Services;
 public static class WallHooks
 {
     public static readonly (string Text, string Tag)[] Kinds =
-        [("Hook", "hook"), ("Coat hook, two arms", "coat"), ("Wide cradle (hose, cable)", "cradle"), ("Shelf bracket", "bracket")];
+        [("Hook", "hook"), ("Coat hook, two arms", "coat"), ("Wide cradle (hose, cable)", "cradle"), ("Shelf bracket", "bracket"), ("Shelf bracket, wrought iron", "scroll"), ("Shelf bracket, honeycomb", "web")];
 
     /// <param name="Reach">How far it stands out from the wall.</param>
     /// <param name="Wide">Along the wall: the height it prints at.</param>
@@ -15,11 +15,12 @@ public static class WallHooks
     public sealed record Spec(string Kind = "hook", double Reach = 45, double Wide = 20, double Screw = 4);
 
     const double Plate = 6;
+    static bool IsBracket(string kind) => kind is "bracket" or "scroll" or "web";
 
     public static List<GeneratedPart> Make(Spec s)
     {
         if (s.Reach is < 20 or > 220) throw new InvalidOperationException("It stands out 20 to 220 mm.");
-        if (s.Kind == "bracket" && s.Reach < 80) throw new InvalidOperationException("A shelf bracket stands out at least 80 mm.");
+        if (IsBracket(s.Kind) && s.Reach < 80) throw new InvalidOperationException("A shelf bracket stands out at least 80 mm.");
         if (s.Wide is < 12 or > 60) throw new InvalidOperationException("Width is 12 to 60 mm.");
         double head = s.Screw * 2 + 0.6, hole = s.Screw + 0.5, block = head + 6, R = s.Reach;
         if (s.Wide < head + 3) throw new InvalidOperationException($"A {s.Screw:0.#} mm screw's head needs a hook at least {head + 3:0} mm wide.");
@@ -74,6 +75,63 @@ public static class WallHooks
                 under.Add(R - block / 2 - 4);
                 break;
             }
+            case "scroll" or "web":
+            {
+                // A straight brace, and between it and the corner scrolls, or a web of honeycomb.
+                tall = Math.Max(2 * block + 40, R * 0.80);
+                double top = tall - Plate / 2, t = Math.Clamp(R * 0.05, 4, 8), a = R * 0.80, b = tall * 0.80, c = Math.Sqrt(a * a + b * b);
+                double Into(double x, double y) => (a * b - x * b - (top - y) * a) / c;       // from the brace toward the corner
+                var brace = (double x, double y) => Field.Bar(x, y, a, top, 0, top - b, t / 2 + 0.6);
+                Func<double, double, double> fill;
+                if (s.Kind == "web")
+                {
+                    var p = Math.Clamp(R * 0.11, 10, 18);
+                    fill = (x, y) =>
+                    {
+                        double h = p * Math.Sqrt(3) / 2, best = 99, row = Math.Round(y / h);
+                        for (var r = row - 1; r <= row + 1; r++)
+                        {
+                            var off = ((int)r & 1) * p / 2;
+                            double dx = Math.Abs(x - Math.Round((x - off) / p) * p - off), dy = Math.Abs(y - r * h);
+                            best = Math.Min(best, Math.Max(dx, dx * 0.5 + dy * 0.866));
+                        }
+                        return Math.Min(Math.Min(best - p / 2 + 1.1, Into(x, y)), top - y);
+                    };
+                }
+                else
+                {
+                    // Circles that touch both sides, each with a spiral that winds in from it.
+                    double r1 = (a + b - c) / 2 - 0.4, wire = Math.Clamp(R * 0.028, 2.2, 4);
+                    var rings = new List<(double X, double Y, double R, double Way)> { (r1, top - r1, r1, 1) };
+                    void Next(double vx, double vy, double way)
+                    {
+                        // The next one toward a corner of the triangle: smaller by the corner's angle.
+                        double dx = r1 - vx, dy = top - r1 - vy, d = Math.Sqrt(dx * dx + dy * dy), sin = r1 / d, r2 = r1 * (1 - sin) / (1 + sin);
+                        rings.Add((vx + dx * r2 / r1, vy + dy * r2 / r1, r2, way));
+                    }
+                    Next(a, top, -1);
+                    Next(0, top - b, -1);
+                    fill = (x, y) => rings.Max(q =>
+                    {
+                        double d = Math.Sqrt((x - q.X) * (x - q.X) + (y - q.Y) * (y - q.Y)), v = wire / 2 + 0.3 - Math.Abs(d - q.R);
+                        if (q.R < 9 || d > q.R) return v;
+                        // One and a half turns in, to a round end.
+                        var ang = Math.Atan2(y - q.Y, x - q.X) * q.Way;
+                        for (var k = 0; k <= 2; k++)
+                        {
+                            var u = (ang + Math.PI + k * 2 * Math.PI) / (3 * Math.PI);
+                            if (u <= 1) v = Math.Max(v, wire / 2 - Math.Abs(d - q.R * (1 - 0.74 * u)));
+                        }
+                        double end = q.R * 0.26, ea = 0 * q.Way;
+                        return Math.Max(v, wire * 0.95 - Math.Sqrt(Math.Pow(x - q.X - end * Math.Cos(ea), 2) + Math.Pow(y - q.Y - end * Math.Sin(ea), 2)));
+                    });
+                }
+                shape = (x, y) => Soft(Field.Bar(x, y, 0, top, R - Plate / 2, top, Plate / 2), Math.Max(brace(x, y), fill(x, y)), 3);
+                screws.Add(block / 2 + 1);
+                screws.Add(tall - Plate - 6 - block / 2);
+                under.Add(R - block / 2 - 4);
+                break;
+            }
             default:
             {
                 tall = Math.Max(R * 0.5, 20) + 2 * block + arm * 2;
@@ -103,7 +161,7 @@ public static class WallHooks
         foreach (var (a, b) in gaps) m.Merge(Block(b - a + 2 * hair, s.Wide, Plate, hole / 2, head / 2).Turned((u, v, w) => (w, u + a - hair, v)));
         // Under a shelf the screw goes up into the wood: its head is below.
         foreach (var u0 in under) m.Merge(Block(block + 2 * hair, s.Wide, Plate, hole / 2, head / 2).Turned((u, v, w) => (block / 2 + hair + u0 - u, tall - w, v)));
-        return new() { new(s.Kind == "bracket" ? "bracket" : "hook", m) };
+        return new() { new(IsBracket(s.Kind) ? "bracket" : "hook", m) };
     }
 
     /// <summary>

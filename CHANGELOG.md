@@ -3,6 +3,41 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.95: Gifts, Stands and New Spools
+
+### Highlights
+
+- **New keyrings.** Nine shapes, the ring on the left, right or top, and words on both sides. Put flames, diamond plate,
+  honeycomb, stripes, carbon weave or contour lines behind them.
+- **Cut-out name ornaments.** A name in script across an open frame, in ten designs such as a big snowflake, holly, firs
+  and scrolls. Seven frames, such as a ball with a bow, a teardrop, a bell and a cabin. Looks great in wood filament.
+- **Family tree ornament.** Up to eight names on the boughs of one tree, with the year on top. Pick it under Kind on the
+  Ornament tile.
+- **New ornaments.** Ten Christmas scenes in color, such as a cabin in the snow, a stag, an old truck with a tree and a
+  snow globe. And round baubles in four shapes and six patterns. All with a name.
+- **Boxes and jars worth showing.** Framed panels in the same finishes on the sides and lid, and your words on the front
+  and the lid.
+- **Name plates with bolts.** Beveled and framed, in the same finishes, with a stand for a desk or room for magnets or
+  screws.
+
+### Changes and fixes
+
+- **QR code sign.** Now a framed card with an icon, a headline, a line below the code and a foot to stand it on a table.
+- **Cookie cutters.** Eleven ready-made shapes, each with a stamp for its details: a Christmas tree, a snowman, an old
+  truck, a pumpkin, a football, a hammer and more.
+- **Phone stands.** All new, each made to fit your phone: a folded sheet (smooth, ribbed or honeycomb), a gear cradle, and
+  The Forge, with an anvil cut through its back. Tick Room for a pop socket if your phone has one.
+- **Monitor riser.** Legs that any board slides through, for a monitor or a small shelf. Or print the board too: it comes
+  in pieces that lock together, with wood grain on top. It's under Around the house.
+- **New spool pictures.** Real-looking spools with the filament wound between the flanges, getting thinner as it runs down.
+  In the app and on the phone page.
+- **Print from the phone.** After slicing on the phone page, press Print to go straight to the printer.
+- **Words on a model.** Now takes 3MF and OBJ files as well as STL.
+- **Mouthpieces.** Start from a size that suits how you play, such as an open jazz tip, and change what you like.
+- **Fixed:** a cookie stamp's handle now sits in the middle, so it presses evenly.
+- **Vases and planters.** Six new looks: knitted, woven basket, studded, leaves, flames and honeycomb.
+- **Shelf brackets.** Two new ones, wrought iron scrolls and honeycomb.
+
 ## 0.1.0-alpha.94: Maps, Bricks and a New Logo
 
 ### Highlights

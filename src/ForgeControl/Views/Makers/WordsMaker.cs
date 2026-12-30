@@ -6,7 +6,7 @@ using ForgeControl.Services;
 
 namespace ForgeControl.Views.Makers;
 
-/// <summary>Words on a model: raised words on the top or the front of your own STL (and the flip print).</summary>
+/// <summary>Words on a model: raised words on the top or the front of your own model (and the flip print).</summary>
 public sealed class WordsMaker : Maker
 {
     readonly TextBlock _modelName = new();
@@ -68,7 +68,7 @@ public sealed class WordsMaker : Maker
     public override string WindowTitle => "Words on a model";
     public override string Heading => "Words on a model";
     public override string HeaderNote =>
-        "Load an STL and put raised words on its top or its front. The model is scaled to the size you pick and stands on " +
+        "Open a 3MF, STL or OBJ and put raised words on its top or its front. The model is scaled to the size you pick and stands on " +
         "the bed. A name, a date or a serial number takes a minute; no second color is used.";
     public override string? SecondHeadLabel => "Words from";
     public override bool HideSecondRowsAtStart => true;
@@ -135,7 +135,7 @@ public sealed class WordsMaker : Maker
 
     void PickModel()
     {
-        var file = Host.PickFile("A model to put words on", "Models|*.stl|All files|*.*");
+        var file = Host.PickFile("A model to put words on", "Models|*.3mf;*.stl;*.obj|All files|*.*");
         if (file == null) return;
         _modelPath = file;
         _loaded = null;
@@ -204,7 +204,7 @@ public sealed class WordsMaker : Maker
     {
         if (_modelPath == null)
         {
-            Host.ShowNoPicture("Choose a model (STL) to put words on.");
+            Host.ShowNoPicture("Choose a model (3MF, STL or OBJ) to put words on.");
             Host.ShowNote("");
             return;
         }

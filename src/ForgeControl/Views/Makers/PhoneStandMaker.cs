@@ -8,10 +8,11 @@ namespace ForgeControl.Views.Makers;
 public sealed class PhoneStandMaker : SlowMaker
 {
     readonly ComboBox _brand, _phone, _style, _case, _font;
-    readonly CheckBox _cable;
+    readonly CheckBox _cable, _pop;
     readonly TextBox _words;
-    readonly List<UIElement> _phoneRows = [], _sizeRows = [];
+    readonly List<UIElement> _phoneRows = [], _sizeRows = [], _popRow = [];
     string _shown = "";
+    volatile List<GeneratedPart>? _standing;
 
     public PhoneStandMaker(IMakerHost host) : base(host)
     {
@@ -21,7 +22,8 @@ public sealed class PhoneStandMaker : SlowMaker
         _case = Choose(PhoneStands.Cases);
         _case.SelectedIndex = 1;
         _cable = Check("A gap for the charging cable", true, "Raises the phone so a plug fits under it");
-        _words = TextBox("", "A name or a word on the foot, in front of the phone");
+        _pop = Check("Room for a pop socket", false, "A scoop out of the top edge that it drops into");
+        _words = TextBox("", "A name on the foot of a folded one");
         _font = FontBox();
         Fill();
     }
@@ -29,9 +31,8 @@ public sealed class PhoneStandMaker : SlowMaker
     public override string WindowTitle => "Phone stand";
     public override string Heading => "Phone stand";
     public override string HeaderNote =>
-        "Pick your phone and a style, and the stand is made to fit it, with its case if it has one. It prints standing up in one piece, without supports, and holds the phone upright or on its side.";
+        "Pick your phone and a style, and the stand is made to fit it, with its case if it has one. It sits in it upright or on its side. No supports.";
     public override string HeadLabel => "Stand";
-    public override string? SecondHeadLabel => "Words";
 
     public override void AddRows()
     {
@@ -42,6 +43,7 @@ public sealed class PhoneStandMaker : SlowMaker
         Row("Style", _style);
         Num("Leans back", "lean", 20, 10, 35, 1, "0", "°");
         Row("", _cable);
+        _popRow.AddRange([Row("", _pop), _pop]);
         Row("Words (optional)", _words);
         FontRow(_font);
         OnChanged();
@@ -64,6 +66,7 @@ public sealed class PhoneStandMaker : SlowMaker
         if (_shown != SizeOf(_brand)) Fill();
         ShowRows(_phoneRows, _shown.Length > 0);
         ShowRows(_sizeRows, _shown.Length == 0);
+        ShowRows(_popRow, PhoneStands.TakesPop(SizeOf(_style)));
     }
 
     PhoneStands.Phone Phone() =>
@@ -71,13 +74,17 @@ public sealed class PhoneStandMaker : SlowMaker
 
     protected override Func<Built> Job()
     {
-        var spec = new PhoneStands.Spec(Phone(), SizeOf(_style), double.Parse(SizeOf(_case), Inv), N("lean"), _cable.IsChecked == true, _words.Text, FontOf(_font));
+        var spec = new PhoneStands.Spec(Phone(), SizeOf(_style), double.Parse(SizeOf(_case), Inv), N("lean"), _cable.IsChecked == true, _words.Text, FontOf(_font), _pop.IsChecked == true && PhoneStands.TakesPop(SizeOf(_style)));
         return () =>
         {
             var made = PhoneStands.Make(spec);
-            return new(made.Parts, $"{made.Wide:0} × {made.Deep:0} mm, {made.High:0} mm high. Shown as it prints. PETG is best where the sun gets to it: PLA goes soft in a hot car.");
+            _standing = made.Standing;
+            return new(made.Parts, $"{made.Wide:0} × {made.Deep:0} mm, {made.High:0} mm high. It prints on its side, so the curves come out smooth. {(spec.Pop ? "The scoop fits a pop socket up to 40 mm across in the middle of the phone. " : "")}PETG is best where the sun gets to it: PLA goes soft in a hot car.");
         };
     }
+
+    /// <summary>On the desk, not on the bed.</summary>
+    protected override List<GeneratedPart> ToShow(List<GeneratedPart> parts) => _standing ?? parts;
 
     public override string TitleFor() => $"Phone stand {Phone().Name}";
 }

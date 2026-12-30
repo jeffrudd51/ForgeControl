@@ -20,13 +20,13 @@ public class MakeWindowTests
         Assert.Equal(new[] { GeneratorKind.Bricks, GeneratorKind.Puzzle, GeneratorKind.Clicker, GeneratorKind.Mouthpiece }, MakeWindow.Groups[1].Makes.Select(m => m.Kind));
         Assert.Equal(new[] { GeneratorKind.Gridfinity, GeneratorKind.ToolTray, GeneratorKind.Drawer, GeneratorKind.Box, GeneratorKind.Jar, GeneratorKind.Spool },
             MakeWindow.Groups[2].Makes.Select(m => m.Kind));
-        Assert.Equal(new[] { GeneratorKind.PhoneStand, GeneratorKind.Vase, GeneratorKind.Hook, GeneratorKind.Handle }, MakeWindow.Groups[3].Makes.Select(m => m.Kind));
+        Assert.Equal(new[] { GeneratorKind.PhoneStand, GeneratorKind.ShelfLegs, GeneratorKind.Vase, GeneratorKind.Hook, GeneratorKind.Handle }, MakeWindow.Groups[3].Makes.Select(m => m.Kind));
         Assert.Equal(new[] { GeneratorKind.Fasteners, GeneratorKind.Gear, GeneratorKind.Bearing }, MakeWindow.Groups[4].Makes.Select(m => m.Kind));
         Assert.Equal(new[] { GeneratorKind.Map }, MakeWindow.Groups[5].Makes.Select(m => m.Kind));
         Assert.Equal(new[] { GeneratorKind.Painting, GeneratorKind.Lithophane, GeneratorKind.ColorPhoto, GeneratorKind.ColorLithophane, GeneratorKind.PhotoWall }, MakeWindow.Groups[6].Makes.Select(m => m.Kind));
         // The filament swatch stays on its own card in Tools, not here.
         Assert.DoesNotContain(MakeWindow.Groups.SelectMany(g => g.Makes), m => m.Kind == GeneratorKind.Swatch);
-        Assert.Equal(31, MakeWindow.Groups.Sum(g => g.Makes.Length));
+        Assert.Equal(32, MakeWindow.Groups.Sum(g => g.Makes.Length));
     }
 
     [Fact]

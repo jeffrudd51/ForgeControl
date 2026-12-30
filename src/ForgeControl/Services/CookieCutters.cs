@@ -31,7 +31,7 @@ public static class CookieCutters
         }
         var raw = Field.FromMask(g, i => At(i) is var p && p >= 0 && pic.Slot[p] >= 0);
         var cookie = raw.BiggestFilled().Soften(s.Soft).BiggestFilled();
-        var (dx, dy, room) = cookie.Deepest();
+        var room = cookie.Deepest().Room;
         if (room < 4) throw new InvalidOperationException("This shape is too thin to cut a cookie. Pick a picture with a wider shape, or make it bigger.");
 
         // The lip is on the bed; the edge that cuts is on top, and thinner there.
@@ -63,7 +63,8 @@ public static class CookieCutters
         lines = lines.Keep(inside);
         if (lines.Loops(1).Count == 0)
             return (parts, note + (s.Stamp == "lines" ? " It has no dark lines inside for a stamp: try Where its colors meet." : " It has one color, so there is nothing to stamp."));
-        var holder = room > 7.5;
+        var holder = room > 8;
+        var (dx, dy) = holder ? Middle(cookie, 8) : (0, 0);
         var stamp = new Mesh();
         if (holder) stamp.Raise(plate.Cut(Field.Of(g, (x, y) => Mechanical.Hex(Math.Atan2(y - dy, x - dx) + 2 * Math.PI, 8.3) - Math.Sqrt((x - dx) * (x - dx) + (y - dy) * (y - dy)))), 0, 2.8).Raise(plate, 2.8, 4.4);
         else stamp.Raise(plate, 0, 4.4);
@@ -80,6 +81,67 @@ public static class CookieCutters
         }
         return (parts, note);
     }
+
+    /// <summary>
+    /// Where the handle goes, so the stamp presses evenly: the point the stamp would balance on, or, where the shape
+    /// leaves no room for the handle there, as near to it as there is.
+    /// </summary>
+    internal static (double X, double Y) Middle(Field f, double room)
+    {
+        double sx = 0, sy = 0, n = 0;
+        var g = f.On;
+        for (var i = 0; i < g.Count; i++) if (f.V[i] > 0) { sx += g.Px(i % g.W); sy += g.Py(i / g.W); n++; }
+        if (n == 0) return (0, 0);
+        double cx = sx / n, cy = sy / n, near = double.MaxValue;
+        if (f.At(cx, cy) >= room) return (cx, cy);
+        var best = (cx, cy);
+        for (var i = 0; i < g.Count; i++)
+        {
+            if (f.V[i] < room) continue;
+            double x = g.Px(i % g.W), y = g.Py(i / g.W), d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+            if (d < near) (near, best) = (d, (x, y));
+        }
+        return best;
+    }
+
+    /// <summary>For the preview: the cutter, the stamp's face, and the stamp turned over with its handle in the back.</summary>
+    public static List<GeneratedPart> ToShow(List<GeneratedPart> parts)
+    {
+        if (parts.FirstOrDefault(p => p.Group == "stamp") is not { } stamp || parts.FirstOrDefault(p => p.Group == "handle") is not { } handle) return parts;
+        double high = stamp.Mesh.Faces.SelectMany(f => f).Max(v => (double)v.Z);
+        // Turned over, level with the other two.
+        double level = stamp.Mesh.Faces.SelectMany(f => f).Min(v => (double)v.Y) + stamp.Mesh.Faces.SelectMany(f => f).Max(v => (double)v.Y);
+        var (sx, sy) = Socket(stamp.Mesh);
+        var peg = handle.Mesh.Faces.SelectMany(f => f).ToList();
+        double hx = (peg.Min(v => (double)v.X) + peg.Max(v => (double)v.X)) / 2, hy = (peg.Min(v => (double)v.Y) + peg.Max(v => (double)v.Y)) / 2;
+        return [.. parts.Where(p => p != handle),
+            stamp with { Name = "stamp from the back", Group = "back", Mesh = stamp.Mesh.Turned((x, y, z) => (x, level - y, high - z)) },
+            handle with { Group = "back", Mesh = handle.Mesh.Turned((x, y, z) => (x - hx + sx, level - sy - (y - hy), high + Shoulder - z)) }];
+    }
+
+    /// <summary>The middle of the six-sided hole in the stamp's back.</summary>
+    internal static (double X, double Y) Socket(Mesh stamp)
+    {
+        double Moment(double z, Func<(float X, float Y, float Z), double> of, out double area)
+        {
+            double sum = 0, all = 0;
+            foreach (var t in stamp.Faces)
+            {
+                if (t.Any(v => Math.Abs(v.Z - z) > 0.01) || (t[1].X - t[0].X) * (double)(t[2].Y - t[0].Y) - (t[1].Y - t[0].Y) * (double)(t[2].X - t[0].X) >= 0) continue;
+                var a = Math.Abs((t[1].X - t[0].X) * (double)(t[2].Y - t[0].Y) - (t[1].Y - t[0].Y) * (double)(t[2].X - t[0].X)) / 2;
+                all += a;
+                sum += a * (of(t[0]) + of(t[1]) + of(t[2])) / 3;
+            }
+            area = all;
+            return sum;
+        }
+        // Looking down: the bottom at 0 has the hole in it, the one at 2.8 has not. The difference is the hole.
+        double x0 = Moment(0, v => v.X, out var a0), y0 = Moment(0, v => v.Y, out _), x1 = Moment(2.8, v => v.X, out var a1), y1 = Moment(2.8, v => v.Y, out _);
+        return a1 - a0 > 1 ? ((x1 - x0) / (a1 - a0), (y1 - y0) / (a1 - a0)) : (x0 / a0, y0 / a0);
+    }
+
+    /// <summary>How high the handle is up to where the stamp's back rests on it.</summary>
+    const double Shoulder = 21;
 
     /// <summary>The dark parts of the picture; the light ones when most of it is dark.</summary>
     static bool[] Dark(PictureShapes.Areas pic)

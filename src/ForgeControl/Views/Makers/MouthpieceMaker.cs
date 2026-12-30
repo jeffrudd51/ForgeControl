@@ -7,9 +7,10 @@ namespace ForgeControl.Views.Makers;
 /// <summary>A mouthpiece for a saxophone or a brass instrument, and three short test pieces to find the size that fits.</summary>
 public sealed class MouthpieceMaker : SlowMaker
 {
-    readonly ComboBox _horn, _what, _sound;
+    readonly ComboBox _horn, _what, _sound, _size;
     readonly List<UIElement> _sax = [], _brass = [];
-    string _was = "alto";
+    string _was = "", _wasSize = "";
+    bool _filling;
 
     public MouthpieceMaker(IMakerHost host) : base(host)
     {
@@ -17,6 +18,7 @@ public sealed class MouthpieceMaker : SlowMaker
         _horn.SelectedIndex = 1;
         _what = Choose(("The mouthpiece", "whole"), ("Test pieces for the fit", "test"));
         _sound = Choose(Mouthpieces.Sounds);
+        _size = Choose(("", "0"));
     }
 
     public override string WindowTitle => "Mouthpiece";
@@ -28,6 +30,7 @@ public sealed class MouthpieceMaker : SlowMaker
     public override void AddRows()
     {
         Row("Instrument", _horn);
+        Row("Start from", _size);
         Row("Make", _what);
         var (s, h) = (Mouthpieces.Saxes[1], Mouthpieces.Horns[0]);
         _sax.AddRange([.. Num("Hole for the neck, across", "bore", s.Shank, 9, 22, 0.1, "0.0"), .. Num("Reed's width at its tip", "reed", s.Reed, 10, 24, 0.1, "0.0"),
@@ -46,13 +49,26 @@ public sealed class MouthpieceMaker : SlowMaker
         var sax = Mouthpieces.Saxes.FirstOrDefault(s => s.Tag == tag);
         ShowRows(_sax, sax != null);
         ShowRows(_brass, sax == null);
-        if (tag == _was) return;
-        _was = tag;
-        // Another instrument starts from its own usual sizes.
-        if (sax != null)
-            foreach (var (key, v) in new[] { ("bore", sax.Shank), ("reed", sax.Reed), ("tip", sax.Tip), ("facing", sax.Facing) }) SliderOf(key).Value = v;
-        else if (Mouthpieces.Horns.First(h => h.Tag == tag) is var h)
-            foreach (var (key, v) in new[] { ("shank", h.Shank), ("cup", h.Cup), ("deep", h.Deep), ("throat", h.Throat), ("rim", h.Rim) }) SliderOf(key).Value = v;
+        if (_filling) return;
+        void Set(params (string Key, double Value)[] all) { foreach (var (key, v) in all) if (v > 0) SliderOf(key).Value = v; }
+        if (tag != _was)
+        {
+            // Another instrument starts from its own usual sizes.
+            _was = tag;
+            _wasSize = "";
+            if (sax != null) Set(("bore", sax.Shank), ("reed", sax.Reed));
+            else Set(("shank", Mouthpieces.Horns.First(x => x.Tag == tag).Shank));
+            _filling = true;
+            _size.Items.Clear();
+            foreach (var s in Mouthpieces.Sizes.Where(s => s.For == tag)) _size.Items.Add(new ComboBoxItem { Content = s.Name, Tag = s.Name });
+            _size.SelectedIndex = 0;
+            _filling = false;
+        }
+        if (SizeOf(_size) is var name && name != _wasSize && Mouthpieces.Sizes.FirstOrDefault(s => s.For == tag && s.Name == name) is { } z)
+        {
+            _wasSize = name;
+            Set(("tip", z.Tip), ("facing", z.Facing), ("cup", z.Cup), ("deep", z.Deep), ("throat", z.Throat), ("rim", z.Rim));
+        }
     }
 
     protected override Func<Built> Job()

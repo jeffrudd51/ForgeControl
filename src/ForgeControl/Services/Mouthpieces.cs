@@ -85,6 +85,27 @@ public static class Mouthpieces
         new("tuba", "Tuba", 95, 32.5, 7.4, 36, 8.3, 13.3, 0.6),
     ];
 
+    /// <summary>
+    /// Sizes to start from, after what makers list for well-known mouthpieces: across the cup and the throat, or the tip
+    /// opening and the length of its curve. The cup's depth and everything else is our own.
+    /// </summary>
+    public sealed record Size(string For, string Name, double Cup = 0, double Deep = 0, double Throat = 0, double Rim = 0, double Tip = 0, double Facing = 0);
+
+    public static readonly Size[] Sizes =
+    [
+        new("soprano", "Classical, close tip (1.17 mm)", Tip: 1.17, Facing: 18), new("soprano", "Jazz, medium tip (1.50 mm)", Tip: 1.5, Facing: 19),
+        new("alto", "Classical, close tip (1.55 mm)", Tip: 1.55, Facing: 24), new("alto", "All-round, medium tip (1.88 mm)", Tip: 1.88, Facing: 23), new("alto", "Jazz, open tip (2.10 mm)", Tip: 2.1, Facing: 23),
+        new("tenor", "Classical, medium-close tip (1.90 mm)", Tip: 1.9, Facing: 23), new("tenor", "Jazz, open tip (2.50 mm)", Tip: 2.5, Facing: 25),
+        new("bari", "Medium tip (2.18 mm)", Tip: 2.18, Facing: 26), new("bari", "Open tip (2.55 mm)", Tip: 2.55, Facing: 28), new("bari", "Very open tip (2.75 mm)", Tip: 2.75, Facing: 29),
+        new("trumpet", "Starting out: small cup (16.1 mm)", 16.1, 11, 3.7, 5.4), new("trumpet", "All-round: medium cup (16.5 mm)", 16.45, 10.5, 3.65, 5.4),
+        new("trumpet", "High notes: shallow cup (16.8 mm)", 16.75, 8.5, 3.65, 5.3), new("trumpet", "Orchestra: large cup (17 mm)", 17, 12, 3.65, 5.2),
+        new("cornet", "All-round (16.5 mm)", 16.45, 12, 3.9, 5.3), new("cornet", "Dark and round: deep cup (16.5 mm)", 16.45, 14.5, 4, 5.3),
+        new("horn", "Medium cup (17 mm)", 17.05, 17, 4.4, 4), new("horn", "Tighter throat, easier high notes (17 mm)", 17.05, 16, 3.9, 4), new("horn", "Large cup (17.8 mm)", 17.75, 18, 4.5, 3.8),
+        new("trombone", "Medium cup (25.2 mm)", 25.2, 22, 6.5, 6.4), new("trombone", "Large cup (25.6 mm)", 25.55, 23, 6.7, 6.3),
+        new("trombonelarge", "Medium cup (25.4 mm)", 25.4, 24, 7, 6.8), new("trombonelarge", "Large cup (25.8 mm)", 25.8, 25, 7.1, 6.6), new("trombonelarge", "Orchestra: extra large cup (26 mm)", 26, 26, 7.45, 6.5),
+        new("tuba", "Smaller cup (31.9 mm)", 31.95, 34, 8.35, 7.4), new("tuba", "Medium cup (32.4 mm)", 32.4, 36, 8.3, 7.4), new("tuba", "Large cup (32.9 mm)", 32.9, 37, 8.2, 7.3),
+    ];
+
     /// <summary>A shank gets this much wider for each mm up, on each side (1.41 degrees, the usual brass taper).</summary>
     const double Taper = 0.0246;
 

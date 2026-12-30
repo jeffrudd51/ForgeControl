@@ -507,17 +507,24 @@ can make below them. Click one to open it.
   - **Logo sign**: a logo, drawing or clip art as clean raised shapes in up to four colors, for a sign, a coaster or a
     fridge magnet. It traces the picture's own edges and picks the spools nearest its colors.
   - **Name sign**: a name in thick letters with colored outlines behind it, for a wall, a door or a desk.
-  - **Name plate and keyring**: words, a picture or both, on five plate shapes, in one to four colors.
-  - **Cookie cutter**: a heart, star or circle, or the outline of any drawing, with a stamp that presses its lines into
-    the cookie.
-  - **Words on a model** of your own.
-  - **Box with lid**: with compartments, and a lid that drops in, slides, or swings on a hinge and snaps shut.
+  - **Keyring**: nine shapes with the ring on the left, right or top, words on both sides, and flames, diamond plate,
+    honeycomb, stripes, carbon weave or contour lines behind them.
+  - **Name plate**: beveled, framed and bolted, with the same finishes. It stands on a desk in its own
+    stand, or goes on a door or a wall.
+  - **QR code sign**: a framed card with a headline that guests scan to join your Wi-Fi or open a link.
+  - **Cookie cutter**: eleven drawn shapes, from a Christmas tree to an old truck and a football, or the outline of any
+    drawing, each with a stamp that presses its details into the cookie. Or a plain heart, star or circle.
+  - **Words on a model** of your own, from a 3MF, STL or OBJ.
+  - **Box with lid**: framed panels in the finish you pick, your label, compartments, and a lid that drops in, slides, or
+    swings on a hinge and snaps shut.
+  - **Screw-top jar**: a finish all the way round, a label, and a lid that screws on.
+  - **Vase or planter**: twelve looks, such as knitted, woven, studded, leaves and flames, none of which needs supports.
   - **Tool holder**: take a photo of a tool on a sheet of paper and get a Gridfinity bin with a pocket in its shape. The
     paper gives the size.
   - **Lithophane**: your photo, landscape or portrait, to hold up to a light. Its holder leans it back a little, with room
     for a tea light behind it. It can also be a curved panel, a lamp shade, a ball, a column or a box with up to four photos (for an LED), or a heart or a circle to hang.
   - **Photo wall**: a photo as dots in one to three colors, on tiles that lock together, as big as you like.
-  - **Ornament**: seven shapes with a name on them and a loop for a ribbon.
+  - **Ornament**: a name cut out of an open frame in ten designs, a family tree with everyone's name on it, ten Christmas scenes in color, and round baubles in four shapes and six patterns, with a name on them.
   - **Clicker**: a pocket case with your letters on its buttons, around real keyboard switches (you buy those).
   - **Roller bearing**: prints in one piece, ready to turn, in the usual sizes or your own.
   - **Color photo and color lithophane**: full color from white, cyan, magenta and yellow, each with a stand if you want
@@ -528,7 +535,7 @@ can make below them. Click one to open it.
   - **Drawer tray**: type the drawer's size; a big drawer is filled with equal trays, and it says how many to print. Compartments can all
     be one size, or a long slot beside small ones.
   - **Vase or planter**: ribs, facets or waves, or a seamless vase in one thin wall. Planters drain into a tray of their own.
-  - **Hook or bracket**: wall hooks and shelf brackets with countersunk screw holes, printed on their side to be strong.
+  - **Hook or bracket**: wall hooks, and shelf brackets in wrought iron scrolls or honeycomb, with countersunk screw holes, printed on their side to be strong.
   - **QR code sign**: for your Wi-Fi or a link, in two colors. Try the picture with your phone before you print it.
   - **Jigsaw puzzle**: your photo cut into pieces, in full color or in black and white (a lithophane to hold up to a
     light), landscape or portrait, printed put together with a tray. Or a plain one with words on top.
@@ -547,8 +554,10 @@ can make below them. Click one to open it.
   - **Building bricks**: plain bricks, plates, tiles, slopes and round ones that click onto LEGO bricks. Or bring in a set's
     parts list (Rebrickable's CSV) and print the plain parts in it by color; it says how many have special shapes and don't
     print. Not made or approved by the LEGO Group.
-  - **Phone stand**: pick your phone and case, a style (flames, honeycomb, mountains, sunrise, slats, cat or plain) and how far
-    it leans back, with a gap for the cable and words on the foot.
+  - **Phone stand**: pick your phone and case, a style (smooth fold, ribbed, honeycomb, gears or The Forge) and how
+    far it leans back, with a gap for the cable and room for a pop socket.
+  - **Monitor riser**: two legs that any board slides through, in four styles, for boards from the store or your own
+    size. Or print the board too, in pieces that lock together, with wood grain on top.
   - **Mouthpieces**: for four saxophones and six kinds of brass, to try shapes and to practice on. Measure your own, print the
     three test pieces, then the mouthpiece in the size that fits.
   - **Filament painting**: a photo printed flat in thin layers of 2 to 4 filaments. Dark parts stay low in the darkest

@@ -54,13 +54,70 @@ public class NewLookTests
     }
 
     [Fact]
-    public void A_spools_filament_is_wound_by_area()
+    public void A_spool_half_left_looks_half_full()
     {
         Assert.Equal(10, Spool.Wound(1, 4, 10), 3);
-        Assert.Equal(Math.Sqrt(16 + 84 * 0.5), Spool.Wound(0.5, 4, 10), 3);
+        Assert.Equal(7, Spool.Wound(0.5, 4, 10), 3);
         Assert.True(Spool.Wound(0, 4, 10) > 4);   // never quite gone
         Assert.Equal(10, Spool.Wound(3, 4, 10), 3);
     }
+
+    /// <summary>A fuller spool shows more of its color, an empty slot none. FORGECONTROL_SPOOL_SHOTS also saves a sheet, dark and light.</summary>
+    [Fact]
+    public void A_fuller_spool_shows_more_of_its_color() => PrinterCardUiTests.UiHost.Run(() =>
+    {
+        static RenderTargetBitmap Draw(FrameworkElement e, int w, int h)
+        {
+            e.Measure(new Size(w, h)); e.Arrange(new Rect(0, 0, w, h)); e.UpdateLayout();
+            var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(e);
+            return bmp;
+        }
+        static int Red(double left, bool empty = false)
+        {
+            var bmp = Draw(new Spool { Width = 100, Height = 100, Color = Brushes.Red, Left = left, IsEmpty = empty }, 100, 100);
+            var px = new byte[100 * 100 * 4];
+            bmp.CopyPixels(px, 400, 0);
+            return Enumerable.Range(0, 10000).Count(i => px[i * 4 + 2] > 90 && px[i * 4 + 1] < px[i * 4 + 2] * 0.6);
+        }
+        int none = Red(1, true), little = Red(0.05), half = Red(0.5), full = Red(1);
+        Assert.Equal(0, none);
+        Assert.True(little > 300 && half > little * 1.4 && full > half * 1.4, $"{little} {half} {full}");
+
+        if (Environment.GetEnvironmentVariable("FORGECONTROL_SPOOL_SHOTS") is not { Length: > 0 } dir) return;
+        var before = Look.IsDark ? "dark" : "light";
+        foreach (var look in new[] { "dark", "light" })
+        {
+            Look.Apply(look);
+            var rows = new StackPanel();
+            var levels = new[] { 1, 0.9, 0.7, 0.45, 0.15, 0.03 };
+            var labels = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var l in levels) labels.Children.Add(new TextBlock { Text = $"{l:P0}", Width = 136, Margin = new Thickness(8, 8, 8, 0), TextAlignment = TextAlignment.Center, FontSize = 18, Foreground = Brushes.Gray });
+            rows.Children.Add(labels);
+            foreach (var color in new[] { "#111111", "#FF6A1A", "#F4F4F2" })
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                foreach (var l in levels)
+                    row.Children.Add(new Spool { Width = 136, Height = 136, Margin = new Thickness(8), Left = l, Color = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)) });
+                rows.Children.Add(row);
+            }
+            foreach (var size in new[] { 92, 54, 38, 22 })
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                foreach (var (color, left, hot) in new[] { ("#FF6A1A", 1.0, true), ("#111111", 0.5, false), ("#F4F4F2", 0.45, false), ("#111111", 0.9, false), ("#2E8B57", 0.15, false), ("", 0.0, false) })
+                    row.Children.Add(new Spool { Width = size, Height = size, Margin = new Thickness(8), Hot = hot, Left = left, IsEmpty = color.Length == 0,
+                        Color = color.Length == 0 ? null : new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)) });
+                rows.Children.Add(row);
+            }
+            var page = new Border { Child = rows };
+            page.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(Draw(page, 930, 790)));
+            using var s = System.IO.File.Create(System.IO.Path.Combine(dir, $"spools-{look}.png"));
+            enc.Save(s);
+        }
+        Look.Apply(before);
+    });
 
     [Fact]
     public void Tiles_fill_the_row()

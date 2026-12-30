@@ -129,31 +129,6 @@ public class MoreMakesTests
         Assert.True(right > left);
     }
 
-    // ---- ornaments ---------------------------------------------------------------------------------------
-
-    [Theory]
-    [InlineData("round"), InlineData("star"), InlineData("tree"), InlineData("heart"), InlineData("snowflake"), InlineData("bell"), InlineData("tag")]
-    public void An_ornament_carries_its_name_inside_its_shape(string shape)
-    {
-        var made = Ornaments.Make(new(shape, "Emma", "2026"));
-        Good(made.Parts.Take(1).ToList());
-        Closed(made.Parts[1].Mesh);
-        Assert.Equal(2, made.Parts[1].Filament);
-        Assert.InRange(made.Letters, 4, 30);
-        Assert.InRange(made.High, 70, 100);
-        var (plate, name) = (Box(made.Parts[0].Mesh), Box(made.Parts[1].Mesh));
-        Assert.True(name.X0 > plate.X0 && name.X1 < plate.X1 && name.Y0 > plate.Y0 && name.Y1 < plate.Y1);
-        Shot("ornament-" + shape, made.Parts, Color.FromRgb(0xB0, 0x24, 0x2C), White);
-    }
-
-    [Fact]
-    public void A_long_name_gets_smaller_letters_and_one_that_cannot_fit_says_so()
-    {
-        Assert.True(Ornaments.Make(new("round", "Christopher")).Letters < Ornaments.Make(new("round", "Al")).Letters);
-        Assert.Contains("too long", Assert.Throws<InvalidOperationException>(() => Ornaments.Make(new("star", "Bartholomew-Alexander the Third", Size: 50))).Message);
-        Assert.Single(Ornaments.Make(new("tree", "", Trim: false)).Parts);
-    }
-
     // ---- bearings ----------------------------------------------------------------------------------------
 
     public static TheoryData<string> BearingSizes() => new(Bearings.Sizes.Select(s => s.Name));

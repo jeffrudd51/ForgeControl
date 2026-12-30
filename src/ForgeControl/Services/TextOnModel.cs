@@ -8,25 +8,16 @@ namespace ForgeControl.Services;
 /// </summary>
 public static class TextOnModel
 {
-    /// <summary>The STL scaled to <paramref name="heightMm"/>, centred left–right, front at y = 0, standing on the bed.</summary>
+    /// <summary>The model (STL, 3MF or OBJ) scaled to <paramref name="heightMm"/>, centred left–right, front at y = 0, standing on the bed.</summary>
     public static Mesh Load(string stl, double heightMm)
     {
         if (heightMm is < 2 or > 300) throw new InvalidOperationException("The model's height is 2 to 300 mm.");
         if (!File.Exists(stl)) throw new InvalidOperationException($"There's no model at {stl}.");
 
-        // Mesh.ReadStl reads binary STL only: say so here, before it reads a text file as numbers.
-        // A few exporters pad the end of the file, so a longer file is fine: only a short one is wrong.
-        using (var r = new BinaryReader(File.OpenRead(stl)))
-        {
-            if (r.BaseStream.Length < 84) throw new InvalidOperationException($"{Path.GetFileName(stl)} isn't an STL.");
-            r.ReadBytes(80);
-            var count = r.ReadUInt32();
-            if (r.BaseStream.Length < 84 + 50L * count)
-                throw new InvalidOperationException($"{Path.GetFileName(stl)} isn't a binary STL. Save it again as binary STL.");
-        }
-
-        var source = Mesh.ReadStl(stl);
-        if (source.Faces.Count == 0) throw new InvalidOperationException($"{Path.GetFileName(stl)} has no triangles.");
+        var read = Sculpt.MeshFile.Read(stl);
+        var source = new Mesh();
+        foreach (var f in read.Triangles) source.Triangle(At(f.A), At(f.B), At(f.C));
+        (double, double, double) At(int i) => (read.Vertices[i].X, read.Vertices[i].Y, read.Vertices[i].Z);
         var (minX, minY, minZ, maxX, maxY, maxZ) = Bounds(source);
         var tall = maxZ - minZ;
         if (tall < 1e-6) throw new InvalidOperationException($"{Path.GetFileName(stl)} is flat: it has no height to scale.");
@@ -36,9 +27,9 @@ public static class TextOnModel
         foreach (var t in source.Faces)
         {
             // The same shape, stood on the bed, with its left and right sides level and its front on y = 0.
-            (double X, double Y, double Z) At((float X, float Y, float Z) v) =>
+            (double X, double Y, double Z) Moved((float X, float Y, float Z) v) =>
                 ((v.X - (minX + maxX) / 2) * s, (v.Y - minY) * s, (v.Z - minZ) * s);
-            made.Triangle(At(t[0]), At(t[1]), At(t[2]));
+            made.Triangle(Moved(t[0]), Moved(t[1]), Moved(t[2]));
         }
         return made;
     }

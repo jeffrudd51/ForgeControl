@@ -27,6 +27,13 @@ public static class Signs
     /// <param name="Note">What to know about it that the picture can't show.</param>
     public sealed record Made(List<GeneratedPart> Parts, List<PictureColors.Rgb> Look, double Wide, double High, string Note);
 
+    /// <summary>Parts from another tool, with their size.</summary>
+    internal static Made Of(List<GeneratedPart> parts, string note = "")
+    {
+        var v = parts.SelectMany(p => p.Mesh.Faces).SelectMany(f => f).ToList();
+        return new(parts, [], v.Max(p => (double)p.X) - v.Min(p => (double)p.X), v.Max(p => (double)p.Y) - v.Min(p => (double)p.Y), note);
+    }
+
     static readonly PictureColors.Rgb White = new(0xF2, 0xF2, 0xEE), Dark = new(0x20, 0x24, 0x2C), Orange = new(0xE8, 0x6A, 0x24), Blue = new(0x2F, 0x7F, 0xD0);
 
     /// <summary>The colors a make starts with when there's no picture to take them from.</summary>
@@ -41,7 +48,7 @@ public static class Signs
     }
 
     /// <summary>The picture's color each filament has; -1 for a plate in a color of its own.</summary>
-    static List<int> Order(Spec s, PictureShapes.Areas p)
+    internal static List<int> Order(Spec s, PictureShapes.Areas p)
     {
         double L(int k) => p.Colors[k].R * 0.3 + p.Colors[k].G * 0.59 + p.Colors[k].B * 0.11;
         var all = Enumerable.Range(0, p.Colors.Count).ToList();
@@ -233,14 +240,34 @@ public static class Signs
         return new(parts, used, size.X1 - size.X0, size.Y1 - size.Y0, note);
     }
 
-    /// <summary>A block with a slot the sign's straight bottom stands in, long enough that it doesn't tip.</summary>
-    static Mesh FootFor(double wide, double high, double thick)
+    const double Lean = 14 * Math.PI / 180, Floor = 3;
+    static double FootDeep(double high) => Math.Clamp(high * 0.6, 34, 72);
+
+    /// <summary>A stand with a slot the sign's straight bottom sits in, leaning back a little, long enough that it doesn't tip.</summary>
+    internal static Mesh FootFor(double wide, double high, double thick)
     {
-        double deep = Math.Clamp(high * 0.55, 30, 70), long2 = Math.Clamp(wide * 0.55, 30, 160) / 2, slot = thick / 2 + 0.15, mid = deep / 2;
-        const double h = 10, floor = 3;
-        return new Mesh().AlongX(-long2, long2, (0, 0), (deep, 0), (deep, floor), (0, floor))
-            .AlongX(-long2, long2, (0, 0), (mid - slot, 0), (mid - slot, h), (mid - slot - 4, h), (0, floor))
-            .AlongX(-long2, long2, (mid + slot, 0), (deep, 0), (deep, floor), (mid + slot + 4, h), (mid + slot, h));
+        double deep = FootDeep(high), half = Math.Clamp(wide * 0.72, 34, 180) / 2, slot = (thick / 2 + 0.2) / Math.Cos(Lean), mid = deep * 0.3, tan = Math.Tan(Lean);
+        double At(double z) => mid + (z - Floor) * tan;
+        const double front = 7.5, back = 17;
+        // A low lip in front, so nothing on the sign is covered, and a sloped back rest behind it.
+        return new Mesh().AlongX(-half, half, (0.8, 0), (deep - 0.8, 0), (deep, 0.8), (deep, Floor), (0, Floor), (0, 0.8))
+            .AlongX(-half, half, (0.8, 0), (At(0) - slot, 0), (At(front) - slot, front), (At(front) - slot - 3, front), (0, Floor + 0.5), (0, 0.8))
+            .AlongX(-half, half, (At(0) + slot, 0), (deep - 0.8, 0), (deep, 0.8), (deep, Floor + 0.5), (At(back) + slot + 4, back), (At(back) + slot, back));
+    }
+
+    /// <summary>The sign as it stands in its foot, for the preview.</summary>
+    internal static List<GeneratedPart> Standing(List<GeneratedPart> parts)
+    {
+        if (!parts.Any(p => p.Group == "foot")) return parts;
+        var flat = parts.Where(p => p.Group != "foot").SelectMany(p => p.Mesh.Faces).SelectMany(f => f).ToList();
+        var foot = parts.Where(p => p.Group == "foot").SelectMany(p => p.Mesh.Faces).SelectMany(f => f).ToList();
+        double cx = (flat.Min(v => (double)v.X) + flat.Max(v => (double)v.X)) / 2, low = flat.Min(v => (double)v.Y), high = flat.Max(v => (double)v.Y) - low;
+        double fx = (foot.Min(v => (double)v.X) + foot.Max(v => (double)v.X)) / 2, fy = foot.Min(v => (double)v.Y);
+        double thick = parts.Where(p => p.Group != "foot").SelectMany(p => p.Mesh.Faces).SelectMany(f => f).Where(v => v.Y < low + 1.5).Max(v => (double)v.Z);
+        double sin = Math.Sin(Lean), cos = Math.Cos(Lean), mid = FootDeep(high) * 0.3;
+        // Its face to the front: what was up on the bed looks at you.
+        return parts.Select(p => p.Group == "foot" ? p with { Group = "sign", Mesh = p.Mesh.Shifted(-fx, -fy) }
+            : p with { Group = "sign", Mesh = p.Mesh.Turned((x, y, z) => (x - cx, mid + (y - low) * sin - (z - thick / 2) * cos, Floor + (y - low) * cos + (z - thick / 2) * sin)) }).ToList();
     }
 
     // ---- the back ---------------------------------------------------------------------------------------
@@ -251,29 +278,34 @@ public static class Signs
     /// </summary>
     static double Behind(Mesh m, Field plate, Back back, ref string note)
     {
+        var from = 0.0;
+        foreach (var (to, cut) in Openings(plate, back, ref note)) { m.Raise(plate.Cut(cut), from, to); from = to; }
+        return from;
+    }
+
+    /// <summary>What is cut out of a back, layer by layer from the bed: up to each height, that shape.</summary>
+    internal static List<(double To, Field Cut)> Openings(Field plate, Back back, ref string note)
+    {
+        if (back == Back.Plain) return [];
         var (r, deep, lift) = back switch { Back.SmallMagnets => (3.1, 2.2, 0.0), Back.BigMagnets => (5.15, 3.2, 0.0), _ => (4.4, 4.2, 9.0) };
         var spots = Spots(plate, r + 1.4, lift);
         if (spots.Count == 0)
         {
             Say(ref note, back == Back.Screws ? "There's no room for screw slots on the back: use tape strips, or make it bigger." : "There's no room for a magnet on the back: make it bigger.");
-            return 0;
+            return [];
         }
         Field Holes(double half, double round) => Field.Of(plate.On, (x, y) =>
             spots.Max(p => Math.Max(round - Math.Sqrt((x - p.X) * (x - p.X) + (y - p.Y) * (y - p.Y)), lift > 0 ? Field.Bar(x, y, p.X, p.Y, p.X, p.Y + lift, half) : -99)));
         if (back == Back.Screws)
         {
             // The head goes in at the round end; the sign drops and the narrow slot holds it.
-            m.Raise(plate.Cut(Holes(2.2, r)), 0, 1.6).Raise(plate.Cut(Holes(r, r)), 1.6, deep);
             Say(ref note, spots.Count == 2
                 ? $"Put two screws {Math.Abs(spots[1].X - spots[0].X):0} mm apart in the wall (heads up to 8 mm), left standing out 3 mm."
                 : "One screw slot fits, in the middle (a screw head up to 8 mm, left standing out 3 mm).");
+            return [(1.6, Holes(2.2, r)), (deep, Holes(r, r))];
         }
-        else
-        {
-            m.Raise(plate.Cut(Holes(0, r)), 0, deep);
-            Say(ref note, $"Glue {(spots.Count == 2 ? "a" : "one")} {(back == Back.BigMagnets ? "10 × 3" : "6 × 2")} mm magnet into {(spots.Count == 2 ? "each hole" : "the hole")} in the back.");
-        }
-        return deep;
+        Say(ref note, $"Glue {(spots.Count == 2 ? "a" : "one")} {(back == Back.BigMagnets ? "10 × 3" : "6 × 2")} mm magnet into {(spots.Count == 2 ? "each hole" : "the hole")} in the back.");
+        return [(deep, Holes(0, r))];
     }
 
     static void Say(ref string note, string more) => note = note.Length == 0 ? more : note + " " + more;

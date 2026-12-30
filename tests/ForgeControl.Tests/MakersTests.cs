@@ -19,32 +19,6 @@ public class MakersTests
         };
     }
 
-    [Fact]
-    public void A_keyring_is_one_piece_with_a_tag_and_a_loop_above_it()
-    {
-        var parts = Makers.Keyring("Hi", "Segoe UI", 8);
-        var part = Assert.Single(parts);
-        Assert.Equal("keyring", part.Name);
-        Assert.Equal(1, part.Filament);
-
-        var (x0, x1) = Extent(part.Mesh, 'x');
-        var (_, y1) = Extent(part.Mesh, 'y');
-        var (z0, z1) = Extent(part.Mesh, 'z');
-        Assert.True(x1 - x0 >= 40);       // the tag's smallest width
-        Assert.True(y1 > 30);             // the loop reaches above the tag
-        Assert.Equal(0, z0, 3);           // it lies on the bed
-        Assert.Equal(3.6, z1, 3);         // the raised words
-        Assert.True(part.Mesh.Triangles > 100);
-    }
-
-    [Fact]
-    public void A_keyring_needs_words_that_fit()
-    {
-        Assert.Throws<InvalidOperationException>(() => Makers.Keyring("  ", "Segoe UI", 8));
-        Assert.Throws<InvalidOperationException>(() => Makers.Keyring("A", "Segoe UI", 1));
-        Assert.Throws<InvalidOperationException>(() => Makers.Keyring(new string('W', 60), "Segoe UI", 10));
-    }
-
     [Theory]
     [InlineData("round")]
     [InlineData("heart")]

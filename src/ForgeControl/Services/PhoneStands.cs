@@ -4,8 +4,8 @@ using System.Windows.Media;
 namespace ForgeControl.Services;
 
 /// <summary>
-/// Desk stands made to measure for a phone. They print standing up, in one piece with no supports: a foot, a seat with a
-/// lip and a gap for the charging cable, and a back that leans, in a few styles. Sizes in mm.
+/// Desk stands made to measure for a phone, with no supports: a folded sheet with two hooks (smooth, ribbed or
+/// honeycomb) or a big gear on a block, which print on their side; and The Forge, a wide back with an anvil and FC cut through it. Sizes in mm.
 /// </summary>
 public static class PhoneStands
 {
@@ -50,236 +50,321 @@ public static class PhoneStands
     ];
 
     public static readonly (string Text, string Tag)[] Styles =
-        [("Flames", "flames"), ("Honeycomb", "honeycomb"), ("Mountains", "mountains"), ("Sunrise", "sunrise"), ("Slats", "slats"), ("Cat", "cat"), ("Plain", "plain")];
+        [("Smooth fold", "smooth"), ("Ribbed", "ribbed"), ("Honeycomb", "honeycomb"), ("Gears", "gears"), ("The Forge", "easel")];
 
     /// <summary>What a case adds to the thickness; its width follows.</summary>
     public static readonly (string Text, string Tag)[] Cases = [("No case", "0"), ("Slim case", "3"), ("Tough case", "6")];
 
     /// <param name="Case">What the case adds to the phone's thickness.</param>
     /// <param name="Lean">How far it leans back, in degrees.</param>
-    /// <param name="Words">On the foot in front of the phone, in the second color.</param>
-    public sealed record Spec(Phone Phone, string Style, double Case = 3, double Lean = 20, bool Cable = true, string Words = "", string Font = "Segoe UI");
+    /// <param name="Words">Raised on the front.</param>
+    /// <param name="Pop">A scoop out of a folded stand's top edge for a pop socket.</param>
+    public sealed record Spec(Phone Phone, string Style, double Case = 3, double Lean = 20, bool Cable = true, string Words = "", string Font = "Segoe UI", bool Pop = false);
 
-    public sealed record Made(List<GeneratedPart> Parts, double Wide, double Deep, double High);
+    /// <summary>Whether a style has a top edge a pop socket can drop into.</summary>
+    public static bool TakesPop(string style) => style is "smooth" or "ribbed" or "honeycomb";
 
-    const double Foot = 4, Back = 4.5, Lip = 3.2, LipHigh = 9, Gap = 17;
+    /// <param name="Parts">As it prints.</param>
+    /// <param name="Standing">As it stands on the desk, the phone's back meeting its seat at y 0, z <paramref name="Seat"/>.</param>
+    public sealed record Made(List<GeneratedPart> Parts, List<GeneratedPart> Standing, double Wide, double Deep, double High, double Seat);
+
+    /// <summary>Half the sheet's thickness, where the hooks' round ends start (they reach 4 mm up the front, below the screen), and the gap for a plug.</summary>
+    const double Half = 2.6, LipHigh = 1.4, Gap = 17;
+
+    /// <summary>A pop socket is just under 40 mm across: the scoop's radius.</summary>
+    const double PopRound = 21;
 
     public static Made Make(Spec s)
     {
         if (s.Phone.High is < 80 or > 300 || s.Phone.Wide is < 45 or > 220 || s.Phone.Thick is < 4 or > 25)
             throw new InvalidOperationException("A phone is 80 to 300 mm high, 45 to 220 mm wide and 4 to 25 mm thick.");
         if (s.Lean is < 10 or > 35) throw new InvalidOperationException("It leans back 10 to 35 degrees.");
-        double lean = s.Lean * Math.PI / 180, sin = Math.Sin(lean), cos = Math.Cos(lean);
         double wide = s.Phone.Wide + (s.Case > 0 ? s.Case * 0.8 : 0), slot = s.Phone.Thick + s.Case + 0.8;
-        // Under the phone: room for a plug and the bend of its cable.
-        double seat = Foot + (s.Cable ? 26 : 5);
-        // Shapes that show round the phone are bigger than it; the others stop behind it.
-        var shows = s.Style is "flames" or "mountains" or "cat" or "sunrise";
-        double w = shows ? wide + 26 : Math.Min(wide - 6, 74), top = s.Style == "sunrise" ? s.Phone.High * 0.8 : shows ? s.Phone.High : s.Phone.High * 0.64;
-        double body = Math.Max(Math.Min(wide - 4, 80), Gap + 30);
-
-        // Seen from the side, y back and z up: the phone's back meets its seat at (0, seat), and the seat rises to the front.
-        (double Y, double Z) At(double t, double out_) => (t * sin - out_ * cos, seat + t * cos + out_ * sin);
-
-        // ---- the back, drawn flat and then leaned ----
-        var low = -(seat - 1.2 - Back * sin) / cos;   // it ends inside the foot
-        var grid = Field.Grid.Around(-w / 2 - 2, low, w / 2 + 2, top * 1.3 + 6, 0.2, 2);
-        var (back, lines) = Style(s.Style, grid, w, top, low, body);
-        // What is wider than the seat grows out from it, so none of it starts in the air.
-        back = back.Keep(Field.Of(grid, (x, t) => (body / 2 + Math.Max(0, t + 10) - Math.Abs(x)) * 0.7));
-        if (s.Cable)
-            // Through the back for the cable, with a pointed top that needs nothing under it.
-            back = back.Cut(Field.Of(grid, (x, t) => Math.Min(Gap / 2 - Math.Abs(x), 6 - t - Math.Abs(x) * 1.1)));
-        back = back.Keep(Field.Of(grid, (_, t) => t - low));
-        // Its lines are cut a little way into the front.
-        double cut = lines == null ? 0 : 1;
-        var mesh = new Mesh();
-        void Lean(Field f, double from, double to) => mesh.Merge(new Mesh().Raise(f, from, to).Turned((x, t, d) => { var (y, z) = At(t, d); return (x, y, z); }));
-        Lean(back, -Back, -cut);
-        if (lines != null) Lean(back.Cut(lines), -cut - 0.01, 0);
-
-        // ---- the seat and its lip, solid down to the foot ----
-        var side = Field.Grid.Around(-slot - 30, 0, 40, seat + 40, 0.15, 2);
-        var profile = Field.Of(side, (y, z) =>
-        {
-            // Along the seat to the front, and up from it along the phone.
-            double from = -y * cos + (z - seat) * sin, up = y * sin + (z - seat) * cos;
-            var under = Math.Min(Math.Min(-up, from + Back - 0.5), slot + Lip - from);
-            var lip = Math.Min(Math.Min(from - slot, slot + Lip - from), Math.Min(LipHigh - up, up + 6));
-            // Its front goes straight down from the lip.
-            var front = z < seat + (slot + Lip) * sin ? y + (slot + Lip) * cos : 9;
-            return Math.Min(Math.Min(Math.Max(under, lip), front), z - 1.2);
-        });
-        profile = profile.Soften(0.8);
-        void Block(double x0, double x1) => mesh.Merge(new Mesh().Raise(profile, 0, x1 - x0).Turned((y, z, x) => (x + x0, y, z)));
-        if (s.Cable) { Block(-body / 2, -Gap / 2); Block(Gap / 2, body / 2); }
-        else Block(-body / 2, body / 2);
-
-        // ---- a rib behind each side, and the foot under all of it ----
-        double reach = Math.Max(s.Phone.High * 0.5 * sin + 24, 46), ribTop = Math.Min(top * 0.6, shows ? 95 : 80);
-        var behind = Field.Grid.Around(-4, 0, reach + 4, seat + top, 0.2, 2);
-        var (ry, rz) = At(ribTop, -Back);
-        var rib = Field.Of(behind, (y, z) =>
-        {
-            // Below a line from the foot's end up to the back, and behind the back's front face.
-            double dy = ry - (reach - 5), dz = rz - Foot, line = ((y - (reach - 5)) * dz - (z - Foot) * dy) / Math.Sqrt(dy * dy + dz * dz);
-            return Math.Min(Math.Min(-line, z - 1.2), y * cos - (z - seat) * sin - Back + 1.5);
-        }).Soften(1.5);
-        var ribs = Math.Max(Gap / 2 + 2, Math.Min(body, w) / 2 - 12);
-        foreach (var x in new[] { -ribs - 2, ribs - 2 }) mesh.Merge(new Mesh().Raise(rib, 0, 4).Turned((y, z, d) => (d + x, y, z)));
-
-        var words = s.Words.Trim();
-        double front0 = -(slot + Lip) * cos, apron = words.Length > 0 ? 15 : 6, y0 = front0 - apron, y1 = reach;
-        double foot = Math.Max(body + 6, Math.Min(w, 90));
-        var flat = Field.Of(Field.Grid.Around(-foot / 2, y0, foot / 2, y1, 0.2, 2), Field.Rect(0, (y0 + y1) / 2, foot, y1 - y0, 8));
-        mesh.Raise(flat.Grow(-0.5), 0, 0.5).Raise(flat, 0.5, Foot - 0.5).Raise(flat.Grow(-0.5), Foot - 0.5, Foot);
-        List<GeneratedPart> parts = [new("stand", mesh)];
-
-        if (words.Length > 0)
-        {
-            var text = TextMesh.Geometry(words, 7, s.Font, true);
-            var b = text.Bounds;
-            var k = Math.Min(1 / TextMesh.CellsPerMm, (foot - 12) / b.Width);
-            text.Transform = new MatrixTransform(k, 0, 0, -k, -(b.Left + b.Width / 2) * k, y0 + 7.5 + (b.Top + b.Height / 2) * k);
-            var letters = new Mesh();
-            CityMap.Stand(letters, text, Foot - 0.2, Foot + 0.8);
-            parts.Add(new("words", letters, 2));
-        }
-        var all = mesh.Faces.SelectMany(t => t).ToList();
-        return new(parts, all.Max(v => v.X) - all.Min(v => v.X), all.Max(v => v.Y) - all.Min(v => v.Y), all.Max(v => v.Z));
+        var (parts, seat) = s.Style switch { "gears" => Gears(s, wide, slot), "easel" => Easel(s, wide, slot), _ => Fold(s, wide, slot) };
+        var made = Laid(parts, seat);
+        // On its other side: the inside of the C grows up from the bed.
+        return s.Style != "easel" ? made : made with { Parts = made.Parts.Select(p => p with { Mesh = p.Mesh.Turned((x, y, z) => (made.Deep - x, y, made.Wide - z)) }).ToList() };
     }
 
-    // ---- the backs: across from the middle, up from the phone's bottom edge ------------------------------------
-
-    static (Field Back, Field? Lines) Style(string style, Field.Grid g, double w, double top, double low, double body)
+    /// <summary>What stands on the desk, and the same lying on its side to print: the curves come out smooth, and the layers run along them, where it is strong.</summary>
+    static Made Laid(List<GeneratedPart> standing, double seat)
     {
-        // Every back has the same strong lower part, as wide as the seat.
-        var root = Field.Of(g, Field.Rect(0, (low + 16) / 2 - 10, body, 16 - low + 20, 6));
-        double Column(double x, double t, double y0, double y1, double wide, double r) => Field.Rect(0, (y0 + y1) / 2, wide, y1 - y0, r)(x, t);
-        switch (style)
+        var all = standing.SelectMany(p => p.Mesh.Faces).SelectMany(t => t).ToList();
+        double x0 = all.Min(v => v.X), y0 = all.Min(v => v.Y);
+        return new(standing.Select(p => p with { Mesh = OnSide(p.Mesh, x0, y0) }).ToList(), standing, all.Max(v => v.X) - x0, all.Max(v => v.Y) - y0, all.Max(v => v.Z), seat);
+    }
+
+    static Mesh OnSide(Mesh m, double x0, double y0) => m.Turned((x, y, z) => (y - y0, z, x - x0));
+
+    /// <summary>A shape seen from the side, as wide as given, its long edges a little broken.</summary>
+    static double Wide(double side, double x, double half)
+    {
+        var end = half - Math.Abs(x);
+        return Math.Min(Math.Min(side, end), (side + end - 0.9) * 0.707);
+    }
+
+    /// <summary>The gap between the hooks for the plug. It opens toward their tips, so the upper hook grows out of the sheet as it prints.</summary>
+    static double Between(Spec s, double x, double o) => s.Cable ? (Math.Abs(x) - Gap / 2 - Math.Max(0, o) * 0.9) * 0.74 : 99;
+
+    // ---- a folded sheet: foot, back leg, rest and two hooks --------------------------------------------------------
+
+    static (List<GeneratedPart>, double Seat) Fold(Spec s, double wide, double slot)
+    {
+        double lean = s.Lean * Math.PI / 180, sin = Math.Sin(lean), cos = Math.Cos(lean);
+        // Under the phone: room for a plug and the bend of its cable.
+        double seat = s.Cable ? 32 : 17, half = Math.Clamp(wide - 4, s.Pop ? 78 : 60, s.Pop ? 80 : 74) / 2;
+        // Seen from the side, y back and z up. t is up along the phone, o out from its back.
+        (double Y, double Z) At(double t, double o) => (t * sin - o * cos, seat + t * cos + o * sin);
+        var words = Letters(s, 2 * half - 12, 8);
+        // How far from a corner its bend starts.
+        double Turn = s.Pop ? 4 : 6;
+        double Bend((double Y, double Z) at, (double Y, double Z) a, (double Y, double Z) b)
         {
-            case "flames":
+            double ay = a.Y - at.Y, az = a.Z - at.Z, by = b.Y - at.Y, bz = b.Z - at.Z;
+            return Turn / Math.Tan(Math.Acos((ay * by + az * bz) / Math.Sqrt((ay * ay + az * az) * (by * by + bz * bz))) / 2);
+        }
+        (double Y, double Z) Heel(double high) => (Math.Max(At(high, -Half).Y + 18, s.Phone.High / 2 * sin + 18), Half);
+        // The rest is flat to just past the phone's middle, where its weight is; the bend comes after.
+        double top = s.Phone.High * 0.62;
+        for (var i = 0; i < 8; i++) top = s.Phone.High / 2 + 4 + Bend(At(top, -Half), At(-Half, -Half), Heel(top));
+        // With a pop socket the edge is lower, just above the socket's middle, with a scoop it drops into: round below, then spreading
+        // to the shoulders, never flatter than prints without supports.
+        double pop = s.Phone.High / 2 - 3;
+        if (s.Pop) top = pop + 8;
+        double Scoop(double x, double t)
+        {
+            const double steep = 0.7, turn = 0.574, side = 0.819;     // the line leaves the circle at 55 degrees
+            double past = t - (pop - PopRound * turn);
+            return past < 0 ? PopRound - Math.Sqrt(x * x + (t - pop) * (t - pop)) : (PopRound * side + steep * past + 0.012 * past * past - Math.Abs(x)) * side;
+        }
+        var (head, inner, outer, tip) = (At(top, -Half), At(-Half, -Half), At(-Half, slot + Half), At(LipHigh, slot + Half + 0.3));
+        (double Y, double Z) toe = (outer.Y - (words == null ? 8 : 15), Half), heel = Heel(top);
+        var sheet = Round([toe, heel, head, inner], [0, Turn, Turn, 0]);
+        var hooks = Round([inner, outer, tip], [0, 4, 0]);
+        static double Line(List<(double Y, double Z)> path, double y, double z, double half)
+        {
+            var v = -99.0;
+            for (var i = 1; i < path.Count; i++) v = Math.Max(v, Field.Bar(y, z, path[i - 1].Y, path[i - 1].Z, path[i].Y, path[i].Z, half));
+            return v;
+        }
+        var grid = Field.Grid.Around(toe.Y - 5, -1, heel.Y + 6, head.Z + 6, 0.25, 2);
+        var (flat, hook) = (Field.Of(grid, (y, z) => Line(sheet, y, z, Half)), Field.Of(grid, (y, z) => Line(hooks, y, z, Half)));
+
+        double legY = head.Y - heel.Y, legZ = head.Z - heel.Z, leg = Math.Sqrt(legY * legY + legZ * legZ);
+        double crest = Bend(head, inner, heel), foot = Bend(heel, toe, head);
+        double Hex(double x, double along, double from, double to, double side, Func<double, double> up)
+        {
+            // Points along x, which is up as it prints: the holes close by themselves. Whole ones only.
+            const double p = 13.5, h = p * 0.8660254, open = p / 2 - 1.3;
+            double best = -9, column = Math.Round(x / h);
+            for (var k = column - 1; k <= column + 1; k++)
             {
-                // Tongues that narrow and sway: (across, half as wide, high, sway), in shares of the width and the height.
-                (double X, double Half, double High, double Sway)[] tongues =
-                    [(0.02, 0.2, 1.24, 0.09), (-0.2, 0.17, 1.12, -0.09), (0.24, 0.16, 1.03, 0.1), (-0.37, 0.12, 0.82, -0.06), (0.4, 0.1, 0.72, 0.05)];
-                Field Fire(double size, double line) => Field.Of(g, (x, t) =>
-                {
-                    var v = -9.0;
-                    foreach (var f in tongues)
-                    {
-                        double high = top * f.High * size, u = Math.Clamp(t / high, 0, 1);
-                        // Full low down, then in to a point, with the tip curling over.
-                        double half = f.Half * w * line * (u < 0.35 ? 1 + 0.25 * Math.Sin(Math.PI * u / 0.7) : 1.25 * Math.Pow((1 - u) / 0.65, 1.25));
-                        double mid = f.X * w * (0.92 + 0.12 * u) + f.Sway * w * Math.Sin(u * 6.4) * u;
-                        v = Math.Max(v, Math.Min(half - Math.Abs(x - mid), Math.Min(high - t, t + 4)));
-                    }
-                    return v;
-                }).Again();
-                var fire = Fire(1, 1).Join(root).Soften(0.8);
-                var inner = Fire(0.86, 0.62);
-                return (fire, inner.Band(0, 1.8).Join(Fire(0.62, 0.3).Band(0, 1.5)).Keep(fire.Grow(-2)));
+                double shift = from + open + 1 + ((int)k & 1) * p / 2, at = Math.Round((along - shift) / p) * p + shift, ax = Math.Abs(x - k * h), ay = Math.Abs(along - at);
+                if (at - open < from || at + open > to || Math.Abs(k * h) + open * 1.1547 > side || s.Pop && Scoop(k * h, up(at)) > -open * 1.1547 - 2) continue;
+                best = Math.Max(best, open - Math.Max(ay, ay * 0.5 + ax * 0.8660254));
             }
-            case "mountains":
+            return best;
+        }
+        double F(double x, double y, double z)
+        {
+            double t = y * sin + (z - seat) * cos, o = -y * cos + (z - seat) * sin;
+            double side = flat.At(y, z);
+            if (s.Style == "ribbed" && (words == null || z > 2 * Half + 2 || y > outer.Y - 1)) side -= 0.55 * (1 - Math.Cos(x * 2 * Math.PI / (2 * half / 13)));
+            var v = Wide(side, x, half);
+            // Along the back leg from the desk, and through it.
+            double up = ((y - heel.Y) * legY + (z - heel.Z) * legZ) / leg, off = ((y - heel.Y) * legZ - (z - heel.Z) * legY) / leg;
+            if (s.Style == "honeycomb")
             {
-                (double X, double High)[] peaks = [(-0.5, 0.72), (-0.34, 0.98), (-0.2, 0.84), (0.03, 1.24), (0.2, 0.96), (0.33, 1.08), (0.5, 0.7)];
-                double Ridge(double x)
-                {
-                    var u = x / w;
-                    for (var i = 1; i < peaks.Length; i++)
-                        if (u <= peaks[i].X) { var (a, b) = (peaks[i - 1], peaks[i]); return top * (a.High + (b.High - a.High) * Math.Clamp((u - a.X) / (b.X - a.X), 0, 1)); }
-                    return top * 0.5;
-                }
-                var range = Field.Of(g, (x, t) => Math.Min(Math.Min((Ridge(x) - t) * 0.5, w / 2 - Math.Abs(x)), t + 4)).Again().Join(root).Soften(0.6);
-                // The snow on each peak ends in a zigzag, and a lower range stands in front.
-                double Zig(double x, double one) => Math.Abs(Math.IEEERemainder(x, one)) * 2 / one;
-                var lines = Field.Of(g, (x, t) =>
-                {
-                    double snow = top * 0.93 + 9 * Zig(x + 3, 13) - 4 * Zig(x, 31), near = top * (0.56 + 0.2 * (1 - Zig(x - w * 0.12, w * 0.55)) + 0.05 * Zig(x, 17)), front = top * (0.3 + 0.17 * (1 - Zig(x + w * 0.2, w * 0.7)));
-                    return Math.Max(0.55 - Math.Abs(t - snow) * 0.45, Math.Max(0.6 - Math.Abs(t - near) * 0.6, 0.6 - Math.Abs(t - front) * 0.7));
-                });
-                return (range, lines.Again().Grow(0.7).Keep(range.Grow(-1.5)));
+                if (Math.Abs(o + Half) < Half + 1.5) v = Math.Min(v, -Hex(x, t, 4, top - crest, half - 3, a => a));
+                if (Math.Abs(off) < Half + 1.5 && o < -2 * Half - 1) v = Math.Min(v, -Hex(x, up, foot, leg - crest, half - 3, a => (heel.Y + legY * a / leg) * sin + (heel.Z + legZ * a / leg - seat) * cos));
             }
-            case "cat":
+            else if (s.Cable && Math.Abs(off) < Half + 1.5)
+                // A way out for the cable, pointed where it closes as it prints.
+                v = Math.Min(v, -Math.Min(8 - Math.Abs(up - 21), (17 - Math.Abs(x) - Math.Abs(up - 21)) * 0.707));
+            if (s.Pop && t > 12) v = Math.Min(v, -Scoop(x, t));
+            return Math.Max(v, Math.Min(Wide(hook.At(y, z), x, half), Between(s, x, o)));
+        }
+        List<GeneratedPart> parts = [new("stand", SolidShape.Make(F, (-half - 1, toe.Y - Half - 1, -0.5), (half + 1, heel.Y + Half + 1, head.Z + Half + 1), 0.6))];
+        // On the foot, in front of the phone.
+        if (words != null) parts.Add(new("words", words.Turned((x, v, d) => (x, toe.Y + 5 + v, 2 * Half + d))));
+        return (parts, seat);
+    }
+
+    // ---- a big gear the phone lies in, a small one behind it, on a block -------------------------------------------
+
+    static (List<GeneratedPart>, double Seat) Gears(Spec s, double wide, double slot)
+    {
+        double lean = s.Lean * Math.PI / 180, sin = Math.Sin(lean), cos = Math.Cos(lean), half = Math.Clamp(wide - 10, 60, 66) / 2;
+        const double ToothHigh = 2.1, Behind = 9, Low = 12, Block = 21;
+        // The phone's back is a chord of the big gear.
+        double span = Math.Min(s.Phone.High * 0.27, 60), pitch = Math.Sqrt(span * span + Behind * Behind) + 7, inside = pitch - 11;
+        int teeth = (int)Math.Round(pitch * 2 * Math.PI / 8.4), few = 11;
+        double little = pitch * few / teeth, cz = Low + pitch + ToothHigh, seat = cz - span * cos + Behind * sin, cy = span * sin + Behind * cos;
+        double way = -27 * Math.PI / 180, sy = cy + (pitch + little) * Math.Cos(way), sz = cz + (pitch + little) * Math.Sin(way);
+        static double Teeth(double angle, int count) => ToothHigh * Math.Clamp(1.7 * Math.Cos(angle * count), -1, 1);
+        double y0 = Math.Min(cy - 22, 2), y1 = sy + little + 4;
+        double Side(double y, double z)
+        {
+            double t = y * sin + (z - seat) * cos, o = -y * cos + (z - seat) * sin;
+            double d = Math.Sqrt((y - cy) * (y - cy) + (z - cz) * (z - cz)), a = Math.Atan2(z - cz, y - cy);
+            var ring = Math.Min(pitch + Teeth(a - way, teeth) - d, d - inside);
+            // From the front, round below and behind the phone, up to its back.
+            // Where it ends against the phone it is rounded off, and its teeth stay clear of the hooks.
+            double cut = -o + 1, soft = Math.Max(6 - Math.Abs(ring - cut), 0) / 6;
+            ring = Math.Max(Math.Min(ring, cut) - soft * soft * 1.5, Math.Min(ring, Math.Min(-3 - t, slot - 1 - o)));
+            var lip = Field.Bar(y, z, -(slot + 4) * cos - 5 * sin, seat - 5 * cos + (slot + 4) * sin, -(slot + 4) * cos + 0.4 * sin, seat + 0.4 * cos + (slot + 4) * sin, 3.6);
+            var floor = Field.Bar(y, z, 4 * cos - 5 * sin, seat - 5 * cos - 4 * sin, -(slot + 4) * cos - 5 * sin, seat - 5 * cos + (slot + 4) * sin, 4.4);
+            double e = Math.Sqrt((y - sy) * (y - sy) + (z - sz) * (z - sz)), b = Math.Atan2(z - sz, y - sy);
+            var small = Math.Min(little + Teeth(b - way - Math.PI, few) * -1 - e, e - 4);
+            var block = Field.Rect((y0 + y1) / 2, Block / 2, y1 - y0, Block, 3)(y, z);
+            // Room round the small gear, so its teeth show.
+            block = Math.Min(block, Math.Max(e - little - ToothHigh - 1, Math.Min(sz - z - little * 0.55, 9)));
+            var v = Math.Max(Math.Max(ring, small), Math.Max(block, Math.Max(lip, floor)));
+            return o > slot + 9 ? -1 : Math.Min(v, -Math.Min(t, Math.Min(o, slot - o)));
+        }
+        var grid = Field.Grid.Around(-slot * cos - 16, -1, y1 + 4, cz + pitch + 6, 0.25, 2);
+        var side = Field.Of(grid, Side);
+        double F(double x, double y, double z)
+        {
+            double o = -y * cos + (z - seat) * sin;
+            var v = Wide(side.At(y, z), x, half);
+            return o > 0 ? Math.Min(v, Between(s, x, o)) : v;
+        }
+        List<GeneratedPart> parts = [new("stand", SolidShape.Make(F, (-half - 1, -slot * cos - 15, -0.5), (half + 1, y1 + 3, cz + pitch + 4), 0.6))];
+        return (parts, seat);
+    }
+
+    // ---- a tall back on a curved foot, wide enough for a phone on its side ----------------------------------------
+
+    static (List<GeneratedPart>, double Seat) Easel(Spec s, double wide, double slot)
+    {
+        double lean = s.Lean * Math.PI / 180, sin = Math.Sin(lean), cos = Math.Cos(lean);
+        const double Strip = 14, NameHalf = 39.5;
+        // The name stands on a strip above a phone on its side.
+        double seat = 34, strip = wide + 1.5, top = strip + Strip + 0.5, half = 44;
+        (double Y, double Z) At(double t, double o) => (t * sin - o * cos, seat + t * cos + o * sin);
+        var (head, down) = (At(top, -Half), At((Half - seat + Half * sin) / cos, -Half));
+        var hooks = Round([At(-Half, -Half), At(-Half, slot + Half), At(LipHigh, slot + Half + 0.3)], [0, 4, 0]);
+        double front = At(-Half, slot + Half).Y - 10, back = Math.Max(s.Phone.High / 2 * sin + 20, down.Y + 34);
+        var grid = Field.Grid.Around(front - 5, -1, back + 5, head.Z + 6, 0.25, 2);
+        var side = Field.Of(grid, (y, z) =>
+        {
+            double a = Field.Bar(y, z, head.Y, head.Z, down.Y, down.Z, Half), b = Field.Bar(y, z, front, Half, back, Half, Half), o = -y * cos + (z - seat) * sin;
+            // The back sweeps into the foot: wide in front, where it shows, and behind, where it bends.
+            double k = o > -Half ? 26 : 18, h = Math.Max(k - Math.Abs(a - b), 0) / k;
+            return Math.Max(a, b) + h * h * k / 4;
+        });
+        var hook = Field.Of(grid, (y, z) => Math.Max(Field.Bar(y, z, hooks[0].Y, hooks[0].Z, hooks[1].Y, hooks[1].Z, Half), hooks.Zip(hooks.Skip(1)).Max(q => Field.Bar(y, z, q.First.Y, q.First.Z, q.Second.Y, q.Second.Z, Half))));
+        static double Initials(double x, double y)
+        {
+            static double Box(double x, double y, double x0, double y0, double x1, double y1) => Math.Min(Math.Min(x - x0, x1 - x), Math.Min(y - y0, y1 - y));
+            const double tall = 8, line = 4.2, wide = 16, gap = 2.6;
+            double f = Math.Max(Box(x, y, -gap - wide, -tall, -gap - wide + line, tall), Math.Max(Box(x, y, -gap - wide, tall - line, -gap, tall), Box(x, y, -gap - wide, -1.9, -gap - 4, 1.9)));
+            // The C's left corners are cut off.
+            double cx = x - gap, outer = Math.Min(Box(cx, y, 0, -tall, wide, tall), (cx + tall - Math.Abs(y) - 4) * 0.707);
+            double inner = Math.Min(Box(cx, y, line, -tall + line, wide + 9, tall - line), (cx - line + tall - line - Math.Abs(y) - 1.6) * 0.707);
+            return Math.Max(f, Math.Min(outer, -inner));
+        }
+        // An anvil through the back. Like in a stencil, a tie across the waist holds up what is between its top and its foot as it prints.
+        double big = Math.Min(strip / 66, 1.12), middle = strip * 0.5;
+        List<(double X, double Y)> anvil = [(-25, 16), (9, 16), (9, 14.5)];
+        for (var i = 1; i <= 12; i++) { var q = i / 12.0; anvil.Add((9 + 22 * q, 14.5 - 1.5 * q * q)); }
+        for (var i = 1; i <= 12; i++) { var q = i / 12.0; anvil.Add((31 - 21 * q, 13 - 9.5 * Math.Pow(q, 0.8))); }
+        anvil.AddRange([(8, -2), (9, -6), (17, -10), (17, -17), (-19, -17), (-19, -10), (-11, -6), (-10, -2), (-13, 5), (-25, 8)]);
+        var cut = Field.Of(Field.Grid.Around(-40, -24, 40, 24, 0.25, 2), (x, y) =>
+        {
+            var far = 99.0;
+            var within = false;
+            for (int i = 0, j = anvil.Count - 1; i < anvil.Count; j = i++)
             {
-                // It looks over the phone: its eyes are just above the phone's top, under two ears.
-                double r = w / 2, brow = top + 24;
-                var shape = Field.Of(g, (x, t) =>
-                {
-                    double a = Math.Abs(x), head = Field.Rect(0, (brow - 60) / 2, w, brow + 60, 20)(x, t);
-                    // An ear: wide at the head and pointed over its outer side.
-                    double ear = Math.Min(Math.Min((r - 3 - a) + (brow + 4 - t) * 0.16, (a - r * 0.28) * 0.82 - (t - brow) * 0.72), t - brow + 20);
-                    return Math.Max(head, ear);
-                }).Again().Join(root).Soften(1.5);
-                double Drop(double x, double t, double cx, double cy, double size) =>
-                    t < cy + size * 0.707 ? size - Math.Sqrt((x - cx) * (x - cx) + (t - cy) * (t - cy)) : (cy + size * 1.414 - t - Math.Abs(x - cx)) * 0.707;
-                var eyes = Field.Of(g, (x, t) => Math.Max(Drop(x, t, -r * 0.42, top + 9, 5.5), Drop(x, t, r * 0.42, top + 9, 5.5)));
-                var ears = Field.Of(g, (x, t) => shape.At(x, t) - 6).Keep(Field.Of(g, (x, t) => t - brow - 1));
-                // A nose and whiskers, for when the phone is out.
-                var face = Field.Of(g, (x, t) =>
-                {
-                    double a = Math.Abs(x), v = Drop(x, -t, 0, -(top - 12), 4);
-                    foreach (var (y0, y1) in new[] { (-14.0, -9.0), (-19, -19), (-24, -29) }) v = Math.Max(v, Field.Bar(a, t, r * 0.42, top + y0, r * 0.84, top + y1, 1.2));
-                    return Math.Max(v, 1.2 - Math.Abs(Math.Sqrt((a - 6) * (a - 6) + (t - top + 19) * (t - top + 19)) - 6) - (t > top - 19 ? 9 : 0));
-                });
-                return (shape.Cut(eyes), ears.Join(face));
+                far = Math.Min(far, -Field.Bar(x, y, anvil[j].X, anvil[j].Y, anvil[i].X, anvil[i].Y, 0));
+                if (anvil[i].Y > y != anvil[j].Y > y && x < (anvil[j].X - anvil[i].X) * (y - anvil[i].Y) / (anvil[j].Y - anvil[i].Y) + anvil[i].X) within = !within;
             }
-            case "sunrise":
+            return Math.Min(within ? far : -far, Math.Abs(y + 3) - 1.3);
+        });
+        double F(double x, double y, double z)
+        {
+            double t = y * sin + (z - seat) * cos, o = -y * cos + (z - seat) * sin;
+            var v = Math.Min(Wide(side.At(y, z), x, half), z);
+            if (Math.Abs(x) < 39 && Math.Abs(t - middle) < 23 * big && o > -2 * Half - 3) v = Math.Min(v, -cut.At(x / big, (t - middle) / big) * big);
+            // Room for the strip with the name, which is drawn finer than the rest.
+            if (o > -2 * Half - 3) v = Math.Min(v, -Math.Min(NameHalf - Math.Abs(x), Math.Min(t - strip, strip + Strip - 3 - t)));
+            // Clear of the phone, however low it sits.
+            v = Math.Min(v, -Math.Min(t, o));
+            // Big round top corners. The curve leaves the side at 45 degrees, eased, so it prints on its side without supports.
+            const double Curve = 22, Ease = 5;
+            double end = top + Half - t, cx = Math.Abs(x) - (half - Curve * 0.7071), ct = Curve - end;
+            if (ct > 0)
             {
-                // Rays from the seat's middle inside an arch.
-                double r = Math.Min(w / 2, top * 0.6), mid = top - r + 6;
-                var arch = Field.Of(g, (x, t) => t > mid ? r - Math.Sqrt(x * x + (t - mid) * (t - mid)) : Math.Min(r - Math.Abs(x), t + 6));
-                var rays = Field.Of(g, (x, t) =>
-                {
-                    double a = Math.Atan2(t - 8, x), d = Math.Sqrt(x * x + (t - 8) * (t - 8)), one = Math.PI / 11;
-                    if (t < 8 || Math.Abs(x) > (t - 8) * 0.8) return -9;
-                    // Each ends in a point, which closes by itself.
-                    var off = Math.Abs(Math.IEEERemainder(a - Math.PI / 2, one)) * d;
-                    return Math.Min(Math.Min(one * 0.29 * d - off, d - 26), (arch.At(x, t) - 6 - off) * 0.7);
-                });
-                return (arch.Cut(rays).Join(root).Soften(0.6), null);
+                double arc = cx > 0 ? Curve - Math.Sqrt(cx * cx + ct * ct) : end, edge = half - Math.Abs(x), ease = Math.Max(Ease - Math.Abs(arc - edge), 0) / Ease;
+                v = Math.Min(v, Math.Min(arc, edge) - ease * ease * Ease / 4);
             }
-            case "honeycomb":
+            // FC, through the front below the phone.
+            if (t is > -27 and < -6 && z > 2 * Half + 0.6) v = Math.Min(v, -Initials(x, t + 16.5));
+            return Math.Max(v, Math.Min(Wide(hook.At(y, z), x, half), Between(s, x, o)));
+        }
+        const double tallest = Strip - 3, over = 1;
+        var on = Field.Grid.Around(-NameHalf - over, -tallest / 2 - over, NameHalf + over, tallest / 2 + over, 0.12);
+        var plate = Field.Of(on, Field.Rect(0, 0, 2 * (NameHalf + over), tallest + 2 * over, 0.5)).Cut(Stencil(on, "FORGECONTROL", 2 * NameHalf - 3, 8));
+        var name = new Mesh().Raise(plate, -2 * Half + 0.03, -0.03).Turned((x, u, o) => { var (y, z) = At(strip + tallest / 2 + u, o); return (x, y, z); });
+        return ([new("stand", SolidShape.Make(F, (-half - 1, front - Half - 1, -0.5), (half + 1, back + Half + 1, head.Z + Half + 1), 0.6), 1, "stand"), new("name", name, 1, "stand")], seat);
+    }
+
+    /// <summary>Words to cut right through a plate: a wall between the letters, and a tie to each side of what an O or an R would drop.</summary>
+    static Field Stencil(Field.Grid on, string words, double wide, double high)
+    {
+        const double Between = 1.1, Tie = 0.55;
+        var letters = words.Select(w => TextMesh.Geometry(w.ToString(), high, "Segoe UI Black", true).GetOutlinedPathGeometry()).ToList();
+        var k = Math.Min(1 / TextMesh.CellsPerMm, (wide - Between * (words.Length - 1)) / letters.Sum(g => g.Bounds.Width));
+        double x = -(letters.Sum(g => g.Bounds.Width) * k + Between * (words.Length - 1)) / 2;
+        double low = letters.Min(g => g.Bounds.Top), tall = letters.Max(g => g.Bounds.Bottom) - low;
+        var cut = new bool[on.Count];
+        foreach (var g in letters)
+        {
+            double left = x - g.Bounds.Left * k;
+            x += g.Bounds.Width * k + Between;
+            // The letter's own rings: one inside another is what would fall out.
+            var rings = g.Figures.Select(f => new PathGeometry([f]).Bounds).ToList();
+            var drops = rings.Where(r => rings.Any(q => q != r && q.Contains(r))).ToList();
+            for (var i = 0; i < cut.Length; i++)
             {
-                var plate = Field.Of(g, (x, t) => Column(x, t, -6, top, w, 12));
-                // Points up: the top of each hole closes by itself.
-                double size = 7.2, dx = (size * 2 + 3) * 0.866, dy = dx * 0.866;
-                var holes = Field.Of(g, (x, t) =>
-                {
-                    int row = (int)Math.Round((t - 24) / dy);
-                    var best = -9.0;
-                    for (var r = row - 1; r <= row + 1; r++)
-                    {
-                        double shift = (r & 1) * dx / 2, cx = Math.Round((x - shift) / dx) * dx + shift, cy = 24 + r * dy;
-                        double ax = Math.Abs(x - cx), ay = Math.Abs(t - cy);
-                        if (r < 0 || cy + size > top - 5 || Math.Abs(cx) + size > w / 2 - 3) continue;
-                        best = Math.Max(best, size * 0.866 - Math.Max(ax, ax * 0.5 + ay * 0.866));
-                    }
-                    return best;
-                });
-                return (plate.Cut(holes).Join(root), null);
-            }
-            case "slats":
-            {
-                var plate = Field.Of(g, (x, t) => Column(x, t, -6, top, w, 12));
-                const double one = 10.5;
-                var gaps = Field.Of(g, (x, t) =>
-                {
-                    double off = Math.Abs(Math.IEEERemainder(x, one)), at = x - Math.IEEERemainder(x, one);
-                    if (Math.Abs(at) + 3 > w / 2 - 4) return -9;
-                    // Slanted tops that step down to the sides.
-                    return Math.Min(Math.Min(2.7 - off, t - 20), (top - 9 - Math.Abs(at) * 0.55 - t - off * 1.1) * 0.67);
-                });
-                return (plate.Cut(gaps).Join(root), null);
-            }
-            default:
-            {
-                var plate = Field.Of(g, (x, t) => Column(x, t, -6, top, w, 14));
-                // A drop-shaped window: round below, pointed on top.
-                double r = w * 0.27, mid = top * 0.5;
-                var window = Field.Of(g, (x, t) => t < mid + r * 0.707 ? r - Math.Sqrt(x * x + (t - mid) * (t - mid)) : (mid + r * 1.414 - t - Math.Abs(x)) * 0.707);
-                return (plate.Cut(window).Join(root), null);
+                double px = (on.Px(i % on.W) - left) / k, py = (tall / 2) + low - on.Py(i / on.W) / k;
+                if (!g.Bounds.Contains(px, py) || !g.FillContains(new System.Windows.Point(px, py))) continue;
+                cut[i] = !drops.Any(d => Math.Abs(py - d.Top - d.Height / 2) * k < Tie);
             }
         }
+        return Field.FromMask(on, i => cut[i]);
+    }
+
+    /// <summary>A line through the points, its corners rounded to the radii.</summary>
+    static List<(double Y, double Z)> Round((double Y, double Z)[] at, double[] radius)
+    {
+        var line = new List<(double, double)>();
+        for (var i = 0; i < at.Length; i++)
+        {
+            if (radius[i] <= 0) { line.Add(at[i]); continue; }
+            var (p, a, b) = (at[i], at[i - 1], at[i + 1]);
+            double la = Math.Sqrt(Math.Pow(a.Y - p.Y, 2) + Math.Pow(a.Z - p.Z, 2)), lb = Math.Sqrt(Math.Pow(b.Y - p.Y, 2) + Math.Pow(b.Z - p.Z, 2));
+            double uy = (a.Y - p.Y) / la, uz = (a.Z - p.Z) / la, vy = (b.Y - p.Y) / lb, vz = (b.Z - p.Z) / lb;
+            double half = Math.Acos(Math.Clamp(uy * vy + uz * vz, -1, 1)) / 2, far = Math.Min(radius[i] / Math.Tan(half), Math.Min(la, lb) * 0.48), r = far * Math.Tan(half);
+            double my = uy + vy, mz = uz + vz, m = Math.Sqrt(my * my + mz * mz), c = r / Math.Sin(half), cy = p.Y + my / m * c, cz = p.Z + mz / m * c;
+            double from = Math.Atan2(p.Z + uz * far - cz, p.Y + uy * far - cy), turn = Math.IEEERemainder(Math.Atan2(p.Z + vz * far - cz, p.Y + vy * far - cy) - from, 2 * Math.PI);
+            for (var k = 0; k <= 16; k++) line.Add((cy + r * Math.Cos(from + turn * k / 16), cz + r * Math.Sin(from + turn * k / 16)));
+        }
+        return line;
+    }
+
+    /// <summary>The words, their middle at 0, standing up 1.4 mm from z 0 and set a little into what is behind them.</summary>
+    static Mesh? Letters(Spec s, double wide, double high)
+    {
+        var words = s.Words.Trim();
+        if (words.Length == 0) return null;
+        var text = TextMesh.Geometry(words, high, s.Font, true);
+        var b = text.Bounds;
+        var k = Math.Min(1 / TextMesh.CellsPerMm, wide / b.Width);
+        text.Transform = new MatrixTransform(k, 0, 0, -k, -(b.Left + b.Width / 2) * k, (b.Top + b.Height / 2) * k);
+        var letters = new Mesh();
+        CityMap.Stand(letters, text, -0.4, 1.4);
+        return letters;
     }
 }

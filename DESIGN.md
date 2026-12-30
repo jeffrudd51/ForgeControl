@@ -327,9 +327,15 @@ nobody noted from the day it is first seen, so nothing is called overdue on a gu
   **`QrSigns`** QR signs (with our own encoder, `QrCode`), and **`MapModel`** a piece of the world.
 - **`Field`** keeps a flat shape as distances on a grid, so it can grow, shrink, soften and join others without its outline
   crossing itself; `Loops` turns it back into outlines. **`PictureShapes`** reads a simple picture into flat areas of up to
-  four colors, and **`Signs`** (keyrings, name plates, logo and name signs) and **`CookieCutters`** build on both.
+  four colors, and **`Signs`** (logo and name signs), **`Keyrings`** (keyrings and name plates) and **`CookieCutters`** build on both.
+- **`Finishes`** draws the patterns (flames, diamond plate, honeycomb and so on) for keyrings, name plates, vases, and
+  **`Boxes`** (boxes and jars); wrapped round something, a pattern meets itself. **`OrnamentArt`** draws the Christmas
+  scenes and the ready-made cookies as layers of color, and **`Baubles`** the round ornaments. **`CutOuts`**
+  makes openwork ornaments: snowflakes go where most of their arms reach the frame or a bar, and loose pieces are tied on.
+  A cookie stamp's handle goes at its shape's balance point (`CookieCutters.Middle`), and `Signs.Standing` shows a sign in
+  its stand for the preview.
 - **`ToolTray`** finds the sheet of paper in a photo, straightens it by its four corners and takes the tool's outline from
-  it, all on this PC. **`Vases`** and **`WallHooks`** are shapes worked out from their sizes.
+  it, all on this PC. **`Vases`**, **`WallHooks`** and **`ShelfLegs`** (the monitor riser) are shapes worked out from their sizes.
 - **`PhotoWall`** lays the dots over a whole tile, face down, and lets the slicer give the later parts priority: cutting
   them out of the tile left slivers that made slicing take minutes. **`OnePlate.Spread`** deals tiles that don't fit beside
   the prime tower over more plates. **`LithophaneShapes`**, **`Ornaments`**, **`Clickers`**, **`Bearings`** and

@@ -107,6 +107,7 @@ public abstract class Maker
         GeneratorKind.Mouthpiece => new MouthpieceMaker(host),
         GeneratorKind.Bricks => new BricksMaker(host),
         GeneratorKind.PhoneStand => new PhoneStandMaker(host),
+        GeneratorKind.ShelfLegs => new ShelfLegsMaker(host),
         _ => new CookieCutterMaker(host),
     };
 

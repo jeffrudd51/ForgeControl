@@ -23,13 +23,13 @@ public static class Look
         Ground: C(0x171B1D), Top: C(0x191D1F), Card: C(0x23282B), Raised: C(0x2B3134), Line: C(0x3A4144), Edge: C(0x6B716F),
         Text: C(0xEEEAE0), Dim: C(0xA9ACA6), Faint: C(0x8F948F), OnText: C(0x191D1F), Pick: C(0x4A5458),
         Warn: C(0xE9B949), Bad: C(0xFF7B72), Good: C(0x7CC594),
-        Flange: C(0x14181A), FlangeEdge: C(0x596164), Hub: C(0x3A4245), Hole: C(0x14181A));
+        Flange: C(0x363F42), FlangeEdge: C(0x7A8488), Hub: C(0x50595D), Hole: C(0x14181A));
 
     public static readonly Palette LightColors = new(
         Ground: C(0xDDE1E0), Top: C(0xEDEFEE), Card: C(0xF7F8F7), Raised: C(0xFFFFFF), Line: C(0xC6CCCA), Edge: C(0x838B89),
         Text: C(0x1D2224), Dim: C(0x525B5D), Faint: C(0x646D6F), OnText: C(0xF7F8F7), Pick: C(0xC3CCCB),
         Warn: C(0x8A5A00), Bad: C(0xB3261E), Good: C(0x1F7040),
-        Flange: C(0xE3E7E6), FlangeEdge: C(0x9AA3A1), Hub: C(0xC2C9C7), Hole: C(0x7E8785));
+        Flange: C(0x363F42), FlangeEdge: C(0x7A8488), Hub: C(0x50595D), Hole: C(0x14181A));
 
     /// <summary>The dark look is showing.</summary>
     public static bool IsDark { get; private set; } = true;

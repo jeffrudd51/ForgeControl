@@ -21,6 +21,9 @@ public abstract class SlowMaker : Maker
     /// <summary>What was built, back on the window's thread, before it is drawn or sliced.</summary>
     protected virtual Built Take(Built b) => b;
 
+    /// <summary>What the preview shows: the parts, or with more round them.</summary>
+    protected virtual List<GeneratedPart> ToShow(List<GeneratedPart> parts) => parts;
+
     string _note = "";
     int _turn;
 
@@ -55,7 +58,7 @@ public abstract class SlowMaker : Maker
             if (turn != _turn) return;
             made = Take(made);
             var colors = Host.PartColors();
-            var png = await Task.Run(() => Generators.Preview(made.Parts, colors));
+            var png = await Task.Run(() => Generators.Preview(ToShow(made.Parts), colors));
             if (turn != _turn) return;
             _note = made.Note;
             Host.ShowPng(png, MakeNote());
@@ -97,7 +100,10 @@ public abstract class SignMaker : SlowMaker
     protected abstract bool WithPicture { get; }
     /// <summary>How many of the colors this make can use as it is set up.</summary>
     protected virtual int Usable => WithPicture ? 4 : 2;
+    protected virtual string[] ColorNames => ["Plate", "Color 2", "Color 3", "Color 4"];
     protected abstract Signs.Spec Spec();
+    /// <summary>What makes it, with the rows already read: called on the window's thread, run elsewhere.</summary>
+    protected virtual Func<Signs.Spec, Signs.Made> Maker() => Signs.Make;
 
     public override string? Missing => WithPicture && _file == null ? "Choose a picture first." : null;
 
@@ -113,7 +119,7 @@ public abstract class SignMaker : SlowMaker
     protected void AddColorRows()
     {
         Row("Colors", _colors);
-        string[] names = ["Plate", "Color 2", "Color 3", "Color 4"];
+        var names = ColorNames;
         for (var i = 0; i < 4; i++)
         {
             var c = Signs.Usual[i];
@@ -153,6 +159,7 @@ public abstract class SignMaker : SlowMaker
         var spec = Spec() with { Colors = Math.Min(ColorCount, Usable), Plate = SizeOf(_plate) };
         var (file, noBackground, want) = (WithPicture ? _file : null, _noBackground.IsChecked == true, Signs.PictureColorsFor(ColorCount, SizeOf(_plate)));
         var read = _read;
+        var make = Maker();
         return () =>
         {
             if (file != null)
@@ -161,9 +168,9 @@ public abstract class SignMaker : SlowMaker
                     read = _read = (file, want, noBackground, PictureShapes.Read(file, want, noBackground));
                 spec = spec with { Picture = read.Value.Areas };
             }
-            var made = Signs.Make(spec);
+            var made = make(spec);
             var note = $"{made.Wide:0} × {made.High:0} mm. {made.Note}".TrimEnd();
-            return new(made.Parts, note, Signs.Look(spec));
+            return new(made.Parts, note, made.Look.Count > 0 ? made.Look : Signs.Look(spec));
         };
     }
 

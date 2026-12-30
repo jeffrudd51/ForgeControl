@@ -59,6 +59,21 @@ public class MakePictures
         return Map(m, (x, y, z) => (x * c - y * s, x * s + y * c, z));
     }
 
+    /// <summary>A split ring lying through a keyring's hole, its middle at x.</summary>
+    static Mesh SplitRing(double x)
+    {
+        var m = new Mesh();
+        const int n = 72, k = 14;
+        (double, double, double) P(int i, int j)
+        {
+            double a = 2 * Math.PI * (i % n) / n, b = 2 * Math.PI * (j % k) / k, r = 10.5 + 1.0 * Math.Cos(b), z = 1.0 * Math.Sin(b);
+            // Tilted, so it goes through the hole and over the tag's end.
+            return (x + r * Math.Cos(a), r * Math.Sin(a), z + 3.4 * Math.Cos(a) * (x < 0 ? 1 : -1) * 0.9);
+        }
+        for (var i = 0; i < n; i++) for (var j = 0; j < k; j++) m.Triangle(P(i, j), P(i + 1, j), P(i + 1, j + 1)).Triangle(P(i, j), P(i + 1, j + 1), P(i, j + 1));
+        return m;
+    }
+
     /// <summary>What a filament that changes color does, from the bed up: here red to gold.</summary>
     static Func<double, double, double, (double, double, double)?> Fire(double high) => (_, _, z) =>
     {
@@ -101,22 +116,55 @@ public class MakePictures
         // ---- signs and gifts ----
         Draw("nameplate", () =>
         {
-            var plate = Generators.NamePlate("FORGE", "CONTROL", heavy, 14, true, true);
-            return Scene([new(plate[0].Mesh, Ink), new(plate[1].Mesh, Orange)], -14, 50);
+            var parts = new List<Part>();
+            void Plate(Keyrings.Spec s, double dy, params (double, double, double)[] colors) => parts.AddRange(Signs.Standing(Keyrings.Make(s).Parts).Select(p => new Part(At(p.Mesh, 0, dy), p.Name == "foot" ? Ink : colors[p.Filament - 1])));
+            Plate(new("FORGECONTROL", "", Font: heavy, Cap: 17, Shape: "bar", Loop: "none", Background: "diamond", Colors: 3, Thick: 5, Bolts: true, Foot: true), 92, Ink, Orange, Coal);
+            Plate(new("SAMANTHA", "Workshop", Font: heavy, Cap: 16, Shape: "bar", Loop: "none", Background: "flames", Colors: 3, Thick: 5, Foot: true), -40, Ink, White, Orange);
+            return Scene(parts, -14, 36);
         });
         Draw("namesign", () => Scene(InColor(Signs.Make(new(null, 0, "Samantha", "", "Segoe Script", 26, "follow", 5, Thick: 5, Raise: 5, Middle: true, MiddleHigh: 2.5, Colors: 3)), Ink, Silver, Orange), -14, 50));
         Draw("logo", () => Scene(InColor(Signs.Make(new(PictureShapes.Read(MakeArt.Mark(), 4, true), 90, Shape: "follow", Margin: 3, Thick: 4, Raise: 1.6, Colors: 4))), -16, 50));
-        Draw("keyring", () => Scene(InColor(Signs.Make(new(PictureShapes.Read(MakeArt.Mark(), 4, true), 30, "ForgeControl", "", heavy, 11, "pill", 5, Loop: true, Thick: 2.6, Raise: 1.4, Colors: 4))), -16, 48));
+        Draw("keyring", () =>
+        {
+            // Three of them, one turned over to show its back. The split rings are steel, not something it makes.
+            var parts = new List<Part>();
+            void Key(Keyrings.Spec s, bool over, double turn, double dx, double dy, params (double, double, double)[] colors)
+            {
+                var made = Keyrings.Make(s).Parts;
+                var shown = over ? Keyrings.BothSides(made).Skip(made.Count).ToList() : made;
+                var v = shown.SelectMany(p => p.Mesh.Faces).SelectMany(f => f).ToList();
+                double mx = (v.Min(p => p.X) + v.Max(p => p.X)) / 2, my = (v.Min(p => p.Y) + v.Max(p => p.Y)) / 2, end = over ? v.Max(p => p.X) - mx - 6 : v.Min(p => p.X) - mx + 6;
+                parts.AddRange(shown.Select(p => new Part(At(Spun(At(p.Mesh, -mx, -my), turn), dx, dy), colors[p.Filament - 1])));
+                parts.Add(new(At(Spun(SplitRing(end + (over ? 9 : -9)), turn), dx, dy, 2), Silver, Smooth: true, Shine: 5));
+            }
+            Key(new("FORGECONTROL", "", "x", Font: heavy, Cap: 9, Background: "flames", Thick: 4, Colors: 3), false, 0, 0, 20, Ink, Silver, Orange);
+            Key(new("KEYS", "", "IF FOUND CALL", "555-0100", heavy, 9, "luggage", Thick: 4, Colors: 3), true, 0, -20, -14, Ink, Orange, Silver);
+            Key(new("SHOP", "", "", "", heavy, 9, "dogtag", Background: "diamond", Thick: 4, Colors: 3), false, 0, 12, -47, Orange, Ink, Coal);
+            return Scene(parts, -14, 54);
+        });
         Draw("ornament", () =>
         {
-            List<Part> Hang(Ornaments.Spec s, (double, double, double) a, (double, double, double) b, double dx, double dy) =>
-                Ornaments.Make(s).Parts.Select(p => new Part(At(p.Mesh, dx, dy), p.Filament == 1 ? a : b)).ToList();
-            return Scene([.. Hang(new("tree", "Riley", "2026", "Segoe Script", 96), Ink, Orange, 0, 0), .. Hang(new("star", "Grace", "", "Segoe Script", 76), Orange, Ink, 82, 22),
-                .. Hang(new("snowflake", "Brenna", "", heavy, 70), Navy, Silver, 78, -52)], -10, 56);
+            var parts = new List<Part>();
+            void Flat(Ornaments.Spec s, double turn, double dx, double dy, params (double, double, double)[] colors) =>
+                parts.AddRange(Ornaments.Make(s).Parts.Select(p => new Part(At(Spun(p.Mesh, turn), dx, dy), colors[p.Filament - 1])));
+            (double, double, double) pine = (0.10, 0.36, 0.24), night = (0.08, 0.15, 0.32);
+            (double, double, double) wood = (0.80, 0.62, 0.40);
+            Flat(new("family", "Riley, Brenna, Grace, Samantha", "2026", Font: "Georgia", Size: 128), 4, -66, 6, (0.30, 0.18, 0.11), (0.93, 0.88, 0.76), pine, Orange);
+            // Cut out of wood, the names in red.
+            void Cut(CutOuts.Spec s, double turn, double dx, double dy) =>
+                parts.AddRange(CutOuts.Make(s).Parts.Select(p => new Part(At(Spun(p.Mesh, turn), dx, dy), p.Filament switch { 1 => wood, 2 => Red, _ => White })));
+            Cut(new("ball", "frost", "Brenna", Font: "Script MT Bold", Size: 88, Colors: 3), -5, 40, 50);
+            Cut(new("drop", "scrolls", "Riley", Font: "Script MT Bold", Size: 74, Colors: 3), 6, 22, -58);
+            // The bauble lies on its side, its cap to the back.
+            const double lean = 1.05;
+            var ball = Baubles.Make(new("ball", "snowflakes", "Grace", heavy, 60)).Parts;
+            foreach (var p in Baubles.Hanging(ball))
+                parts.Add(new(At(Map(p.Mesh, (x, y, z) => (x, y * Math.Cos(lean) + (z - 34) * Math.Sin(lean), -y * Math.Sin(lean) + (z - 34) * Math.Cos(lean))), 92, -46, 32), p.Filament switch { 1 => night, 2 => White, _ => Orange }, Smooth: false, Shine: 3));
+            return Scene(parts, -6, 60);
         });
         Draw("qr", () =>
         {
-            var sign = QrSigns.QrSign("https://github.com/jeffrudd51/ForgeControl", "ForgeControl", heavy, 90, true);
+            var sign = QrSigns.Make(new("https://github.com/jeffrudd51/ForgeControl", "SCAN ME", "Get ForgeControl", false, heavy, 90));
             return Scene([new(sign[0].Mesh, White), new(sign[1].Mesh, Ink)], -12, 58);
         });
         Draw("cutter", () =>
@@ -139,7 +187,12 @@ public class MakePictures
             // The lines and the letters are pressed in; the rest stands up, golden from the oven.
             var left = dough.Again().Grow(-0.9).Keep(Field.Of(grid, (x, y) => Look(x, y, (cr, cg, cb) => Math.Max(cr, Math.Max(cg, cb)) - 0.3)).Again());
             var (under, over) = (new Mesh().Raise(dough.Again(), 0, 5), new Mesh().Raise(left, 5, 7));
-            return Scene([new(Put(cutter[0].Mesh, -52, 28), Orange), new(Put(under, 54, -26), (0.34, 0.17, 0.08), Shine: 0.2), new(At(Put(over, 54, -26), 0, 0, 5), (0.86, 0.58, 0.29), Shine: 0.2)], -8, 50);
+            // The stamp lies on its face, its handle up.
+            var shown = CookieCutters.ToShow(cutter);
+            var (face, knob) = (shown[^2].Mesh, shown[^1].Mesh);
+            var fv = face.Faces.SelectMany(f => f).ToList();
+            double mx = (fv.Min(q => q.X) + fv.Max(q => q.X)) / 2, my = (fv.Min(q => q.Y) + fv.Max(q => q.Y)) / 2;
+            return Scene([new(Put(cutter[0].Mesh, -56, 34), Orange), new(At(Spun(At(face, -mx, -my), 180), -52, -76), Navy), new(At(Spun(At(knob, -mx, -my), 180), -52, -76), Orange, Smooth: true), new(Put(under, 54, -26), (0.34, 0.17, 0.08), Shine: 0.2), new(At(Put(over, 54, -26), 0, 0, 5), (0.86, 0.58, 0.29), Shine: 0.2)], -8, 50);
         });
         Draw("clicker", () =>
         {
@@ -156,6 +209,23 @@ public class MakePictures
             }
             // The gray blocks below the buttons are the switches' own boxes, drawn plain.
             foreach (var to in new[] { -1, 0, 1 }) scene.Add(new(new Mesh().Box(to * Clickers.Pitch - 7, -7, high, to * Clickers.Pitch + 7, 7, high + 6.6), Grey));
+            return Scene(scene, -24, 40);
+        });
+        Draw("ex-clicker", () =>
+        {
+            // Put together: the case turned over, and the buttons where they sit on the switches.
+            var spec = new Clickers.Spec("RB", 2, heavy);
+            var clicker = Clickers.Make(spec);
+            const double high = Clickers.Plate + Clickers.Under;
+            var scene = new List<Part> { new(Map(clicker[0].Mesh, (x, y, z) => (x, -y, high - z)), Ink) };
+            foreach (var g in clicker.Where(p => p.Group.StartsWith("button")).GroupBy(p => p.Group))
+            {
+                var v = g.First().Mesh.Faces.SelectMany(t => t).ToList();
+                double cx = (v.Min(p => p.X) + v.Max(p => p.X)) / 2, cy = (v.Min(p => p.Y) + v.Max(p => p.Y)) / 2, to = (g.Key[^1] - '1' - 0.5) * Clickers.Pitch;
+                scene.AddRange(g.Select(p => new Part(Map(p.Mesh, (x, y, z) => (cx - x + to, y - cy, high + 13.5 - z)), p.Filament == 1 ? Orange : Ink)));
+            }
+            // The gray blocks below the buttons are the switches' own boxes, drawn plain.
+            foreach (var to in new[] { -0.5, 0.5 }) scene.Add(new(new Mesh().Box(to * Clickers.Pitch - 7, -7, high, to * Clickers.Pitch + 7, 7, high + 6.6), Grey));
             return Scene(scene, -24, 40);
         });
         Draw("words", () => Scene(TextOnModel.Place(Cup(), "ForgeControl", heavy, 5.6, true, -TextMesh.Measure("ForgeControl", 5.6, heavy).Width / 2, 36, 2, true)
@@ -189,15 +259,17 @@ public class MakePictures
         });
         Draw("box", () =>
         {
-            // The lid is made upside down: turned over here, and set down leaning half off the box.
-            var box = Generators.Box(60, 40, 30, "NOZZLES", heavy, true);
-            var lid = Map(box.First(p => p.Group == "lid").Mesh, (x, y, z) => (x + 12, 53 - y, 43.4 - z));
-            return Scene([new(box[0].Mesh, Ink), new(box[1].Mesh, Orange), new(lid, Orange)], -30, 28);
+            // The lid prints top down: turned over here, and set down leaning half off the box.
+            var box = Boxes.Box(new(66, 44, 34, "NOZZLES", "0.4 mm", heavy, "drop", "flames", Colors: 3));
+            (double, double, double)[] colors = [Ink, White, Orange];
+            return Scene([.. box.Select(p => new Part(p.Group == "lid" ? Map(p.Mesh, (x, y, z) => (x + 14, 60 - y, 47.0 - z)) : p.Mesh, colors[p.Filament - 1]))], -30, 34);
         });
         Draw("jar", () =>
         {
-            var jar = Mechanical.Jar(new(60, 70));
-            return Scene([new(jar[0].Mesh, Orange), new(jar[1].Mesh, Ink)], -18, 30);
+            var jar = Boxes.Jar(new(60, 78, "SCREWS", "M3", heavy, "honeycomb", Colors: 3));
+            (double, double, double)[] colors = [Orange, White, Ink], lid = [Ink, White, Orange];
+            // The lid the right way up, leaning on nothing: its top shows.
+            return Scene([.. jar.Select(p => new Part(p.Group == "lid" ? Map(p.Mesh, (x, y, z) => (x, -y - 12, 16.1 - z)) : p.Mesh.Turned((x, y, z) => (x * 0.88 - y * 0.47, x * 0.47 + y * 0.88, z)), (p.Group == "lid" ? lid : colors)[p.Filament - 1]))], -14, 34);
         });
         Draw("spool", () => Scene([new(Mechanical.SpoolAdapter(53, 12, 8, true)[0].Mesh, Orange), new(At(Mechanical.SpoolClip(2.6)[0].Mesh, 42, -4), Silver)], -22, 44));
 
@@ -219,22 +291,63 @@ public class MakePictures
             new(At(Mouthpieces.Make(Mouthpieces.Horns[3]), -46, -2), Silver, Smooth: true, Shine: 4)], 24, 26));
 
         // ---- around the house ----
-        Draw("phone", () =>
+        // As they stand on the desk.
+        static List<Part> Stand(string style, string words, (double, double, double) color, double turn, double x, double y, (double, double, double)? second = null, bool pop = false) =>
+            PhoneStands.Make(new(PhoneStands.Phones[0].Phones[1], style, Words: words, Font: "Segoe UI Black", Pop: pop)).Standing.Select(p => new Part(At(Spun(p.Mesh, turn), x, y), p.Name == "words" ? second ?? color : color)).ToList();
+        // A plain phone to stand in one; not something the app makes.
+        static List<Part> Phone(string style, double turn, double x, double y, bool side = false)
         {
-            var phone = PhoneStands.Phones[0].Phones[1];
-            List<Part> Stand(string style, string words, (double, double, double) a, (double, double, double) b, double dx, double dy) =>
-                PhoneStands.Make(new(phone, style, Words: words, Font: heavy)).Parts.Select(p => new Part(At(p.Mesh, dx, dy), p.Filament == 1 ? a : b)).ToList();
-            return Scene([.. Stand("honeycomb", "", Ink, Orange, -104, 22), .. Stand("flames", "FORGECONTROL", Orange, Ink, 0, 0), .. Stand("mountains", "", Silver, Ink, 104, 22)], -14, 20);
+            var p = PhoneStands.Phones[0].Phones[1];
+            double seat = PhoneStands.Make(new(p, style)).Seat;
+            if (side) p = p with { Wide = p.High, High = p.Wide };
+            double sin = Math.Sin(20 * Math.PI / 180), cos = Math.Cos(20 * Math.PI / 180);
+            var flat = Field.Of(Field.Grid.Around(-p.Wide / 2, 0, p.Wide / 2, p.High, 0.2, 2), Field.Rect(0, p.High / 2, p.Wide, p.High, 11));
+            Mesh Set(Mesh m) => At(Spun(m.Turned((u, t, o) => (u, t * sin - (o + 1.5) * cos, seat + 0.2 + t * cos + (o + 1.5) * sin)), turn), x, y);
+            return [new(Set(new Mesh().Raise(flat, 0, p.Thick)), Coal, Shine: 3), new(Set(new Mesh().Raise(flat.Grow(-2.2), p.Thick, p.Thick + 0.15)), (0.03, 0.05, 0.10), Shine: 5)];
+        }
+        Draw("phone", () => Scene([.. Stand("honeycomb", "", Orange, -36, -92, 26), .. Stand("smooth", "", Steel, -36, 6, -34), .. Stand("gears", "", Ink, -62, 104, 30), .. Phone("gears", -62, 104, 30)], -8, 20));
+        Draw("ex-phone", () => Scene([.. Stand("easel", "", Steel, -30, -58, 0), .. Stand("ribbed", "BRENNA", Orange, -30, 62, 0)], -10, 24));
+        // Each on its own: empty, then with a phone in it.
+        foreach (var (style, color, turn) in new[] { ("smooth", Steel, -34.0), ("ribbed", Orange, -34), ("honeycomb", Orange, -34), ("gears", Steel, -58), ("easel", Steel, -34) })
+            Draw("ex-phone-" + style, () => Scene([.. Stand(style, "", color, turn, style == "easel" ? -96 : -62, 0), .. Stand(style, "", color, turn, style == "easel" ? 84 : 62, 0), .. Phone(style, turn, style == "easel" ? 84 : 62, 0, style == "easel")], -8, 20));
+        Draw("ex-phone-pop", () => Scene([.. Stand("smooth", "", Steel, -34, -110, 0, pop: true), .. Stand("ribbed", "", Orange, -34, 0, 0, pop: true), .. Stand("honeycomb", "", Orange, -34, 110, 0, pop: true)], -8, 22));
+        // As they stand, with a board through them. The board and the screen are props.
+        static double[] Riser(string look, (double, double, double) color, bool screen, double turn, double tilt)
+        {
+            var legs = ShelfLegs.Make(new(High: 125, Look: look, Count: 1)).Parts[0].Mesh;
+            var parts = new List<Part>();
+            void Put3(Mesh m, (double, double, double) c, Func<double, double, double, (double, double, double)?>? paint = null, double shine = 1) => parts.Add(new(Spun(m, 0), c, Paint: paint, Shine: shine));
+            foreach (var x in new[] { -195.0, 165 }) Put3(legs.Turned((a, b, d) => (d + x, a, b)), color);
+            Put3(new Mesh().Box(-235, -92, 106.2, 235, 92, 125), (0.72, 0.52, 0.32), (x, y, z) => { var k = 0.95 + 0.05 * Math.Sin(y * 0.16 + 1.6 * Math.Sin(x * 0.011) + 0.7 * Math.Sin(x * 0.027 + y * 0.05)); return (0.76 * k, 0.55 * k, 0.34 * k); });
+            if (screen)
+            {
+                Put3(new Mesh().Box(-60, -30, 125, 60, 60, 130), Ink); Put3(new Mesh().Box(-16, 12, 130, 16, 22, 200), Ink);
+                Put3(new Mesh().Box(-190, 0, 165, 190, 12, 385), Ink, (x, y, z) => y < 0.05 && Math.Abs(x) < 184 && z is > 171 and < 379 ? (0.05 + (z - 165) * 0.0003, 0.09 + (z - 165) * 0.0005, 0.2 + (z - 165) * 0.001) : null, 3);
+            }
+            return Scene(parts, turn, tilt);
+        }
+        Draw("riser", () => Riser("braces", Ink, true, -28, 14));
+        Draw("ex-riser-board", () =>
+        {
+            // Two pieces, coming apart, and the three legs they need.
+            var legs = ShelfLegs.Make(new(High: 125, Look: "honeycomb", Count: 1)).Parts[0].Mesh;
+            List<Part> parts = [];
+            for (var i = 0; i < 2; i++)
+                foreach (var p in ShelfLegs.MakeBoard(new(480, Index: i, Inlay: true)))
+                    parts.Add(new(p.Mesh.Turned((x, y, z) => (x - 270 + i * 300, y, z + 105.9)), p.Name == "grain" ? (0.36, 0.20, 0.09) : (0.74, 0.50, 0.29), Shine: 0.4));
+            foreach (var x in new[] { -255.0, -72, 230 }) parts.Add(new(legs.Turned((a, b, d) => (d + x, a, b)), Ink));
+            return Scene(parts, -24, 30);
         });
+        Draw("ex-riser", () => Riser("scroll", Orange, false, -46, 16));
         Draw("vase", () => Scene([
-            new(Vases.Make(new("twist", "belly", 90, 150))[0].Mesh, Orange, Smooth: true, Paint: Fire(150), Shine: 4),
-            new(At(Vases.Make(new("crystal", "tulip", 70, 95))[0].Mesh, 92, -20), Ink, Shine: 4),
-            new(At(Vases.Make(new("waves", "flare", 76, 112))[0].Mesh, -88, -6), Gold, Smooth: true, Shine: 4)], -10, 20));
+            new(Vases.Make(new("knit", "belly", 92, 150))[0].Mesh, Orange, Smooth: true, Paint: Fire(150), Shine: 3),
+            new(At(Vases.Make(new("leaves", "tulip", 76, 100))[0].Mesh, 94, -20), Steel, Smooth: true, Shine: 3),
+            new(At(Vases.Make(new("studs", "flare", 78, 112))[0].Mesh, -90, -6), Ink, Shine: 4)], -10, 20));
         Draw("hook", () =>
         {
             // As they hang: the print's height is the width along the wall.
             static Mesh Hung(Mesh m, double at) => Map(m, (x, y, z) => (at + z, -x, y));
-            var hooks = new List<Part> { new(Hung(WallHooks.Make(new("hook", 50, 20))[0].Mesh, 0), Orange), new(Hung(WallHooks.Make(new("coat", 60, 20))[0].Mesh, 50), Ink), new(Hung(WallHooks.Make(new("bracket", 80, 25))[0].Mesh, 100), Silver) };
+            var hooks = new List<Part> { new(Hung(WallHooks.Make(new("hook", 50, 20))[0].Mesh, 0), Orange), new(Hung(WallHooks.Make(new("coat", 60, 20))[0].Mesh, 50), Ink), new(Hung(WallHooks.Make(new("scroll", 100, 22))[0].Mesh, 100), Silver) };
             var v = hooks.SelectMany(p => p.Mesh.Faces).SelectMany(t => t).ToList();
             double z0 = v.Min(p => p.Z) - 14, z1 = v.Max(p => p.Z) + 14, back = v.Max(p => p.Y);
             hooks.Add(new(new Mesh().Box(-22, back, z0, 150, back + 10, z1), Rock, Paint: (x, _, z) => Wood(x, z)));
@@ -273,14 +386,62 @@ public class MakePictures
         });
         Draw("bearing", () => Scene([new(Bearings.Make(Bearings.Named("6205"), 0.2)[0].Mesh, Orange, Shine: 3), new(At(Bearings.Make(Bearings.Named("608 (skateboard)"), 0.2)[0].Mesh, 38, -24), Silver, Shine: 3)], -14, 42));
 
+        // ---- one more from every tool, to look at (not used by the app): "ex-" and the tile's name ----
+        static List<Part> In(IEnumerable<GeneratedPart> made, double turn, double x, double y, params (double, double, double)[] colors)
+        {
+            var list = made.ToList();
+            var v = list.SelectMany(p => p.Mesh.Faces).SelectMany(f => f).ToList();
+            double mx = (v.Min(q => q.X) + v.Max(q => q.X)) / 2, my = (v.Min(q => q.Y) + v.Max(q => q.Y)) / 2, low = v.Min(q => q.Z);
+            return list.Select(p => new Part(At(Spun(At(p.Mesh, -mx, -my, -low), turn), x, y), colors[Math.Min(p.Filament, colors.Length) - 1])).ToList();
+        }
+        Draw("ex-nameplate", () => Scene(In(Signs.Standing(Keyrings.Make(new("GRACE", "Front desk", Font: heavy, Cap: 18, Shape: "motel", Loop: "none", Background: "honeycomb", Colors: 3, Thick: 5, Foot: true)).Parts), 0, 0, 0, Navy, White, Orange), -18, 24));
+        Draw("ex-namesign", () => Scene(In(Signs.Make(new(null, 0, "Riley", "", "Script MT Bold", 40, "follow", 6, Thick: 5, Raise: 5, Middle: true, MiddleHigh: 2.5, Colors: 3)).Parts, 0, 0, 0, Navy, White, Orange), -14, 50));
+        Draw("ex-logo", () => Scene(InColor(Signs.Make(new(PictureShapes.Read(MakeArt.Badge(), 4, true), 90, Shape: "round", Margin: 8, Border: true, Thick: 4, Raise: 1.2, Colors: 3))), -14, 50));
+        Draw("ex-keyring", () => Scene([.. In(Keyrings.Make(new("RILEY", "", "If found call", "555-0100", Font: heavy, Shape: "dogtag", Background: "carbon", Colors: 3)).Parts, 0, 0, 24, Ink, White, Orange),
+            .. In(Keyrings.Make(new("GRACE", "", Font: heavy, Shape: "hexagon", Background: "flames", Colors: 3)).Parts, 0, 0, -24, Navy, White, Orange)], -12, 52));
+        Draw("ex-ornament", () => Scene([.. In(CutOuts.Make(new("ball", "holly", "Riley", "2026", Font: "Script MT Bold", Size: 90, Colors: 3)).Parts, 0, -52, 0, (0.80, 0.62, 0.40), Red, White),
+            .. In(CutOuts.Make(new("bell", "scrolls", "Brenna", Font: "Script MT Bold", Size: 90, Colors: 3)).Parts, 0, 52, 0, Navy, White, Gold)], 0, 64));
+        Draw("ex-qr", () => Scene(In(Signs.Standing(QrSigns.Make(new("https://github.com/jeffrudd51/ForgeControl", "SCAN ME", "Get ForgeControl", false, heavy, 90, true))), 0, 0, 0, White, Ink), -18, 26));
+        Draw("ex-cutter", () =>
+        {
+            var truck = CookieCutters.ToShow(CookieCutters.Make(OrnamentArt.Cookie("truck"), new(100)).Parts);
+            return Scene([.. In(truck.Where(p => p.Group == "cutter"), 0, -62, 40, Orange), .. In(truck.Where(p => p.Group == "stamp"), 0, 62, 40, Navy), .. In(truck.Where(p => p.Group == "back"), 180, 0, -52, Navy)], -10, 50);
+        });
+        Draw("ex-words", () => Scene(In(TextOnModel.Place(new Mesh().Raise(Field.Of(Field.Grid.Around(-50, 0, 50, 60, 0.2, 2), Field.Rect(0, 30, 96, 56, 10)), 0, 24), "RILEY", heavy, 20, false, -TextMesh.Measure("RILEY", 20, heavy).Width / 2, 20, 2, true), 0, 0, 0, Ink, Orange), -18, 40));
+        Draw("ex-bricks", () => Scene([new(Put(Bricks.Make(new("brick", 4, 2)), -30, 16), Red), new(Put(Bricks.Make(new("slope", 2, 2)), 4, 16), Orange), new(Put(Bricks.Make(new("round", 2, 2)), 32, 16), Gold),
+            new(Put(Bricks.Make(new("plate", 4, 2)), -30, -14), Navy), new(Put(Bricks.Make(new("brick", 1, 2)), 0, -14), Silver), new(Put(Bricks.Make(new("plate", 2, 2)), 26, -14), Ink)], -18, 34));
+        Draw("ex-mouthpiece", () => Scene([new(At(Mouthpieces.Make(Mouthpieces.Saxes[0], "bright"), -58, 0), Orange, Shine: 4), new(At(Mouthpieces.Make(Mouthpieces.Saxes[1], "even"), -22, 0), Ink, Shine: 4),
+            new(At(Mouthpieces.Make(Mouthpieces.Horns[2]), 18, 0), Gold, Smooth: true, Shine: 4), new(At(Mouthpieces.Make(Mouthpieces.Horns[5]), 62, 0), Silver, Smooth: true, Shine: 4)], 18, 22));
+        Draw("ex-gridfinity", () => Scene([.. In(Organizers.Bin(new(3, 2, 6, 3, 2, true, true)), 0, 0, 0, Orange)], -26, 38));
+        Draw("ex-tool", () => Scene(In(ToolTray.Make(ToolTray.Read(NewToolsTests.ToolPhoto(), "letter", 50), new()).Parts, 0, 0, 0, Navy), -26, 44));
+        Draw("ex-drawer", () => Scene(In(Organizers.Tray(Organizers.Plan(200, 150), 40, Organizers.Rows("1x2, 4, 2"), false), 0, 0, 0, Orange), -22, 46));
+        Draw("ex-box", () =>
+        {
+            (double, double, double)[] colors = [Navy, White, Orange];
+            return Scene([.. Boxes.Box(new(80, 50, 30, "SCREWS", "M3", heavy, "drop", "honeycomb", Colors: 3)).Select(p => new Part(p.Group == "lid" ? Map(p.Mesh, (x, y, z) => (x + 14, 66 - y, 43.0 - z)) : p.Mesh, colors[p.Filament - 1]))], -30, 34);
+        });
+        Draw("ex-jar", () =>
+        {
+            var jar = Boxes.ToShow(Boxes.Jar(new(64, 80, "NUTS", "M5", heavy, "flames", Colors: 3)));
+            return Scene([.. In(jar.Where(p => p.Group == "jar"), -30, -44, 0, Ink, White, Orange), .. In(jar.Where(p => p.Group == "lid"), 0, 44, -10, Ink, White, Orange)], -10, 32);
+        });
+        Draw("ex-spool", () => Scene([.. In(Mechanical.SpoolClip(2.6), 0, 0, 0, Orange)], -22, 44));
+        Draw("ex-vase", () => Scene([new(At(Vases.Make(new("crystal", "belly", 88, 130))[0].Mesh, -56, 0), Navy, Shine: 3), new(At(Vases.Make(new("flames", "tulip", 92, 140))[0].Mesh, 56, 0), Ink, Smooth: true, Paint: Fire(140), Shine: 3)], -10, 20));
+        Draw("ex-hook", () => Scene([.. In(WallHooks.Make(new("web", 130, 24)), 0, 0, 0, Orange)], -20, 48));
+        Draw("ex-handle", () => Scene([new(Put(Mechanical.DrawerHandle(new(0, 30, 34, 4, "paw"))[0].Mesh, -52, 0), Orange), new(Put(Mechanical.DrawerHandle(new(0, 32, 32, 4, "ball"))[0].Mesh, 0, 0), Silver, Smooth: true), new(Put(Mechanical.DrawerHandle(new(0, 26, 36, 4, "brick"))[0].Mesh, 52, 0), Red)], -18, 36));
+        Draw("ex-bolts", () => Scene(In(Mechanical.Fasteners("set", "M10", 30, 0.2), 0, 0, 0, Orange), -18, 34));
+        Draw("ex-gear", () => Scene(In(Mechanical.Gears(new(2.5, 28, 14, 8, "helical")), 0, 0, 0, Silver), -18, 40));
+        Draw("ex-bearing", () => Scene(In(Bearings.Make(Bearings.Sizes[^1], 0.2), 0, 0, 0, Navy), -18, 40));
+
         // ---- maps ----
         // San Francisco's north-east corner, or the place FORGECONTROL_MAKE_MAP names: "latitude,longitude,metres".
-        if (Want("map"))
+        if (Want("map") || Want("ex-map"))
         {
+            var name = only?.Contains("ex-map") == true ? "ex-map" : "map";
             var at = (Environment.GetEnvironmentVariable("FORGECONTROL_MAKE_MAP") ?? "37.7995,-122.4070,2600").Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             var map = await MapModel.FetchAsync(new("", at[0], at[1], at[2], at[2]), null, CancellationToken.None);
             var made = MapModel.Make(map, new(200, MapModel.Shape.Hexagon, 2, 1.5, Border: 5, Piece: 300));
-            Save(folder, "make-map.jpg", Scene(made.Parts.Select(p => new Part(p.Mesh, p.Role switch
+            Save(folder, $"make-{name}.jpg", Scene(made.Parts.Select(p => new Part(p.Mesh, p.Role switch
                 { MapModel.Role.Buildings => Steel, MapModel.Role.Streets => Orange, MapModel.Role.Water => Navy, MapModel.Role.Green or MapModel.Role.Frame => Ink, _ => Coal })).ToList(), -24, 42));
         }
 
@@ -296,11 +457,18 @@ public class MakePictures
             (double, double, double)[] look = [(0.08, 0.10, 0.15), (0.69, 0.13, 0.17), Orange, (1.0, 0.82, 0.39)];
             return Scene(paint.Parts.Select(p => new Part(Stood(p.Mesh), look[p.Filament - 1])).ToList(), -16, 14);
         });
-        foreach (var backlit in new[] { false, true })
-            Draw(backlit ? "colorlitho" : "colorphoto", () =>
+        Draw("ex-painting", () =>
+        {
+            var (dark, red, ember, gold) = (Fil(20, 25, 38, 1), Fil(176, 34, 44, 1.4), Fil(255, 106, 43, 1.6), Fil(255, 208, 100, 2.4));
+            var paint = FilamentPainting.Paint(MakeArt.File(art, "moon.png", MakeArt.Moon), new FilamentPainting.Spec(100, 0.6, 0.2, [dark, red, ember, gold]));
+            (double, double, double)[] look = [(0.08, 0.10, 0.15), (0.69, 0.13, 0.17), Orange, (1.0, 0.82, 0.39)];
+            return Scene(paint.Parts.Select(p => new Part(Stood(p.Mesh), look[p.Filament - 1])).ToList(), -16, 14);
+        });
+        foreach (var (backlit, ex) in new[] { (false, false), (true, false), (false, true), (true, true) })
+            Draw((ex ? "ex-" : "") + (backlit ? "colorlitho" : "colorphoto"), () =>
             {
                 // The face is painted with the colors its layers work out to (ColorPhoto.Looks, from the real model's layers).
-                var photo = backlit ? MakeArt.File(art, "smithy.png", MakeArt.Smithy) : MakeArt.File(art, "balloons.png", MakeArt.Balloons);
+                var photo = ex ? backlit ? MakeArt.File(art, "balloons.png", MakeArt.Balloons) : MakeArt.File(art, "volcano.png", MakeArt.Volcano) : backlit ? MakeArt.File(art, "smithy.png", MakeArt.Smithy) : MakeArt.File(art, "balloons.png", MakeArt.Balloons);
                 var spec = new ColorPhoto.Spec(100, 0, 0.08, backlit ? 0.8 : 0.48, cmy, Fil(245, 245, 240, backlit ? 0.8 : 1), backlit, backlit ? 0.6 : 0.8, backlit ? 2.4 : 0.8, false);
                 var (parts, plan) = ColorPhoto.Build(photo, spec);
                 var look = ColorPhoto.Looks(plan, spec);
@@ -333,12 +501,46 @@ public class MakePictures
             var loose = solids.MaxBy(m => { var v = m.Faces.SelectMany(q => q).ToList(); return v.Average(p => p.X) - v.Average(p => p.Y); });
             return Scene(solids.Select(m => m == loose ? new Part(At(m, 13, -9), White, Paint: Face(13, -9)) : new Part(m, White, Paint: Face(0, 0))).ToList(), -10, 56);
         });
+        Draw("ex-puzzle", () =>
+        {
+            var inks = new ColorPhoto.Spec(100, 0, 0.08, 0.48, cmy, Fil(245, 245, 240, 1), false, 0.8, 0.8, false);
+            var photo = MakeArt.File(art, "balloons.png", MakeArt.Balloons);
+            var (pieces, cut) = PhotoPuzzle.Build(new(photo, 0, 100, 12, PhotoPuzzle.Kind.Color, 4, inks, Tray: false));
+            var look = ColorPhoto.Looks(ColorPhoto.Work(photo, inks with { WhiteMin = 2.56, WhiteMax = 2.56 }), inks);
+            var top = pieces.SelectMany(p => p.Mesh.Faces).SelectMany(v => v).Max(v => v.Z);
+            // The corner piece at the front lies beside the rest, not pushed in yet.
+            Func<double, double, double, (double, double, double)?> Face(double dx, double dy) => (x, y, z) =>
+            {
+                if (z < top - 0.05) return null;
+                var i = (Math.Clamp((int)((cut.Deep - y + dy) / cut.Deep * look.Height), 0, look.Height - 1) * look.Width + Math.Clamp((int)((x - dx) / cut.Wide * look.Width), 0, look.Width - 1)) * 4;
+                return (look.Rgba[i] / 255.0, look.Rgba[i + 1] / 255.0, look.Rgba[i + 2] / 255.0);
+            };
+            // The white pieces are all the plastic there is; the inks only color what is inside them.
+            var solids = Solids(pieces.First(p => !p.Paints).Mesh);
+            var loose = solids.MaxBy(m => { var v = m.Faces.SelectMany(q => q).ToList(); return v.Average(p => p.X) - v.Average(p => p.Y); });
+            return Scene(solids.Select(m => m == loose ? new Part(At(m, 13, -9), White, Paint: Face(13, -9)) : new Part(m, White, Paint: Face(0, 0))).ToList(), -10, 56);
+        });
         // Light from behind: what comes through falls off with the thickness, as it does in the print.
         Draw("light", () => Scene([new(Lithophane.Make(MakeArt.File(art, "moon.png", MakeArt.Moon), 120, 0.8, 3, true)[0].Mesh, White, Glow: t => 1.5 * Math.Exp(-1.35 * (t - 0.8)))], -16, 8, thick: 3));
+        Draw("ex-light", () => Scene([new(Lithophane.Make(MakeArt.File(art, "smithy.png", MakeArt.Smithy), 120, 0.8, 3, true)[0].Mesh, White, Glow: t => 1.5 * Math.Exp(-1.35 * (t - 0.8)))], -16, 8, thick: 3));
         Draw("photowall", () =>
         {
             // Six tiles from the front, one not pushed in yet.
             var img = NewToolsTests.Draw(720, 480, dc => { dc.PushTransform(new ScaleTransform(0.5625, 0.5625)); dc.PushTransform(new TranslateTransform(0, -60)); MakeArt.AnvilSun(dc); });
+            (byte R, byte G, byte B)[] inks = [(255, 208, 100), (20, 25, 38), (255, 106, 43), (190, 36, 46)];
+            var wall = new PhotoWall.Spec(60, 3, 2, 2.6, inks.Select(c => System.Windows.Media.Color.FromRgb(c.R, c.G, c.B)).ToArray());
+            return Scene(PhotoWall.Tiles(PhotoWall.Work(new(img.Bgra, img.Width, img.Height), wall), wall).Select(p =>
+            {
+                int row = p.Name[5] - '1', col = p.Name[7] - '1';
+                double sx = (2 - col) * 72, sy = (1 - row) * 72, off = row == 1 && col == 2 ? 16 : 0;
+                var c = inks[p.Filament - 1];
+                return new Part(Map(p.Mesh, (x, y, z) => (sx - x + col * 60 + off, y - sy - row * 60 - off, 2.4 - z + p.Filament * 0.01)), (c.R / 255.0, c.G / 255.0, c.B / 255.0));
+            }).ToList(), -10, 58);
+        });
+        Draw("ex-photowall", () =>
+        {
+            // Six tiles from the front, one not pushed in yet.
+            var img = NewToolsTests.Draw(720, 480, dc => { dc.PushTransform(new ScaleTransform(0.5625, 0.5625)); dc.PushTransform(new TranslateTransform(0, -60)); MakeArt.Volcano(dc); });
             (byte R, byte G, byte B)[] inks = [(255, 208, 100), (20, 25, 38), (255, 106, 43), (190, 36, 46)];
             var wall = new PhotoWall.Spec(60, 3, 2, 2.6, inks.Select(c => System.Windows.Media.Color.FromRgb(c.R, c.G, c.B)).ToArray());
             return Scene(PhotoWall.Tiles(PhotoWall.Work(new(img.Bgra, img.Width, img.Height), wall), wall).Select(p =>

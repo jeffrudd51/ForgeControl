@@ -1,56 +1,78 @@
+using System.Windows;
 using System.Windows.Controls;
 using ForgeControl.Services;
 
 namespace ForgeControl.Views.Makers;
 
-/// <summary>Name plate: raised words on a plate, with a picture beside them if you like, in one to four colors.</summary>
+/// <summary>Name plate: words on a beveled plate with a frame, a background and bolts, for a door, a wall or a desk.</summary>
 public sealed class NamePlateMaker : SignMaker
 {
-    readonly TextBox _line1 = null!, _line2 = null!;
-    readonly ComboBox _font = null!, _shape = null!, _back = null!;
-    readonly CheckBox _border = null!, _picture = null!;
+    readonly TextBox _line1, _line2;
+    readonly ComboBox _font, _shape, _ground, _back, _front, _use;
+    readonly CheckBox _frame, _bolts, _picture;
 
-    public NamePlateMaker(IMakerHost host) : base(host, 1)
+    public NamePlateMaker(IMakerHost host) : base(host, 3)
     {
-        _line1 = TextBox("Your Name");
-        _line2 = TextBox();
+        (_line1, _line2) = (TextBox("Your Name"), TextBox());
         _font = FontBox();
-        _shape = Choose(("Rounded", "rounded"), ("Pill", "pill"), ("Round", "round"), ("Heart", "heart"), ("Follows what's on it", "follow"));
-        _border = Check("Raised border", true);
+        _shape = Choose(("Plate", "bar"), ("Long points", "motel"), ("Round ends", "dogtag"), ("Shield", "shield"), ("Hexagon", "hexagon"), ("Round", "round"), ("Heart", "heart"), ("Follows what's on it", "follow"));
+        _ground = Choose(Keyrings.Backgrounds);
+        _front = Choose(("Raised", "raised"), ("Smooth, level with the plate", "level"));
+        _frame = Check("A frame round the edge", true);
+        _bolts = Check("Bolts in the corners", true);
         _picture = Check("Put a picture on it");
+        _use = Choose(("On a desk, in a stand", "desk"), ("On a door or a wall", "wall"));
         _back = LogoMaker.BackBox(this);
     }
 
     public override string WindowTitle => "Name plate";
     public override string Heading => "Name plate";
-    public override string HeaderNote => "A plate with raised letters, and a logo or a drawing beside them if you like. In one color, or up to four.";
+    public override string HeaderNote => "A beveled plate that stands on a desk in its own stand, or goes on a door or a wall, with a background, a frame and bolts. Three colors give the background its own. Put a logo or a drawing beside the words if you like.";
     protected override bool WithPicture => _picture.IsChecked == true;
+    protected override int Usable => WithPicture ? 4 : 3;
+
+    readonly List<UIElement> _wall = new();
+    bool Straight => SizeOf(_shape) is "bar" or "motel" or "dogtag";
+
+    bool Desk => SizeOf(_use) == "desk";
+
+    // Only a straight bottom stands in a slot.
+    protected override List<GeneratedPart> ToShow(List<GeneratedPart> parts) => Signs.Standing(parts);
 
     public override void AddRows()
     {
+        Row("It goes", _use);
         Row("Line 1", _line1);
         Row("Line 2", _line2);
         FontRow(_font);
-        Num("Letter height", "cap", 10, 4, 40);
+        Num("Letter height", "cap", 14, 5, 50);
         Row("Shape", _shape);
-        Row("", _border);
+        Row("Background", _ground);
+        Row("", _frame);
+        Row("", _bolts);
+        Row("Words", _front);
+        Num("Thickness", "thick", 4, 2.4, 8, 0.2, "0.0");
+        _wall.AddRange([Row("Back", _back), _back]);
         Row("", _picture);
         AddPictureRows(30, 120);
-        Row("Back", _back);
         AddColorRows();
     }
 
-    protected override Signs.Spec Spec() => new(null, N("pic"), _line1.Text, _line2.Text, FontOf(_font), N("cap"), ShapeOf(_shape),
-        ShapeOf(_shape) == "follow" ? 4 : 6, _border.IsChecked == true, Behind: LogoMaker.BackOf(_back));
-
-    protected override Func<Built> Job()
+    public override void OnChanged()
     {
-        // The plain plate: exactly the shape it always was.
-        if (WithPicture || ShapeOf(_shape) != "rounded" || LogoMaker.BackOf(_back) != Signs.Back.Plain) return base.Job();
-        var (a, b, font, cap, border, two) = (_line1.Text.Trim(), _line2.Text.Trim(), FontOf(_font), N("cap"), _border.IsChecked == true, ColorCount > 1);
-        return () => a.Length == 0 && b.Length == 0
-            ? throw new InvalidOperationException("Type the text for the plate.")
-            : new(Generators.NamePlate(a.Length > 0 ? a : b, a.Length > 0 ? b : "", font, cap, border, two), "", Signs.Usual);
+        base.OnChanged();
+        ShowRows([_bolts], SizeOf(_shape) == "bar");
+        ShowRows(_wall, !Desk);
+    }
+
+    protected override Signs.Spec Spec() => new(null, N("pic"), _line1.Text);
+
+    protected override Func<Signs.Spec, Signs.Made> Maker()
+    {
+        var mine = new Keyrings.Spec(_line1.Text, _line2.Text, Font: FontOf(_font), Cap: N("cap"), Shape: SizeOf(_shape), Loop: "none", Background: SizeOf(_ground), Frame: _frame.IsChecked == true,
+            Raised: SizeOf(_front) == "raised", Thick: N("thick"), Bolts: _bolts.IsChecked == true, Behind: Desk ? Signs.Back.Plain : LogoMaker.BackOf(_back), Foot: Desk);
+        if (Desk && !Straight) throw new InvalidOperationException("Only the Plate, Long points and Round ends shapes stand on a desk. Pick one of those, or put it on a door or a wall.");
+        return s => Keyrings.Make(mine with { Colors = s.Colors, Picture = s.Picture, PictureWide = s.PictureWide, PictureOrder = s.Picture is { } p ? Signs.Order(s, p) : null });
     }
 
     public override string TitleFor() =>
