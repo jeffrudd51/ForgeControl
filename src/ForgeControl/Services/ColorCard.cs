@@ -6,7 +6,7 @@ namespace ForgeControl.Services;
 
 /// <summary>
 /// A card that shows what four filaments really do together: steps of cyan, magenta and yellow, their mixes, and steps of
-/// white, on a white plate in a dark blue frame. A photo of it on a table says how each colour looks on white; a photo with
+/// white, on a white plate in a frame of cyan with magenta over it. A photo of it on a table says how each colour looks on white; a photo with
 /// light behind it says how it tints and dims light. <see cref="Read"/> finds the frame in the photo, whichever way it lies.
 /// <para>Every patch is measured against the plain white right beside it, so the lamp's colour, its brightness and light
 /// that falls off to one side cancel out. What is left over is the phone's own tone curve.</para>
@@ -119,7 +119,7 @@ public static class ColorCard
     {
         var pic = Load(photo);
         var to = Find(pic, 900) ?? Find(pic, 2400) ?? throw new UnseenException(Dark(pic) ? TooDark(lit) :
-            "The card's blue frame wasn't found. Take the photo from straight above with the whole card in it" + (lit ? "." : ", on plain white paper."));
+            "The card's colored frame wasn't found. Take the photo from straight above with the whole card in it" + (lit ? "." : ", on plain white paper."));
         double[] Mean(double x, double y, double half)
         {
             // The middle of what is there: a speck or a shine in it doesn't count.
@@ -239,7 +239,12 @@ public static class ColorCard
     {
         var shrink = Math.Max(1, Math.Max(pic.Width, pic.Height) / most);
         int w = (int)(pic.Width / shrink), h = (int)(pic.Height / shrink);
-        foreach (var (red, green) in new[] { (0.25, 0.15), (0.35, 0.25), (0.15, 0.08), (0.05, 0.12) })
+        // Cyan with magenta over it: blue when the magenta lets the cyan through, purple to magenta when it covers it.
+        foreach (var (purple, red, green) in new[]
+                 {
+                     (false, 0.25, 0.15), (false, 0.35, 0.25), (false, 0.15, 0.08), (false, 0.05, 0.12),
+                     (true, 0.5, 0.3), (true, 0.5, 0.2), (true, 0.5, 0.45),
+                 })
         {
             var ink = new bool[w * h];
             for (var y = 0; y < h; y++)
@@ -247,7 +252,8 @@ public static class ColorCard
             {
                 var i = ((int)((y + 0.5) * shrink) * pic.Width + (int)((x + 0.5) * shrink)) * 4;
                 double b = pic.Pixels[i], g = pic.Pixels[i + 1], r = pic.Pixels[i + 2];
-                ink[y * w + x] = b > 24 && (b - r) / b > red && (b - g) / b > green;
+                var top = Math.Max(r, b);
+                ink[y * w + x] = purple ? top > 24 && (top - g) / top > green && b > top * red : b > 24 && (b - r) / b > red && (b - g) / b > green;
             }
             foreach (var blob in Blobs(ink, w, h).Take(6))
             {

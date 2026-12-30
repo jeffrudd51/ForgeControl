@@ -13,22 +13,25 @@ public class ColorCardTests
     static readonly double[][] TrueEnd = [[0.02, 0.45, 0.72], [0.70, 0.08, 0.38], [0.95, 0.80, 0.06]];
     static readonly double[][] LitLog = [[-3.4, -0.8, -0.3], [-0.6, -3.9, -1.5], [-0.1, -0.4, -4.4]];
     const double LitWhite = 0.9;
+    // As a real card measured: a magenta that hides the cyan under it, so the frame isn't blue any more.
+    static readonly double[][] StrongLog = [[-15.4, -8.4, -5.0], [-4.0, -11.3, -8.1], [-6.1, -5.0, -30]];
+    static readonly double[][] StrongEnd = [[0.08, 0.66, 0.81], [0.95, 0.32, 0.52], [1.00, 0.91, 0.47]];
 
-    static double[] Patch(ColorCard.Cell cell, bool lit) => [.. Enumerable.Range(0, 3).Select(c =>
+    static double[] Patch(ColorCard.Cell cell, bool lit, bool strong = false) => [.. Enumerable.Range(0, 3).Select(c =>
     {
         if (cell.White > 0) return lit ? Math.Exp(-cell.White / LitWhite / 2.2) : 1;
         var v = 1.0;
         for (var k = 0; k < 3; k++)
         {
             var mm = cell.Of(k) * ColorCard.Layer;
-            var end = lit ? 0 : TrueEnd[k][c];
-            if (mm > 0) v = end + (v - end) * Math.Exp((lit ? LitLog : TrueLog)[k][c] * mm);
+            var end = lit ? 0 : (strong ? StrongEnd : TrueEnd)[k][c];
+            if (mm > 0) v = end + (v - end) * Math.Exp((lit ? LitLog : strong ? StrongLog : TrueLog)[k][c] * mm);
         }
         return v;
     })];
 
     /// <summary>What is on the card at a spot, taken from the parts that print, against the white.</summary>
-    internal static Func<double, double, double[]> CardFrom(bool lit)
+    internal static Func<double, double, double[]> CardFrom(bool lit, bool strong = false)
     {
         var parts = ColorCard.Make();
         // The boxes of each color, back from their triangles: 12 to a box.
@@ -42,15 +45,15 @@ public class ColorCardTests
             foreach (var b in boxes)
                 if (px >= b.X0 && px < b.X1 && py >= b.Y0 && py < b.Y1)
                     if (b.Filament == 1) white = b.Z; else n[b.Filament - 1] = (int)Math.Round(b.Z / ColorCard.Layer);
-            return Patch(new(n[1], n[2], n[3], white), lit);
+            return Patch(new(n[1], n[2], n[3], white), lit, strong);
         };
     }
 
     /// <summary>A photo of the card: turned, seen at a slant, in warm light that falls off to one side, with grain.</summary>
-    static string Photo(string dir, bool lit, double degrees, double slant = 0.0006, double bright = 0.75, double size = 6.2)
+    static string Photo(string dir, bool lit, double degrees, double slant = 0.0006, double bright = 0.75, double size = 6.2, bool strong = false)
     {
         const int w = 1200, h = 1000;
-        var card = CardFrom(lit);
+        var card = CardFrom(lit, strong);
         var px = new byte[w * h * 4];
         var (cos, sin) = (Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
         double[] warm = [1, 0.93, 0.80];
@@ -104,6 +107,44 @@ public class ColorCardTests
             Assert.Equal([0x89, 0x50, 0x4E, 0x47], ColorCard.Picture(r).Take(4));
         }
         finally { if (Environment.GetEnvironmentVariable("CARD_KEEP") is { Length: > 0 } keep) foreach (var f in Directory.GetFiles(dir)) File.Copy(f, Path.Combine(keep, Path.GetFileName(f)), true); Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(180)]
+    [InlineData(-52)]
+    public void A_card_whose_magenta_hides_the_cyan_is_found_too(double degrees)
+    {
+        var dir = Dir();
+        try
+        {
+            var r = ColorCard.Read(Photo(dir, false, degrees, strong: true), false);
+            Assert.True(r.Off < 0.03, $"off by {r.Off:0.000}");
+            for (var i = 0; i < ColorCard.Cells.Count; i++)
+            {
+                var want = Patch(ColorCard.Cells[i], false, true);
+                for (var c = 0; c < 3; c++) Assert.True(Math.Abs(r.Seen[i].Worked[c] - want[c]) < 0.06, $"patch {i}, channel {c}: {r.Seen[i].Worked[c]:0.00}, was {want[c]:0.00}");
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>CARD_READ=folder: reads the photos of a real card in it and saves what was found beside them.</summary>
+    [Fact]
+    public void Read_real_photos()
+    {
+        if (Environment.GetEnvironmentVariable("CARD_READ") is not { Length: > 0 } folder) return;
+        var said = new List<string>();
+        foreach (var f in Directory.GetFiles(folder, "card-*.jpg"))
+            try
+            {
+                var r = ColorCard.Read(f, false);
+                File.WriteAllBytes(Path.ChangeExtension(f, ".found.png"), ColorCard.Picture(r));
+                string All(double[][] v) => string.Join(" | ", v.Select(x => string.Join(" ", x.Select(n => n.ToString("0.00")))));
+                said.Add($"{Path.GetFileName(f)}: off {r.Off:0.000}\n  log {All(r.Log)}\n  end {All(r.Floor)}\n" + string.Join("\n", ColorCard.Cells.Select((c, i) => $"   {c.C} {c.M} {c.Y} {c.White}: {All([r.Seen[i].Photo, r.Seen[i].Worked])}")));
+            }
+            catch (Exception e) { said.Add($"{Path.GetFileName(f)}: {e.Message}"); }
+        File.WriteAllLines(Path.Combine(folder, "found.txt"), said);
     }
 
     [Fact]

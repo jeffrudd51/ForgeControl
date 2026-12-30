@@ -3,6 +3,18 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.99: Full Spectrum
+
+### Highlights
+
+- **Full spectrum colors that print.** With Mixed color sublayer on, no slice of color gets thinner than the size you
+  choose, 0.04 mm to start with. Uneven mixes and gradients keep their color, with fewer filament changes. In the slicer,
+  under Quality, Layer height.
+
+### Changes and fixes
+
+- **Fixed:** The Color card is read whichever magenta you print it with, from a photo or with the printer's camera.
+
 ## 0.1.0-alpha.98: Load It and Go
 
 ### Highlights
