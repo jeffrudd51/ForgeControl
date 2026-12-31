@@ -832,10 +832,13 @@ public static class ProjectConverter
 
     // ---- the prime tower -------------------------------------------------------------------------
 
-    /// <summary>The plate (1-based) the slicer refused because its prime tower runs into a model, from its log; else null.</summary>
+    /// <summary>The plate (1-based) the slicer refused because its prime tower runs into a model or off the bed, from its log; else null.</summary>
     internal static int? TowerConflictPlate(string work)
     {
         var tail = ReadLogTail(work);
+        // With thin layers the tower grows after the slicer has given it its place.
+        if (tail.Any(l => l.Contains("wipe tower footprint", StringComparison.OrdinalIgnoreCase) && l.Contains("leaves printable", StringComparison.OrdinalIgnoreCase)))
+            return tail.Select(l => Regex.Match(l, @"error for partplate (\d+)")).LastOrDefault(x => x.Success) is { } off ? int.Parse(off.Groups[1].Value) : 1;
         if (!tail.Any(l => l.Contains("conflicts found between WipeTower", StringComparison.OrdinalIgnoreCase))) return null;
         var m = tail.Select(l => Regex.Match(l, @"plate (\d+): found slicing result conflict")).LastOrDefault(x => x.Success);
         return m != null ? int.Parse(m.Groups[1].Value) : null;
@@ -862,6 +865,7 @@ public static class ProjectConverter
         var brim = Num("prime_tower_brim_width", 3);
         var w = Num("prime_tower_width", 35) + 2 * brim;
         var d = Math.Max(w, 40 + 20 * attempt) + 2 * brim;   // its depth depends on how much it purges: allow more each time
+        if (S(cfg["wipe_tower_wall_type"]) == "rib") w = Math.Max(w, d);   // one with ribs comes out about square
         const double gap = 6, edge = 1;
         var xs = Arr(cfg["wipe_tower_x"]);
         var ys = Arr(cfg["wipe_tower_y"]);

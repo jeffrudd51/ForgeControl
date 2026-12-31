@@ -83,10 +83,10 @@ public static class ColorCard
     public sealed record Reading(double[][] Log, double[][] Floor, double WhiteLit, double Off, IReadOnlyList<(double[] Photo, double[] Worked)> Seen);
 
     const double Gamma = 2.2;
-    static readonly double[] Linear = [.. Enumerable.Range(0, 256).Select(v => v / 255.0).Select(v => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4))];
+    internal static readonly double[] Linear = [.. Enumerable.Range(0, 256).Select(v => v / 255.0).Select(v => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4))];
 
     /// <summary>The photo, in the usual screen colours: a phone may save it in its own, wider ones.</summary>
-    static Lithophane.Picture Load(string photo)
+    internal static Lithophane.Picture Load(string photo)
     {
         if (!File.Exists(photo)) throw new InvalidOperationException($"There's no picture at {photo}.");
         try
@@ -120,20 +120,7 @@ public static class ColorCard
         var pic = Load(photo);
         var to = Find(pic, 900) ?? Find(pic, 2400) ?? throw new UnseenException(Dark(pic) ? TooDark(lit) :
             "The card's colored frame wasn't found. Take the photo from straight above with the whole card in it" + (lit ? "." : ", on plain white paper."));
-        double[] Mean(double x, double y, double half)
-        {
-            // The middle of what is there: a speck or a shine in it doesn't count.
-            const int n = 9;
-            var all = Enumerable.Range(0, 3).Select(_ => new List<double>(n * n)).ToArray();
-            for (var i = 0; i < n; i++)
-            for (var j = 0; j < n; j++)
-            {
-                var (px, py) = to(x + half * (2.0 * i / (n - 1) - 1), y + half * (2.0 * j / (n - 1) - 1));
-                var at = (Math.Clamp((int)Math.Round(py), 0, pic.Height - 1) * pic.Width + Math.Clamp((int)Math.Round(px), 0, pic.Width - 1)) * 4;
-                for (var c = 0; c < 3; c++) all[c].Add(Linear[pic.Pixels[at + 2 - c]]);
-            }
-            return [.. all.Select(v => { v.Sort(); return v.Skip(v.Count / 4).Take(v.Count / 2).Average(); })];
-        }
+        double[] Mean(double x, double y, double half) => MeanAt(pic, to, x, y, half, half);
         var seen = new List<double[]>();
         var whites = new List<double[]>();
         for (var i = 0; i < Cells.Count; i++)
@@ -146,7 +133,7 @@ public static class ColorCard
             seen.Add([.. Enumerable.Range(0, 3).Select(c => Math.Pow(Math.Clamp(here[c] / Math.Max(white[c], 1e-4), 0, 1.2), 1 / Gamma))]);
         }
         var bright = whites.Select(w => w.Max()).Order().ElementAt(whites.Count / 2);
-        if (bright > Linear[252]) throw new InvalidOperationException("The photo is too bright: the white is washed out. Tap the white on the phone's screen, slide the brightness down and take it again.");
+        if (bright > Linear[252]) throw new InvalidOperationException(TooBright);
         if (bright < Linear[70]) throw new InvalidOperationException(TooDark(lit));
 
         var log = Enumerable.Range(0, 3).Select(_ => new double[3]).ToArray();
@@ -186,10 +173,26 @@ public static class ColorCard
         return new(log, floor, whiteLit, off, pairs);
     }
 
-    static string TooDark(bool lit) => "The photo is too dark to read. Use more light" + (lit ? " behind the card." : ".");
+    /// <summary>The light around a spot on the card, per channel: the middle of what is there, so a speck or a shine doesn't count.</summary>
+    internal static double[] MeanAt(Lithophane.Picture pic, Func<double, double, (double X, double Y)> to, double x, double y, double halfX, double halfY)
+    {
+        const int n = 9;
+        var all = Enumerable.Range(0, 3).Select(_ => new List<double>(n * n)).ToArray();
+        for (var i = 0; i < n; i++)
+        for (var j = 0; j < n; j++)
+        {
+            var (px, py) = to(x + halfX * (2.0 * i / (n - 1) - 1), y + halfY * (2.0 * j / (n - 1) - 1));
+            var at = (Math.Clamp((int)Math.Round(py), 0, pic.Height - 1) * pic.Width + Math.Clamp((int)Math.Round(px), 0, pic.Width - 1)) * 4;
+            for (var c = 0; c < 3; c++) all[c].Add(Linear[pic.Pixels[at + 2 - c]]);
+        }
+        return [.. all.Select(v => { v.Sort(); return v.Skip(v.Count / 4).Take(v.Count / 2).Average(); })];
+    }
+
+    internal const string TooBright = "The photo is too bright: the white is washed out. Tap the white on the phone's screen, slide the brightness down and take it again.";
+    internal static string TooDark(bool lit) => "The photo is too dark to read. Use more light" + (lit ? " behind the card." : ".");
 
     /// <summary>Even the lightest twentieth of the photo is dark.</summary>
-    static bool Dark(Lithophane.Picture pic)
+    internal static bool Dark(Lithophane.Picture pic)
     {
         var some = Enumerable.Range(0, pic.Width * pic.Height / 7).Select(i => pic.Pixels[i * 28 + 1]).Order().ToList();
         return some.Count > 0 && some[some.Count * 19 / 20] < 70;
@@ -235,7 +238,31 @@ public static class ColorCard
     // ---- finding the frame -----------------------------------------------------------------------------------------
 
     /// <summary>From mm on the card (from its top left, down) to the photo's pixels, or null when there's no card in it. Looked for at up to <paramref name="most"/> pixels: a small card needs more.</summary>
-    static Func<double, double, (double X, double Y)>? Find(Lithophane.Picture pic, double most)
+    static Func<double, double, (double X, double Y)>? Find(Lithophane.Picture pic, double most) => Find(pic, most, Wide, High, 0.12, Fits);
+
+    /// <summary>The card's own frame: cyan and magenta all round, a white window in its top, plain white just inside.</summary>
+    static bool Fits(Func<double, double, bool> ink)
+    {
+        int on = 0, all = 0;
+        for (var i = 1; i < 40; i++)
+        {
+            double x = Wide * i / 40, y = High * i / 40;
+            foreach (var (a, b) in new[] { (x, High - Edge / 2), (Edge / 2, y), (Wide - Edge / 2, y), (x, Edge / 2) })
+            {
+                if (b == Edge / 2 && a > WinX - 1.5 && a < WinX + WinW + 1.5) continue;
+                all++;
+                if (ink(a, b)) on++;
+            }
+        }
+        var white = Enumerable.Range(0, 5).Count(i => !ink(WinX + WinW * (0.2 + 0.15 * i), Edge / 2));
+        // Just inside the frame it is plain white all round.
+        var inside = Enumerable.Range(1, 19).Count(i => !ink(Wide * i / 20, Edge + 2.2) || !ink(Wide * i / 20, High - Edge - 2.2));
+        return on >= all * 0.88 && white >= 4 && inside >= 17;
+    }
+
+    /// <summary>The same for a card of any size in a frame of cyan or cyan and magenta: <paramref name="fits"/> says from where there is ink whether this is it, the right way up.</summary>
+    /// <param name="least">The frame's short side, as a share of the photo's.</param>
+    internal static Func<double, double, (double X, double Y)>? Find(Lithophane.Picture pic, double most, double wide, double high, double least, Func<Func<double, double, bool>, bool> fits)
     {
         var shrink = Math.Max(1, Math.Max(pic.Width, pic.Height) / most);
         int w = (int)(pic.Width / shrink), h = (int)(pic.Height / shrink);
@@ -255,34 +282,20 @@ public static class ColorCard
                 var top = Math.Max(r, b);
                 ink[y * w + x] = purple ? top > 24 && (top - g) / top > green && b > top * red : b > 24 && (b - r) / b > red && (b - g) / b > green;
             }
-            foreach (var blob in Blobs(ink, w, h).Take(6))
+            foreach (var blob in Blobs(ink, w, h, least).Take(6))
             {
                 // Cut off by the photo's edge, its corners aren't there to go by.
-                if (blob.Any(p => p.X == 0 || p.Y == 0 || p.X == w - 1 || p.Y == h - 1) || Corners(blob) is not { } q) continue;
+                if (blob.Any(p => p.X == 0 || p.Y == 0 || p.X == w - 1 || p.Y == h - 1) || Corners(blob, wide / high) is not { } q) continue;
                 for (var turn = 0; turn < 4; turn++)
                 {
-                    var map = Square([.. Enumerable.Range(0, 4).Select(i => q[(i + turn) % 4])]);
+                    var map = Square([.. Enumerable.Range(0, 4).Select(i => q[(i + turn) % 4])], wide, high);
                     bool Ink(double x, double y)
                     {
                         var (px, py) = map(x, y);
                         int a = (int)Math.Round(px), b = (int)Math.Round(py);
                         return a >= 0 && b >= 0 && a < w && b < h && ink[b * w + a];
                     }
-                    int on = 0, all = 0;
-                    for (var i = 1; i < 40; i++)
-                    {
-                        double x = Wide * i / 40, y = High * i / 40;
-                        foreach (var (a, b) in new[] { (x, High - Edge / 2), (Edge / 2, y), (Wide - Edge / 2, y), (x, Edge / 2) })
-                        {
-                            if (b == Edge / 2 && a > WinX - 1.5 && a < WinX + WinW + 1.5) continue;
-                            all++;
-                            if (Ink(a, b)) on++;
-                        }
-                    }
-                    var white = Enumerable.Range(0, 5).Count(i => !Ink(WinX + WinW * (0.2 + 0.15 * i), Edge / 2));
-                    // Just inside the frame it is plain white all round.
-                    var inside = Enumerable.Range(1, 19).Count(i => !Ink(Wide * i / 20, Edge + 2.2) || !Ink(Wide * i / 20, High - Edge - 2.2));
-                    if (on < all * 0.88 || white < 4 || inside < 17) continue;
+                    if (!fits(Ink)) continue;
                     return (x, y) => { var (px, py) = map(x, y); return ((px + 0.5) * shrink - 0.5, (py + 0.5) * shrink - 0.5); };
                 }
             }
@@ -291,7 +304,7 @@ public static class ColorCard
     }
 
     /// <summary>The joined-up patches of a mask, the widest-spread first.</summary>
-    static IEnumerable<List<(int X, int Y)>> Blobs(bool[] ink, int w, int h)
+    static IEnumerable<List<(int X, int Y)>> Blobs(bool[] ink, int w, int h, double least)
     {
         var seen = new bool[ink.Length];
         var made = new List<(List<(int X, int Y)> P, int Size)>();
@@ -317,13 +330,13 @@ public static class ColorCard
                 }
             }
             var size = Math.Min(p.Max(q => q.X) - p.Min(q => q.X), p.Max(q => q.Y) - p.Min(q => q.Y));
-            if (size > Math.Min(w, h) * 0.12) made.Add((p, size));
+            if (size > Math.Min(w, h) * least) made.Add((p, size));
         }
         return made.OrderByDescending(m => m.Size).Select(m => m.P);
     }
 
     /// <summary>The four corners of a patch that is a square seen from any side, clockwise in the photo.</summary>
-    static List<(double X, double Y)>? Corners(List<(int X, int Y)> blob)
+    static List<(double X, double Y)>? Corners(List<(int X, int Y)> blob, double aspect)
     {
         // Only the ends of each row can be corners.
         var p = blob.GroupBy(q => q.Y).SelectMany(g => new[] { (X: (double)g.Min(q => q.X), Y: (double)g.Key), (X: (double)g.Max(q => q.X), Y: (double)g.Key) }).Distinct().ToList();
@@ -337,19 +350,75 @@ public static class ColorCard
         if (Side(b) >= 0 || Side(d) <= 0) return null;
         // From corner to corner the biggest area wins: each in turn moves to where it adds the most.
         var made = new[] { a, b, c, d };
+        if (aspect > 3)
+        {
+            // A long strip: from its longest direction, the points furthest out along it and across it.
+            double xx = p.Sum(q => (q.X - mid.X) * (q.X - mid.X)), yy = p.Sum(q => (q.Y - mid.Y) * (q.Y - mid.Y)), xy = p.Sum(q => (q.X - mid.X) * (q.Y - mid.Y));
+            var turn = Math.Atan2(2 * xy, xx - yy) / 2;
+            var (cos, sin) = (Math.Cos(turn), Math.Sin(turn));
+            (double X, double Y) Out(int along, int across) => p.MaxBy(q => along * ((q.X - mid.X) * cos + (q.Y - mid.Y) * sin) + across * aspect * ((q.Y - mid.Y) * cos - (q.X - mid.X) * sin));
+            made = [Out(-1, -1), Out(1, -1), Out(1, 1), Out(-1, 1)];
+        }
         for (var round = 0; round < 4; round++)
         for (var i = 0; i < 4; i++)
         {
             var (l, n) = (made[(i + 3) % 4], made[(i + 1) % 4]);
             made[i] = p.MaxBy(q => (n.X - l.X) * (l.Y - q.Y) - (n.Y - l.Y) * (l.X - q.X));
         }
-        return [.. made];
+        return aspect > 3 ? Edges(blob, made) : [.. made];
+    }
+
+    /// <summary>
+    /// The corners again, where straight lines along the four whole edges meet: on a long strip a corner that is a little
+    /// off along the edge would skew all of it. A gap in an edge doesn't count.
+    /// </summary>
+    static List<(double X, double Y)>? Edges(List<(int X, int Y)> blob, (double X, double Y)[] q)
+    {
+        var lines = new (double X, double Y, double Dx, double Dy)[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var ((ax, ay), (bx, by)) = (q[i], q[(i + 1) % 4]);
+            var length = Math.Sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+            if (length < 8) return null;
+            double tx = (bx - ax) / length, ty = (by - ay) / length;
+            // Clockwise in the photo, so outward is to the left of the way along.
+            var bins = (int)Math.Min(120, length / 2);
+            var most = new double[bins];
+            Array.Fill(most, double.MinValue);
+            foreach (var (x, y) in blob)
+            {
+                double s = ((x - ax) * tx + (y - ay) * ty) / length, o = (x - ax) * ty - (y - ay) * tx;
+                if (s is > 0.06 and < 0.94) { var k = (int)(s * bins); most[k] = Math.Max(most[k], o); }
+            }
+            var at = Enumerable.Range(0, bins).Where(k => most[k] > double.MinValue).Select(k => (S: (k + 0.5) / bins * length, O: most[k])).ToList();
+            double m = 0, c = 0;
+            for (var pass = 0; pass < 4; pass++)
+            {
+                if (at.Count < 4) return null;
+                double s = at.Average(v => v.S), o = at.Average(v => v.O), ss = at.Sum(v => (v.S - s) * (v.S - s));
+                m = ss < 1e-9 ? 0 : at.Sum(v => (v.S - s) * (v.O - o)) / ss;
+                c = o - m * s;
+                var off = at.Select(v => Math.Abs(v.O - c - m * v.S)).Order().ElementAt(at.Count / 2);
+                at = at.Where(v => Math.Abs(v.O - c - m * v.S) <= Math.Max(1, off * 2.5)).ToList();
+            }
+            lines[i] = (ax + c * ty, ay - c * tx, tx + m * ty, ty - m * tx);
+        }
+        var made = new List<(double X, double Y)>();
+        for (var i = 0; i < 4; i++)
+        {
+            var (l, n) = (lines[(i + 3) % 4], lines[i]);
+            var cross = l.Dx * n.Dy - l.Dy * n.Dx;
+            if (Math.Abs(cross) < 0.2) return null;
+            var t = ((n.X - l.X) * n.Dy - (n.Y - l.Y) * n.Dx) / cross;
+            made.Add((l.X + l.Dx * t, l.Y + l.Dy * t));
+        }
+        return made;
     }
 
     /// <summary>The view of the card whose corners (top left, top right, bottom right, bottom left) are at these pixels.</summary>
-    static Func<double, double, (double X, double Y)> Square((double X, double Y)[] q)
+    static Func<double, double, (double X, double Y)> Square((double X, double Y)[] q, double wide, double high)
     {
-        (double X, double Y)[] from = [(0, 0), (Wide, 0), (Wide, High), (0, High)];
+        (double X, double Y)[] from = [(0, 0), (wide, 0), (wide, high), (0, high)];
         var m = new double[8, 9];
         for (var i = 0; i < 4; i++)
         {

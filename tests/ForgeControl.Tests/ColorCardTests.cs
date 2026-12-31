@@ -6,6 +6,7 @@ using Xunit;
 namespace ForgeControl.Tests;
 
 /// <summary>The color card: a photo made from known filaments must give those filaments back.</summary>
+[Collection("color card")]   // the kept colors are one file
 public class ColorCardTests
 {
     // Per mm, red green blue. On white: in and out again, ending at the filament's own color.

@@ -18,38 +18,61 @@ public sealed class ColorCardMaker : Maker
     static readonly Color[] Ideal = { Color.FromRgb(0xF4, 0xF4, 0xF0), Color.FromRgb(0x00, 0xA8, 0xE0), Color.FromRgb(0xE0, 0x1E, 0x8C), Color.FromRgb(0xF8, 0xE0, 0x10) };
 
     readonly FilamentRows _fils;
-    readonly TextBlock _table = new(), _light = new();
+    readonly TextBlock _table = new(), _light = new(), _one = new(), _other = new();
+    readonly ComboBox _card;
+    readonly List<UIElement> _thinRows = new(), _blendRows = new();
+    readonly Dictionary<bool, BlendCard.Side> _sides = new();
     readonly Button _look = new() { Content = "Read it with the printer's camera", HorizontalAlignment = HorizontalAlignment.Left };
     TextBlock? _lookLabel;
     byte[]? _found;
     string _foundNote = "";
 
-    public ColorCardMaker(IMakerHost host) : base(host) => _fils = new FilamentRows(host, () => { _found = null; Changed(); });
+    public ColorCardMaker(IMakerHost host) : base(host)
+    {
+        _fils = new FilamentRows(host, () => { _found = null; _sides.Clear(); Changed(); });
+        _card = Choose(("Blends: mixed colors in the slicer", "blends"), ("Thin layers: photos and lithophanes", "thin"));
+        _card.SelectionChanged += (_, _) => { _found = null; ShowPicked(); };
+    }
+
+    bool Blends => ShapeOf(_card) == "blends";
 
     public override string WindowTitle => "Color calibration";
     public override string Heading => WindowTitle;
     public override string HeaderNote =>
-        "Shows ForgeControl what your white, cyan, magenta and yellow really look like together, so color photos, puzzles and " +
-        "lithophanes come out right. Print the card, then choose a photo of it here, or read it on the plate if the printer has a USB camera above it. Each roll keeps its own colors.";
+        "Shows ForgeControl what your white, cyan, magenta and yellow really look like together. The blend card is for mixed colors in the slicer, " +
+        "the thin layer card for color photos, puzzles and lithophanes. Print one, then choose a photo of it here. Each roll keeps its own colors.";
     public override bool OwnsHeads => true;
     public override string MakeButtonText => "Make the card";
 
     public override void AddRows()
     {
+        Row("Card", _card);
         for (var i = 0; i < 4; i++) _fils.Add(Names[i], Ideal[i], Row);
         _look.Click += (_, _) => Look();
         _lookLabel = Row("Card still on the plate", _look);
-        Row("Photo on white paper", FileRow(_table, "For color photos and puzzles", () => Pick(false)));
-        Row("Photo lit from behind", FileRow(_light, "For color lithophanes", () => Pick(true)));
+        void Add(List<UIElement> rows, string label, FrameworkElement control) => rows.AddRange([Row(label, control), control]);
+        Add(_thinRows, "Photo on white paper", FileRow(_table, "For color photos and puzzles", () => Pick(false)));
+        Add(_thinRows, "Photo lit from behind", FileRow(_light, "For color lithophanes", () => Pick(true)));
+        Add(_blendRows, "Photo of one side", FileRow(_one, "Lying on white paper", () => PickSide(_one)));
+        Add(_blendRows, "Photo of the other side", FileRow(_other, "Turned over", () => PickSide(_other)));
+        ShowPicked();
+    }
+
+    public override void ShowPicked()
+    {
+        foreach (var e in _thinRows) e.Visibility = Blends ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var e in _blendRows) e.Visibility = Blends ? Visibility.Visible : Visibility.Collapsed;
+        // Only a printer with a camera looking down at its plate can read the card itself, and only the one that lies flat.
+        _look.Visibility = !Blends && Host.Printer?.HasUsbCamera == true ? Visibility.Visible : Visibility.Collapsed;
+        if (_lookLabel != null) _lookLabel.Visibility = _look.Visibility;
     }
 
     public override void AfterHeads()
     {
         _fils.AfterHeads(4);
-        // Only a printer with a camera looking down at its plate can read the card itself.
-        _look.Visibility = Host.Printer?.HasUsbCamera == true ? Visibility.Visible : Visibility.Collapsed;
-        if (_lookLabel != null) _lookLabel.Visibility = _look.Visibility;
+        ShowPicked();
         _found = null;
+        _sides.Clear();
         Changed();
     }
 
@@ -62,6 +85,38 @@ public sealed class ColorCardMaker : Maker
         name.Text = Path.GetFileName(file);
         name.Foreground = Host.Brush("TextFillColorPrimaryBrush");
     }
+
+    /// <summary>One side of the blend card: kept at once, and with the other side better.</summary>
+    async void PickSide(TextBlock name)
+    {
+        var file = Host.PickFile("One side of the blend card, on white paper", "Pictures|*.jpg;*.jpeg;*.png;*.heic;*.webp;*.bmp|All files|*.*");
+        if (file == null) return;
+        try
+        {
+            var filaments = Filaments();
+            Host.ShowNote("");
+            Host.ShowStatus("Reading the photo…");
+            var side = await Task.Run(() => BlendCard.Read(file));
+            var again = _sides.ContainsKey(side.Front) && _sides.Count == 1 && name.Text != Path.GetFileName(file);
+            _sides[side.Front] = side;
+            var reading = BlendCard.Work([.. _sides.Values]);
+            Services.FilamentColors.Keep(filaments, reading);
+            _found = BlendCard.Picture(reading);
+            _foundNote = "Saved. The slicer shows mixed colors as these filaments print them, and Match a Color picks from them. " + reading.Apart switch
+            {
+                null => again ? "That is the same side again: turn the strip over for the other one." : "Add the other side too: it evens out the colors and checks the toolheads.",
+                > BlendCard.TooFarApart => "The blends differ from one side to the other, so the toolheads look out of line. Run the printer's toolhead offset calibration, then print the strip again.",
+                _ => "Both sides match, so the toolheads are lined up.",
+            };
+            Host.ShowPng(_found, _foundNote);
+            Host.ShowNote("");
+            name.Text = Path.GetFileName(file);
+            name.Foreground = Host.Brush("TextFillColorPrimaryBrush");
+        }
+        catch (Exception ex) { Host.ShowNote(PlainError.Text(ex)); }
+    }
+
+    List<(string Preset, Color Color)> Filaments() => _fils.Slice(_fils.All).Zip(_fils.All, (s, f) => (s.Preset, _fils.ColorOf(f))).ToList();
 
     async void Look()
     {
@@ -76,7 +131,7 @@ public sealed class ColorCardMaker : Maker
     {
         try
         {
-            var filaments = _fils.Slice(_fils.All).Zip(_fils.All, (s, f) => (s.Preset, _fils.ColorOf(f))).ToList();
+            var filaments = Filaments();
             Host.ShowNote("");
             Host.ShowStatus(status);
             var reading = await read();
@@ -95,7 +150,7 @@ public sealed class ColorCardMaker : Maker
     public override IReadOnlyList<(int Head, string Preset)>? SliceFilaments() => _fils.Slice(_fils.All);
     public override IReadOnlyList<Color>? FilamentColors => _fils.All.Select(_fils.ColorOf).ToList();
 
-    public override Action<JsonObject>? ProcessTweak => p =>
+    public override Action<JsonObject>? ProcessTweak => Blends ? BlendCard.Process : p =>
     {
         Generators.Set(p, "layer_height", ColorCard.Layer.ToString("0.###", CultureInfo.InvariantCulture));
         Generators.Set(p, "initial_layer_print_height", Stack.FirstLayer.ToString("0.###", CultureInfo.InvariantCulture));
@@ -104,11 +159,13 @@ public sealed class ColorCardMaker : Maker
         Generators.Set(p, "ironing_type", "no ironing");
     };
 
-    public override Action<string>? AfterJoin => project => Slicer3mf.SetObjectLayerHeight(project, ColorCard.Layer, Stack.FirstLayer);
+    public override Action<string>? AfterJoin => project => Slicer3mf.SetObjectLayerHeight(project, Blends ? BlendCard.Layer : ColorCard.Layer, Stack.FirstLayer);
 
-    public override List<GeneratedPart> Parts() => ColorCard.Make();
-    public override string TitleFor() => "Color card";
-    public override string MakeNote() => $"{ColorCard.Wide:0} × {ColorCard.High:0} mm. On white paper, take the photo from straight above in soft light, no flash. " +
+    public override List<GeneratedPart> Parts() => Blends ? BlendCard.Make() : ColorCard.Make();
+    public override string TitleFor() => Blends ? "Blend card" : "Color card";
+    public override string MakeNote() => Blends
+        ? $"{BlendCard.Wide:0} mm long, {BlendCard.High:0.#} mm tall, printed standing up. Then lay it on white paper and take a photo of each side from straight above, in soft light, no flash."
+        : $"{ColorCard.Wide:0} × {ColorCard.High:0} mm. On white paper, take the photo from straight above in soft light, no flash. " +
                                          "For lithophanes, hold the card against a white screen at full brightness.";
 
     public override void Redraw()

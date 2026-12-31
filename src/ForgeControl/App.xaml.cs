@@ -302,6 +302,8 @@ public partial class App : Application
         // The Queue tab's count: this PC's queue (a client takes the server's from its status).
         Runs.Changed += _ => { if (!Settings.IsClient) SetQueueCount(Runs.TotalWaiting); };
         Calibration.Changed += () => _ = WaitingTests.ShareAsync();   // a paired PC tells the server what it printed or saved
+        FilamentColors.Changed += () => _ = FilamentColors.ShareAsync();
+        FilamentColors.TellSlicer();
         if (!Settings.IsClient) SetQueueCount(Runs.TotalWaiting);
         // Before 0.1.0-alpha.43 the Slicer tab queued a client's plates in its own Library, where nothing shows or starts
         // them. Say so once a start, so they can be added again (they now go to the server).
@@ -598,7 +600,7 @@ public partial class App : Application
         try
         {
             status = await HubClient.StatusAsync();
-            if (LastServerContact == null || _serverDown) _ = WaitingTests.ShareAsync();
+            if (LastServerContact == null || _serverDown) { _ = WaitingTests.ShareAsync(); _ = FilamentColors.ShareAsync(); }
             if (_serverDown) { Services.Log.Info($"Client: {Settings.HubName} reachable again"); _serverDown = false; }
             LastServerContact = DateTime.Now;
             LastServerError = "";

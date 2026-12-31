@@ -134,6 +134,8 @@ public static class HubActions
         }));
         // Printed calibration tests, so a result can be entered on any paired PC.
         app.MapPost("/api/calibration/tests", (List<CalibrationJob> theirs) => Ui(() => { Calibration.Merge(theirs); return Calibration.Shared(); }));
+        // What the color and blend cards measured: every paired PC has all of it.
+        app.MapPost("/api/calibration/colors", (FilamentColors.Shared theirs) => { FilamentColors.Merge(theirs); return Results.Json(FilamentColors.Share()); });
         app.MapGet("/api/care", () => Ui(() => App.Care.View(DateTime.Now)));
         app.MapPost("/api/care/edit", (CareEdit e) => Ui<IResult>(() =>
         {

@@ -622,9 +622,13 @@ public partial class GeneratorWindow : Window, IMakerHost
         Show(Note, text, Colors2.Amber);
     }
 
-    /// <summary>The line under the picture sits in the middle while there is no picture.</summary>
-    void PlaceNote() => PreviewNote.VerticalAlignment =
-        PreviewImage.Source == null && Preview3D.Visibility != Visibility.Visible ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+    /// <summary>The line has its own place under the picture, and sits in the middle while there is no picture.</summary>
+    void PlaceNote()
+    {
+        var empty = PreviewImage.Source == null && Preview3D.Visibility != Visibility.Visible;
+        Grid.SetRow(PreviewNote, empty ? 0 : 1);
+        PreviewNote.VerticalAlignment = empty ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+    }
     void IMakerHost.ShowStatus(string text) => Show(Note, WorkStatus = text, (Brush)FindResource("TextFillColorSecondaryBrush"));
     void IMakerHost.ShowView(FrameworkElement? view)
     {

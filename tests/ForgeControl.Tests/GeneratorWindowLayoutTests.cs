@@ -31,6 +31,47 @@ public class GeneratorWindowLayoutTests
     }
 
     [Fact]
+    public void The_note_never_covers_the_picture()
+    {
+        Exception? failed = null;
+        PrinterCardUiTests.UiHost.Run(() =>
+        {
+            try
+            {
+                double[][] solid = [[1, 1, 1], [0.05, 0.28, 0.72], [0.78, 0.14, 0.25], [0.98, 0.90, 0.20]];
+                var seen = Services.BlendCard.Cells.Select(k => Enumerable.Range(0, 3).Select(c => Math.Pow(solid[k.A][c], k.Thirds / 3.0) * Math.Pow(solid[k.B][c], 1 - k.Thirds / 3.0)).ToArray()).ToList();
+                var pairs = Services.BlendCard.Cells.Where(k => k.A != k.B).Select(k => (k.A, k.B)).Distinct().Select(k => new Services.BlendCard.Pair(k.A, k.B, [0, 0, 0], [0, 0, 0])).ToArray();
+                var card = Services.BlendCard.Picture(new(solid, pairs, 0.01, seen));
+                var window = new GeneratorWindow(GeneratorKind.ColorCard);
+                var content = (FrameworkElement)window.Content;
+                window.Content = null;
+                content.Resources.MergedDictionaries.Add(window.Resources);
+                ((ForgeControl.Views.Makers.IMakerHost)window).ShowPng(card, string.Join(" ", Enumerable.Repeat("Saved. The slicer shows mixed colors as these filaments print them.", 4)));
+                var host = new Border { Background = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)), Child = content };
+                foreach (var (w, h) in new[] { (884.0, 900.0), (1100, 520) })
+                {
+                    Lay(host, w, h);
+                    var image = (FrameworkElement)window.FindName("PreviewImage");
+                    var note = (FrameworkElement)window.FindName("PreviewNote");
+                    Assert.True(image.ActualHeight > 50);
+                    Assert.True(note.ActualHeight > 0);
+                    Assert.True(note.TranslatePoint(new Point(0, 0), host).Y >= image.TranslatePoint(new Point(0, image.ActualHeight), host).Y);
+                    if (Environment.GetEnvironmentVariable("FORGECONTROL_UI_SHOTS") is not { Length: > 0 } folder) continue;
+                    var bmp = new RenderTargetBitmap((int)w, (int)h, 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(host);
+                    var enc = new PngBitmapEncoder();
+                    enc.Frames.Add(BitmapFrame.Create(bmp));
+                    using var s = File.Create(Path.Combine(folder, $"note-{w:0}.png"));
+                    enc.Save(s);
+                }
+                window.Close();
+            }
+            catch (Exception e) { failed = e; }
+        });
+        if (failed != null) throw new XunitException(failed.ToString());
+    }
+
+    [Fact]
     public void No_makes_settings_are_cut_off_and_they_grow_with_the_window()
     {
         var wrong = new List<string>();

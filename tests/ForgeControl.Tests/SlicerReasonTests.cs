@@ -34,6 +34,21 @@ public class SlicerReasonTests
     public void A_prime_tower_conflict_moves_the_tower_instead() =>
         Assert.False(ProjectConverter.NeedsArrange(new[] { "conflicts found between WipeTower and object", "plate 1: found slicing result conflict" }));
 
+    [Theory]
+    [InlineData("wipe tower footprint [9.88554,214.886]-[72.1059,277.106] leaves printable [0.5,1]-[270.5,271]\nfound slicing or export error for partplate 2", 2)]
+    [InlineData("conflicts found between WipeTower and object\nplate 3: found slicing result conflict", 3)]
+    [InlineData("found slicing or export error for partplate 2", null)]
+    public void A_prime_tower_on_the_model_or_off_the_bed_gets_another_place(string log, int? plate)
+    {
+        var work = System.IO.Directory.CreateTempSubdirectory("tower").FullName;
+        try
+        {
+            System.IO.File.WriteAllText(System.IO.Path.Combine(work, "00000.log"), log);
+            Assert.Equal(plate, ProjectConverter.TowerConflictPlate(work));
+        }
+        finally { System.IO.Directory.Delete(work, true); }
+    }
+
     [Fact]
     public void A_log_without_errors_gives_nothing() =>
         Assert.Null(ProjectConverter.SlicerReason(new[] { "cli mode, Forca Slicer 0.1.0-alpha.10", "plate 1 sliced" }));

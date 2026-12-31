@@ -3,6 +3,21 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.100: True Blends
+
+### Highlights
+
+- **Blend card.** Print a small strip, take a photo of each side, and the slicer shows mixed colors the way your own
+  filaments print them. It also tells you when the toolheads are out of line. In Make something, Color calibration.
+- **Match a Color.** Pick any color and the slicer finds the mix of your filaments that comes closest, using your blend
+  card once it's read. In Prepare, beside Add Mixed Filament.
+
+### Changes and fixes
+
+- **Measured once, used everywhere.** Colors read on one PC are shared with your other PCs through the server.
+- **Fixed:** The note in the Make something windows no longer covers the picture.
+- **Fixed:** Tall prints in thin color layers find room on the plate for their prime tower.
+
 ## 0.1.0-alpha.99: Full Spectrum
 
 ### Highlights

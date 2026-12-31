@@ -53,7 +53,7 @@ This folder is the complete source the program is built from, with the changes a
 - forgecontrol\apply-forge-patch.ps1: running inside ForgeControl's window, and handing prints and saved files to it
 - forgecontrol\forge-brand.ps1, forge-theme.ps1, forge-look.ps1, forge-design.ps1: name, icons, colors and layout
 - forgecontrol\forge-profiles.ps1: your own print profiles go before the built-in ones
-- forgecontrol\forge-spectrum.ps1: mixed colors never split into slices too thin to print
+- forgecontrol\forge-spectrum.ps1: mixed colors never split into slices too thin to print, blends shown as they were measured, and Match a Color
 - forgecontrol\forge-fins.ps1: the Support fins switch. It runs support_fins_orca.py (https://github.com/gittrahan/support-fins,
   MIT), unchanged, with numpy 2.5.5 and mini-racer 0.14.1 from https://pypi.org. The setup has these in resources\forge_fins.
 - forgecontrol\trim-profiles.ps1: printer profiles ForgeControl doesn't use are left out
