@@ -76,11 +76,11 @@ public static class BlendCard
     public sealed record Pair(int A, int B, double[] K, double[] D);
 
     /// <param name="Solid">Each filament by itself, white first: light against the white's.</param>
-    /// <param name="Apart">How much more the blends differ between the two sides than the plain colors do, 0 to 1. Null with one side.</param>
+    /// <param name="Apart">How much of a share the blends of two colors move from one side to the other, 0 to 1. Null with one side.</param>
     public sealed record Reading(double[][] Solid, IReadOnlyList<Pair> Pairs, double? Apart, IReadOnlyList<double[]> Seen);
 
     /// <summary>More than this, and the toolheads look out of line.</summary>
-    public const double TooFarApart = 0.035;
+    public const double TooFarApart = 0.08;
 
     /// <summary>Reads one side of the strip lying on white paper. Which side it is, the photo says itself.</summary>
     public static Side Read(string photo)
@@ -110,7 +110,7 @@ public static class BlendCard
         var to = ColorCard.Find(pic, 1200, Wide, High, 0.03, Fits) ?? ColorCard.Find(pic, 2400, Wide, High, 0.03, Fits)
             ?? throw new ColorCard.UnseenException(ColorCard.Dark(pic) ? ColorCard.TooDark(false) :
                 "The strip's cyan frame wasn't found. Lay the strip on plain white paper and take the photo from straight above, with the strip filling most of its width.");
-        to = Even(pic, to);
+        to = Even(pic, Row(pic, Even(pic, to)));
         var light = new List<double[]>();
         var whites = new List<double>();
         for (var i = 0; i < Cells.Count; i++)
@@ -131,6 +131,42 @@ public static class BlendCard
                 throw new InvalidOperationException($"The plain {new[] { "", "cyan", "magenta", "yellow" }[f]} patch isn't that color. Check that the strip was printed with each color in its own toolhead.");
         }
         return new(front, light);
+    }
+
+    /// <summary>
+    /// From a little to one side the photo has the strip's side wall in it too, and the patches aren't in the middle of
+    /// what was found. The white the patches lie in says where they are: where it starts and ends in each gap.
+    /// </summary>
+    static Func<double, double, (double X, double Y)> Row(Lithophane.Picture pic, Func<double, double, (double X, double Y)> to)
+    {
+        const double step = 0.05;
+        var ends = new List<(double X, double Top, double Bottom)>();
+        for (var i = 0; i <= Cells.Count; i++)
+        {
+            var x = End + Gap / 2 + i * Pitch;
+            // Beside the gap in the frame there is no edge to see.
+            if ((x > WinX - 1.5 && x < WinX + WinW + 1.5) || (x > Wide - WinX - WinW - 1.5 && x < Wide - WinX + 1.5)) continue;
+            // Cyan gives back little red, white a lot.
+            var red = Enumerable.Range(0, (int)(High / step) + 1).Select(n => ColorCard.MeanAt(pic, to, x, n * step, 0.25, 0.05)[0]).ToArray();
+            var mid = Enumerable.Range(red.Length / 4, red.Length / 2).MaxBy(n => red[n]);
+            var half = (red[mid] + red.Min()) / 2;
+            int a = mid, b = mid;
+            while (a > 0 && red[a] > half) a--;
+            while (b < red.Length - 1 && red[b] > half) b++;
+            if (a > 0 && b < red.Length - 1) ends.Add((x, a * step, b * step));
+        }
+        // Both edges within reason, or the photo stays as it was found.
+        ends = [.. ends.Where(e => e.Bottom - e.Top is > (High - 2 * Rail) * 0.6 and < (High - 2 * Rail) * 1.3)];
+        if (ends.Count < 8) return to;
+        Func<double, double> Line(Func<(double X, double Top, double Bottom), double> y)
+        {
+            double Middle(IEnumerable<double> v) { var s = v.Order().ToList(); return s[s.Count / 2]; }
+            var slope = Middle(ends.SelectMany((p, i) => ends.Skip(i + 1).Select(q => (y(q) - y(p)) / (q.X - p.X))));
+            var start = Middle(ends.Select(p => y(p) - slope * p.X));
+            return x => start + slope * x;
+        }
+        var (top, bottom) = (Line(e => e.Top), Line(e => e.Bottom));
+        return (x, y) => to(x, top(x) + (y - Rail) / (High - 2 * Rail) * (bottom(x) - top(x)));
     }
 
     /// <summary>
@@ -169,9 +205,22 @@ public static class BlendCard
         double? apart = null;
         if (sides.FirstOrDefault(s => s.Front) is { } a && sides.FirstOrDefault(s => !s.Front) is { } b)
         {
-            double Off(bool blends) => Enumerable.Range(0, Cells.Count).Where(i => Cells[i].A != Cells[i].B == blends && Cells[i].A + Cells[i].B > 0)
-                .Average(i => Enumerable.Range(0, 3).Average(c => Math.Abs(Math.Pow(a.Light[i][c], 1 / 2.2) - Math.Pow(b.Light[i][c], 1 / 2.2))));
-            apart = Math.Max(0, Off(true) - Off(false));
+            // Where a blend lies between its two plain colors in the same photo, so the photos' own light doesn't count.
+            // Blends with white are left out: how light a photo is moves those most.
+            double Share(Side s, int i)
+            {
+                double[] one = s.Light[SolidAt(Cells[i].A)], two = s.Light[SolidAt(Cells[i].B)];
+                double sum = 0, all = 0;
+                for (var c = 0; c < 3; c++)
+                {
+                    var d = Math.Log(one[c] / two[c]);
+                    sum += Math.Log(s.Light[i][c] / two[c]) * d;
+                    all += d * d;
+                }
+                return sum / all;
+            }
+            apart = Enumerable.Range(0, Cells.Count).Where(i => Cells[i].A != Cells[i].B && Cells[i].A > 0).GroupBy(i => (Cells[i].A, Cells[i].B))
+                .Average(g => Math.Abs(g.Average(i => Share(a, i) - Share(b, i))));
         }
         return new([.. solid.Select(s => s.Select(Math.Exp).ToArray())], pairs, apart, [.. log.Select(l => l.Select(Math.Exp).ToArray())]);
     }

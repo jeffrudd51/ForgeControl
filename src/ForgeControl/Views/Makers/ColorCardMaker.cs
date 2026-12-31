@@ -42,6 +42,7 @@ public sealed class ColorCardMaker : Maker
         "Shows ForgeControl what your white, cyan, magenta and yellow really look like together. The blend card is for mixed colors in the slicer, " +
         "the thin layer card for color photos, puzzles and lithophanes. Print one, then choose a photo of it here. Each roll keeps its own colors.";
     public override bool OwnsHeads => true;
+    public override bool OwnLayers => true;
     public override string MakeButtonText => "Make the card";
 
     public override void AddRows()
@@ -105,7 +106,7 @@ public sealed class ColorCardMaker : Maker
             _foundNote = "Saved. The slicer shows mixed colors as these filaments print them, and Match a Color picks from them. " + reading.Apart switch
             {
                 null => again ? "That is the same side again: turn the strip over for the other one." : "Add the other side too: it evens out the colors and checks the toolheads.",
-                > BlendCard.TooFarApart => "The blends differ from one side to the other, so the toolheads look out of line. Run the printer's toolhead offset calibration, then print the strip again.",
+                > BlendCard.TooFarApart => "The blends differ from one side to the other, so the toolheads look out of line. Line them up in Calibration, The printer, Toolhead alignment, then print the strip again.",
                 _ => "Both sides match, so the toolheads are lined up.",
             };
             Host.ShowPng(_found, _foundNote);

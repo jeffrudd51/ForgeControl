@@ -43,7 +43,7 @@ public class BlendCardTests
         };
     }
 
-    static string Photo(string dir, bool front, double degrees, double lean = 0, double bright = 0.75)
+    static string Photo(string dir, bool front, double degrees, double lean = 0, double bright = 0.75, double wall = 0)
     {
         const int w = 2000, h = 1500;
         var see = From(front, lean);
@@ -56,7 +56,8 @@ public class BlendCardTests
         {
             double u = c - w / 2.0, v = r - h / 2.0, d = (1 + 0.00008 * u) * (Math.Abs(cos) > 0.75 ? 14 : 11);
             double x = (u * cos + v * sin) / d + BlendCard.Wide / 2, y = (-u * sin + v * cos) / d + BlendCard.High / 2;
-            var on = x >= 0 && y >= 0 && x < BlendCard.Wide && y < BlendCard.High ? see(x, y) : [0.96, 0.96, 0.96];
+            var on = x >= 0 && y >= 0 && x < BlendCard.Wide && y < BlendCard.High ? see(x, y)
+                : x >= 0 && x < BlendCard.Wide && y >= 0 && y < BlendCard.High + wall ? Solid[1] : [0.96, 0.96, 0.96];
             var light = bright * (1 - 0.25 * c / w - 0.1 * r / h);
             for (var k = 0; k < 3; k++)
             {
@@ -66,7 +67,7 @@ public class BlendCardTests
             }
             px[(r * w + c) * 4 + 3] = 255;
         }
-        var file = Path.Combine(dir, $"blend-{front}-{degrees}-{lean}-{bright}.png");
+        var file = Path.Combine(dir, $"blend-{front}-{degrees}-{lean}-{bright}-{wall}.png");
         File.WriteAllBytes(file, Lithophane.Png(new Lithophane.Picture(px, w, h), w));
         return file;
     }
@@ -122,6 +123,24 @@ public class BlendCardTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Theory]
+    [InlineData(0.8)]
+    [InlineData(1.6)]
+    public void The_side_wall_in_the_photo_doesnt_change_the_colors(double wall)
+    {
+        var dir = Dir();
+        try
+        {
+            var side = BlendCard.Read(Photo(dir, true, 0.5, wall: wall));
+            for (var i = 0; i < BlendCard.Cells.Count; i++)
+            {
+                var (a, b, thirds) = BlendCard.Cells[i];
+                for (var c = 0; c < 3; c++) Assert.InRange(Root(side.Light[i][c]) - Root(True(a, b, thirds / 3.0)[c]), -0.03, 0.03);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void One_side_is_enough_to_start_with()
     {
@@ -144,6 +163,31 @@ public class BlendCardTests
             Assert.Contains("wasn't found", Assert.Throws<ColorCard.UnseenException>(() => BlendCard.Read(blank)).Message);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>CARD_READ=folder: reads the photos of a real strip in it (strip-*.jpg) and saves what was found beside them.</summary>
+    [Fact]
+    public void Read_real_photos()
+    {
+        if (Environment.GetEnvironmentVariable("CARD_READ") is not { Length: > 0 } folder) return;
+        var said = new List<string>();
+        var sides = new List<BlendCard.Side>();
+        string Row(double[] v) => string.Join(" ", v.Select(n => ((int)Math.Round(255 * Root(n))).ToString().PadLeft(3)));
+        foreach (var f in Directory.GetFiles(folder, "strip-*.jpg").Order())
+            try
+            {
+                sides.Add(BlendCard.Read(f));
+                said.Add($"{Path.GetFileName(f)}: {(sides[^1].Front ? "front" : "back")}");
+            }
+            catch (Exception e) { said.Add($"{Path.GetFileName(f)}: {e.Message}"); }
+        if (sides.Count > 0)
+        {
+            var r = BlendCard.Work(sides);
+            File.WriteAllBytes(Path.Combine(folder, "found.png"), BlendCard.Picture(r));
+            said.Add($"apart {r.Apart:0.000}");
+            said.AddRange(BlendCard.Cells.Select((c, i) => $"{c.A}{c.B} {c.Thirds}: {string.Join("  |  ", sides.Select(s => Row(s.Light[i])))}"));
+        }
+        File.WriteAllLines(Path.Combine(folder, "strips.txt"), said);
     }
 
     [Fact]

@@ -1543,6 +1543,20 @@ public sealed class PrinterViewModel : ObservableObject, IAsyncDisposable
             throw new MoonrakerException($"upload failed (HTTP {(int)resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
     }
 
+    /// <summary>Each toolhead's own offsets (X, Y) as the printer has them now, or null when it doesn't answer.</summary>
+    public async Task<double[][]?> ToolheadOffsetsAsync()
+    {
+        try
+        {
+            string[] heads = ["extruder", "extruder1", "extruder2", "extruder3"];
+            var ask = new JsonObject();
+            foreach (var h in heads) ask[h] = new JsonArray("extruder_offset");
+            var status = (await _mr.CallAsync("printer.objects.query", new JsonObject { ["objects"] = ask }))?["status"];
+            return status == null ? null : [.. heads.Select(h => status[h]?["extruder_offset"] is JsonArray a ? new[] { J.Num(J.At(a, 0)) ?? 0, J.Num(J.At(a, 1)) ?? 0 } : [0, 0])];
+        }
+        catch (Exception e) { Log.Warn($"{Name}: its toolhead offsets couldn't be read: {e.Message}"); return null; }
+    }
+
     /// <summary>
     /// Makes sure gcode T0 prints with toolhead 0, T1 with 1, and so on. Snapmaker's slicer can leave a
     /// custom map behind on the printer, which would silently swap colors.

@@ -321,16 +321,28 @@ public static class PrintService
         // Each toolhead prints with the pressure advance the ACE keeps on its spool, where it has one: the slicer's line
         // from the preset (written after every toolchange) would otherwise override it.
         var send = localGcode;
-        string? marker = null;
-        var map = spoolPa ? SpoolPressureAdvance.MapFor(p) : new Dictionary<int, double>();
-        if (map.Count > 0)
-        {
-            status?.Report("Using each spool's own pressure advance…");
-            var copy = await Task.Run(() => SpoolPressureAdvance.WriteCopy(localGcode, map));
-            if (copy != null) (send, marker) = (copy, SpoolPressureAdvance.Marker(map));
-        }
+        var markers = new List<string>();
+        var temp = new List<string>();
         try
         {
+            // Lined up from a print (Calibration, The printer, Toolhead alignment): each toolhead's moves get its shift.
+            if (!calibration && await ToolheadAlign.ForPrintAsync(p) is { } shifts)
+            {
+                status?.Report("Lining the toolheads up…");
+                if (await Task.Run(() => ToolheadAlign.WriteCopy(send, shifts)) is { } lined)
+                {
+                    temp.Add(send = lined);
+                    markers.Add(ToolheadAlign.Marker(shifts));
+                }
+                else Log.Warn($"{name} on {p.Name}: the toolheads weren't lined up, its layers aren't marked");
+            }
+            var map = spoolPa ? SpoolPressureAdvance.MapFor(p) : new Dictionary<int, double>();
+            if (map.Count > 0)
+            {
+                status?.Report("Using each spool's own pressure advance…");
+                var copy = await Task.Run(() => SpoolPressureAdvance.WriteCopy(send, map));
+                if (copy != null) { temp.Add(send = copy); markers.Add(SpoolPressureAdvance.Marker(map)); }
+            }
             // Files sliced with the slicer's built-in profiles get the OrcaSlicer line on the way, so the printer's screen shows
             // the print's picture (not the rabbit). The printer's copy is that line longer than the local file.
             var tag = await Task.Run(() => GcodeHeader.TagFor(send));
@@ -340,10 +352,10 @@ public static class PrintService
             var size = new FileInfo(send).Length + (tag?.Insert.Length ?? 0) + (tail?.Insert.Length ?? 0);
 
             status?.Report($"Checking {p.Name}…");
-            // Same size, but the values could differ: the last line says which spools' values it has.
+            // Same size, but the values could differ: the last lines say which spools' values and which shifts it has.
             // With an after-print step it's always sent again: a copy of the same size could carry another step.
             var same = tail == null && await p.FileSizeAsync(remote) == size
-                       && (marker == null || (await p.FileTailAsync(remote, 512))?.TrimEnd().EndsWith(marker) == true);
+                       && (markers.Count == 0 || (await p.FileTailAsync(remote, 1024))?.TrimEnd().EndsWith(string.Join("\n", markers)) == true);
             if (!same)   // also replaces an earlier copy that was sent without the line
             {
                 var mb = size / 1048576.0;
@@ -353,11 +365,11 @@ public static class PrintService
                     status?.Report($"Sending the gcode to {p.Name}… {v * mb:0} of {mb:0} MB");
                 }), tag, tail);
             }
-            if (marker != null) Log.Info($"{name} on {p.Name}: {marker.TrimStart(';', ' ')}");
+            foreach (var marker in markers) Log.Info($"{name} on {p.Name}: {marker.TrimStart(';', ' ')}");
         }
         finally
         {
-            if (send != localGcode) try { Directory.Delete(Path.GetDirectoryName(send)!, true); } catch { /* temp */ }
+            foreach (var f in temp) try { Directory.Delete(Path.GetDirectoryName(f)!, true); } catch { /* temp */ }
         }
         if (!p.CanStartPrint) throw new MoonrakerException($"{p.Name} became busy");
         status?.Report("Setting toolheads to print as sliced…");

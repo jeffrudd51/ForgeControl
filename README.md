@@ -583,6 +583,11 @@ screen; the wizard opens that screen and keeps the date for each printer. **Wall
 leave fine upright lines on your printer's walls: tick the blocks of a small tower that show them, and every print on
 that printer skips those speeds, whatever the filament.
 
+The U1's own toolhead alignment needs the plate taken off. To leave it on, choose **Print the test** there instead: a
+small print of lines from every toolhead. Pick the number where each toolhead's line runs straight into T0's, and
+everything you send to that printer is lined up from then on, whichever PC or phone it comes from. **Remove** puts it
+back, and running the printer's own alignment later replaces it by itself.
+
 - Each step goes **Set up › Print › Read › Save**. Temperature, flow and pressure advance are the slicer's own tests,
   set up and sliced in the Slicer tab: check the preview, then click **Use this test and print** in the wizard (or
   Print in the slicer). The others are made in the wizard itself, with **Make and print**.

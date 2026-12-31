@@ -3,6 +3,20 @@
 What changed in each ForgeControl release. The version is shown at the bottom of ⚙ Settings and in the
 Server and clients window.
 
+## 0.1.0-alpha.101: Lined Up
+
+### Highlights
+
+- **Line up the toolheads with the plate on.** Print a small test, pick the lines that meet, and everything you send to that
+  printer has its colors lined up. In Calibrate, The printer, Toolhead alignment: Print the test.
+
+### Changes and fixes
+
+- **Sharper toolhead check.** The blend card notices smaller shifts between the toolheads, in Make something, Color calibration.
+- **No layer height to pick where it does nothing.** Color calibration and the photo wall set their own layers, so they no
+  longer ask for a process.
+- **Fixed:** The blend card reads right when the photo is taken a little from one side.
+
 ## 0.1.0-alpha.100: True Blends
 
 ### Highlights

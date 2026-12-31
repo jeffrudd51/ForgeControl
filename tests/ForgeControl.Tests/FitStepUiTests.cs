@@ -54,5 +54,18 @@ public class FitStepUiTests
         }
     });
 
+    [Fact]
+    public void The_printer_page_offers_the_printed_alignment_test_on_its_step_only() => PrinterCardUiTests.UiHost.Run(() =>
+    {
+        var pane = new CalibrationWizardPane();
+        pane.Prepare(printerMode: true);
+        var test = Assert.IsType<Button>(pane.FindName("AlignButton"));
+        Assert.Equal(Visibility.Collapsed, test.Visibility);
+        typeof(CalibrationWizardPane).GetMethod("ShowPrinterStep", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(pane, [Enum.ToObject(typeof(CalibrationWizardPane).GetNestedType("PrinterStep", System.Reflection.BindingFlags.NonPublic)!, 1)]);
+        Assert.Equal(Visibility.Visible, test.Visibility);
+        Assert.Contains("plate", Assert.IsType<TextBlock>(pane.FindName("StepText")).Text);
+    });
+
     static void TextElementColor(DependencyObject o) => System.Windows.Documents.TextElement.SetForeground(o, Brushes.White);
 }

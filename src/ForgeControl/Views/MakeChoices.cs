@@ -25,6 +25,8 @@ public static class MakeChoices
                        ?? all.FirstOrDefault(n => n.StartsWith("0.16", StringComparison.Ordinal));
             if (fine != null) return fine;
         }
+        // The card sets its own layers; the finest process's careful speeds suit them.
+        if (kind == GeneratorKind.ColorCard && all.FirstOrDefault(n => n.StartsWith("0.08", StringComparison.Ordinal)) is { } finest) return finest;
         // Yours, or ForgeControl's own "0.20 Standard" (the first in the list is 0.08 Extra Fine: hours longer).
         return all.Contains(StandardProcess) ? StandardProcess
             : all.FirstOrDefault(n => n.StartsWith("0.20 Standard", StringComparison.Ordinal))

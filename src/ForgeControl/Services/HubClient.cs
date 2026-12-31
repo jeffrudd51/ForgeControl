@@ -185,6 +185,7 @@ public static class HubClient
     /// <summary>Gives the server this PC's printed calibration tests and gets the ones it has (a server from 0.1.0-alpha.92).</summary>
     public static Task<List<CalibrationJob>> ShareTestsAsync(List<CalibrationJob> mine) => PostAsync<List<CalibrationJob>>("/api/calibration/tests", mine);
     public static Task<FilamentColors.Shared> ShareColorsAsync(FilamentColors.Shared mine) => PostAsync<FilamentColors.Shared>("/api/calibration/colors", mine);
+    public static Task<List<ToolheadAlign.Kept>> ShareAlignmentAsync(List<ToolheadAlign.Kept> mine) => PostAsync<List<ToolheadAlign.Kept>>("/api/calibration/alignment", mine);
     public static Task<List<CarePrinter>> CareAsync() => SendAsync<List<CarePrinter>>(HttpMethod.Get, "/api/care");
     public static Task<SaveReply> EditCareAsync(CareEdit e) => PostAsync<SaveReply>("/api/care/edit", e);
     public static Task<ShopList> ShoppingAsync() => SendAsync<ShopList>(HttpMethod.Get, "/api/shopping");

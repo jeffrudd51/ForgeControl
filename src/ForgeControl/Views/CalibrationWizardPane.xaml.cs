@@ -573,6 +573,7 @@ public partial class CalibrationWizardPane : UserControl
     {
         SummaryCard.Visibility = Visibility.Collapsed;
         StepCard.Visibility = Visibility.Visible;
+        AlignButton.Visibility = Visibility.Collapsed;
         if (!FilamentSide && _align) { ShowAlign(); return; }
         _job ??= EarlierJob();
         var phase = Now();
@@ -674,9 +675,11 @@ public partial class CalibrationWizardPane : UserControl
             "up. The U1 measures this itself with its own calibration. It runs from the printer's screen and is saved on " +
             "the printer, so it holds for every print. Do it after changing a nozzle or hotend, or when colors look shifted.\n\n" +
             "Open the printer's screen, run its toolhead calibration from its calibration settings, then come back here " +
-            "and click It's done." + (done is { } d ? $" Last done {d:MMM d}." : ""));
+            "and click It's done.\n\nIt needs the plate taken off. To leave the plate on, print the alignment test instead: you read " +
+            "it by eye, and ForgeControl lines the toolheads up in everything it sends." + (done is { } d ? $" Last done {d:MMM d}." : ""));
         Note.Text = "";
-        MainButton.Visibility = SecondButton.Visibility = Visibility.Visible;
+        MainButton.Visibility = SecondButton.Visibility = AlignButton.Visibility = Visibility.Visible;
+        AlignButton.IsEnabled = p is { IsKobra: false };
         SkipButton.Visibility = Visibility.Collapsed;
         SecondButton.ToolTip = null;
         MainButton.IsEnabled = p != null;
@@ -691,6 +694,10 @@ public partial class CalibrationWizardPane : UserControl
         try { Process.Start(new ProcessStartInfo(p.WebUrl("screen/")) { UseShellExecute = true }); }
         catch (Exception ex) { Say(Note, "Couldn't open the printer's screen: " + PlainError.Text(ex), Colors2.Red); }
     }
+
+    /// <summary>The printed test, for when the plate has to stay on.</summary>
+    void Align_Click(object sender, RoutedEventArgs e) =>
+        new GeneratorWindow(GeneratorKind.ToolheadAlign, printer: Printer) { Owner = Window.GetWindow(this) }.Show();
 
     void AlignDoneClick()
     {

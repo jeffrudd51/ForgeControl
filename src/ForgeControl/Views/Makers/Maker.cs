@@ -109,6 +109,7 @@ public abstract class Maker
         GeneratorKind.PhoneStand => new PhoneStandMaker(host),
         GeneratorKind.ShelfLegs => new ShelfLegsMaker(host),
         GeneratorKind.ColorCard => new ColorCardMaker(host),
+        GeneratorKind.ToolheadAlign => new ToolheadAlignMaker(host),
         _ => new CookieCutterMaker(host),
     };
 
@@ -137,6 +138,8 @@ public abstract class Maker
     public string GeneratorNote { get; set; } = "";
     /// <summary>What the slicer needs changed in the process for this make, or null.</summary>
     public virtual Action<System.Text.Json.Nodes.JsonObject>? ProcessTweak => null;
+    /// <summary>This make only works in its own layer height, so there is no process to choose: the window picks one and shows no row for it.</summary>
+    public virtual bool OwnLayers => false;
     /// <summary>This make adds its own toolhead and preset rows (filament painting): the window adds none.</summary>
     public virtual bool OwnsHeads => false;
     /// <summary>One head and preset per filament, in the parts' filament order; null: the window's usual one or two.</summary>

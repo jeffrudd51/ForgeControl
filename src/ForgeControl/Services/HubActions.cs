@@ -136,6 +136,8 @@ public static class HubActions
         app.MapPost("/api/calibration/tests", (List<CalibrationJob> theirs) => Ui(() => { Calibration.Merge(theirs); return Calibration.Shared(); }));
         // What the color and blend cards measured: every paired PC has all of it.
         app.MapPost("/api/calibration/colors", (FilamentColors.Shared theirs) => { FilamentColors.Merge(theirs); return Results.Json(FilamentColors.Share()); });
+        // The toolheads lined up from a print: the server sends the files, so it has to have them.
+        app.MapPost("/api/calibration/alignment", (List<ToolheadAlign.Kept> theirs) => { ToolheadAlign.Merge(theirs); return Results.Json(ToolheadAlign.Share()); });
         app.MapGet("/api/care", () => Ui(() => App.Care.View(DateTime.Now)));
         app.MapPost("/api/care/edit", (CareEdit e) => Ui<IResult>(() =>
         {

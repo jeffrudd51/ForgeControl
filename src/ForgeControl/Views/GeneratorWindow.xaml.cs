@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 namespace ForgeControl.Views;
 
-public enum GeneratorKind { Swatch, NamePlate, Box, Photo, Lithophane, Words, Keyring, CookieCutter, Gridfinity, Drawer, QrSign, Map, Spool, Fasteners, Jar, Gear, Puzzle, Painting, Handle, ColorLithophane, ColorPhoto, Logo, NameSign, ToolTray, Vase, Hook, PhotoWall, Clicker, Ornament, Bearing, PhoneStand, Bricks, Mouthpiece, ShelfLegs, ColorCard }
+public enum GeneratorKind { Swatch, NamePlate, Box, Photo, Lithophane, Words, Keyring, CookieCutter, Gridfinity, Drawer, QrSign, Map, Spool, Fasteners, Jar, Gear, Puzzle, Painting, Handle, ColorLithophane, ColorPhoto, Logo, NameSign, ToolTray, Vase, Hook, PhotoWall, Clicker, Ornament, Bearing, PhoneStand, Bricks, Mouthpiece, ShelfLegs, ColorCard, ToolheadAlign }
 
 /// <summary>
 /// The Tools generators: a few fields, a live picture in the spools' colors, then Make it (laid out and sliced with
@@ -37,7 +37,7 @@ public partial class GeneratorWindow : Window, IMakerHost
     bool _ready, _busy, _colourJob;
 
     /// <param name="picker">Set for a make opened from the phone: the window is never shown, and this gives the files it asks for.</param>
-    public GeneratorWindow(GeneratorKind kind, Func<string, string?>? picker = null)
+    public GeneratorWindow(GeneratorKind kind, Func<string, string?>? picker = null, PrinterViewModel? printer = null)
     {
         _picker = picker;
         InitializeComponent();
@@ -70,7 +70,8 @@ public partial class GeneratorWindow : Window, IMakerHost
                 if (_maker.HideSecondRowsAtStart) ShowSecondRows(false);
             }
         }
-        Row("Process", _process);
+        var processLabel = Row("Process", _process);
+        if (_maker.OwnLayers) processLabel.Visibility = _process.Visibility = Visibility.Collapsed;
         SetupRows = Fields.RowDefinitions.Count;
 
         _maker.AddRows();
@@ -81,7 +82,7 @@ public partial class GeneratorWindow : Window, IMakerHost
         foreach (var n in SlicerProfiles.UserNames("process"))
             _process.Items.Add(new ComboBoxItem { Content = SlicerProfiles.Pretty(n), Tag = n });
         // The last process used for this make, else fine for a lithophane and standard for the rest.
-        var last = App.Settings.ProcessPicks.TryGetValue(_kind.ToString(), out var saved) ? saved : null;
+        var last = !_maker.OwnLayers && App.Settings.ProcessPicks.TryGetValue(_kind.ToString(), out var saved) ? saved : null;
         var pick = MakeChoices.FirstProcess(_kind, _process.Items.Cast<ComboBoxItem>().Select(i => (string)i.Tag), last);
         _process.SelectedItem = _process.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == pick) ?? (_process.Items.Count > 0 ? _process.Items[0] : null);
         _process.SelectionChanged += (_, _) => RememberProcess();
@@ -98,7 +99,7 @@ public partial class GeneratorWindow : Window, IMakerHost
             if (c.ToolTip == null) { c.SelectionChanged += (_, _) => Tip(); Tip(); }
         }
         _ready = true;
-        if (_printers.Count > 0) _printer.SelectedIndex = 0;
+        if (_printers.Count > 0) _printer.SelectedIndex = Math.Max(0, printer == null ? 0 : _printers.ToList().IndexOf(printer));
         else Show(Note, "Add a printer first (⚙ Settings → Printers).", Colors2.Amber);
         ShowReady();
     }

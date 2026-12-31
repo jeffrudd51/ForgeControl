@@ -102,7 +102,7 @@ public class GeneratorWindowLayoutTests
                         if (Environment.GetEnvironmentVariable("FORGECONTROL_UI_SHOTS") is { Length: > 0 }
                             && (kind is GeneratorKind.ColorLithophane or GeneratorKind.Lithophane or GeneratorKind.Map or GeneratorKind.Logo or
                                 GeneratorKind.NameSign or GeneratorKind.ToolTray or GeneratorKind.CookieCutter or GeneratorKind.Drawer or GeneratorKind.Box or GeneratorKind.Hook or
-                                GeneratorKind.PhoneStand or GeneratorKind.ColorCard or GeneratorKind.ShelfLegs or GeneratorKind.PhotoWall or GeneratorKind.Clicker or GeneratorKind.Ornament or GeneratorKind.Bearing or GeneratorKind.Fasteners or GeneratorKind.Keyring or GeneratorKind.NamePlate or GeneratorKind.Jar or GeneratorKind.QrSign))
+                                GeneratorKind.PhoneStand or GeneratorKind.ColorCard or GeneratorKind.ToolheadAlign or GeneratorKind.ShelfLegs or GeneratorKind.PhotoWall or GeneratorKind.Clicker or GeneratorKind.Ornament or GeneratorKind.Bearing or GeneratorKind.Fasteners or GeneratorKind.Keyring or GeneratorKind.NamePlate or GeneratorKind.Jar or GeneratorKind.QrSign))
                         {
                             var bmp = new RenderTargetBitmap((int)w, (int)h, 96, 96, PixelFormats.Pbgra32);
                             bmp.Render(host);
@@ -112,6 +112,8 @@ public class GeneratorWindowLayoutTests
                             enc.Save(s);
                         }
                     }
+                    var process = All<TextBlock>(fields).Single(t => t.Text == "Process").Visibility == Visibility.Visible;
+                    if (process == kind is GeneratorKind.ColorCard or GeneratorKind.PhotoWall or GeneratorKind.ToolheadAlign) wrong.Add($"{kind}: process row shown: {process}");
                     if (widths[2] < widths[1] + 100) wrong.Add($"{kind}: the settings stay {widths[1]:0} wide in a wide window");
                     window.Close();
                 }

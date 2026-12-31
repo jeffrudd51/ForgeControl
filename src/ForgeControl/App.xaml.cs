@@ -600,7 +600,7 @@ public partial class App : Application
         try
         {
             status = await HubClient.StatusAsync();
-            if (LastServerContact == null || _serverDown) { _ = WaitingTests.ShareAsync(); _ = FilamentColors.ShareAsync(); }
+            if (LastServerContact == null || _serverDown) { _ = WaitingTests.ShareAsync(); _ = FilamentColors.ShareAsync(); _ = ToolheadAlign.ShareAsync(); }
             if (_serverDown) { Services.Log.Info($"Client: {Settings.HubName} reachable again"); _serverDown = false; }
             LastServerContact = DateTime.Now;
             LastServerError = "";

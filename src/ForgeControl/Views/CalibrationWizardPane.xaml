@@ -291,6 +291,7 @@
                     <Button x:Name="SkipButton" Padding="12,7" Margin="0,0,8,4" Click="Skip_Click"
                             Content="Skip" Visibility="Collapsed"
                             ToolTip="Leave this test for later: it stays to do"/>
+                    <Button x:Name="AlignButton" Padding="12,7" Margin="0,0,8,4" Click="Align_Click" Content="Print the test" Visibility="Collapsed"/>
                     <Button x:Name="SecondButton" Padding="16,7" Margin="0,0,8,4" Click="Second_Click"/>
                     <Button x:Name="MainButton" Padding="20,7" FontSize="14"
                             Style="{DynamicResource AccentButtonStyle}" Click="Main_Click"/>

@@ -41,6 +41,7 @@ public class MakeWindowTests
     {
         var own = ForgeControl.Services.ForgePresets.All.Select(p => p.Name).Order(StringComparer.Ordinal).ToList();   // 0.08 Extra Fine first
         Assert.Equal("0.20 Standard", MakeChoices.FirstProcess(GeneratorKind.Box, own, null));
+        Assert.Equal("0.08 Extra Fine", MakeChoices.FirstProcess(GeneratorKind.ColorCard, own, null));
         // A converted or phone-sent project: the preset nearest its layer height, not the first in the list.
         Assert.Equal("0.20 Standard", ForgeControl.Services.ProjectConverter.DefaultProcess(0.2, own));
         Assert.Equal("0.16 Quality", ForgeControl.Services.ProjectConverter.DefaultProcess(0.16, own));

@@ -34,6 +34,7 @@ public sealed class PhotoWallMaker : Maker
         "A photo as dots, big enough to see across a room, on tiles that lock together. The dots are only two layers deep, so it takes " +
         "little of the other colors. Hang it with tape strips. It looks best from a few steps away.";
     public override bool OwnsHeads => true;
+    public override bool OwnLayers => true;
 
     public override void AddRows()
     {

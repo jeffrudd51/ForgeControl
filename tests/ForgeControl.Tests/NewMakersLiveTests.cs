@@ -13,6 +13,7 @@ public class NewMakersLiveTests
     [Theory]
     [InlineData("bin")]
     [InlineData("blendcard")]
+    [InlineData("alignment")]
     [InlineData("baseplate")]
     [InlineData("tray")]
     [InlineData("sign")]
@@ -200,6 +201,7 @@ public class NewMakersLiveTests
             _ when what.StartsWith("hook-") => WallHooks.Make(new(what[5..], 150, 25)),
             "colorcard" => ColorCard.Make(),
             "blendcard" => BlendCard.Make(),
+            "alignment" => ToolheadAlign.Make(3),
             "vase" => Vases.Make(new()),
             "vase-thin" => Vases.Make(new(Thin: true)),
             "planter" => Vases.Make(new("ribs", "flare", 120, 100, Planter: true)),
@@ -231,6 +233,7 @@ public class NewMakersLiveTests
             // The painting's bands are whole 0.12 mm layers: the window sets the process and the object to that, as here.
             what == "painting" ? p => { p["layer_height"] = "0.12"; p["initial_layer_print_height"] = "0.2"; }
             : what == "blendcard" ? BlendCard.Process
+            : what == "alignment" ? ToolheadAlign.Process
             : what is "puzzle-color" or "colorcard" || what.StartsWith("colorphoto") || what.StartsWith("colorlitho") ? p => { p["layer_height"] = "0.08"; p["initial_layer_print_height"] = "0.2"; if (what.StartsWith("colorlitho") || what == "colorcard") ColorPhoto.BacklitProcess(p); else ColorPhoto.FrontlitProcess(p); }
             : what == "puzzle-gray" ? p => { Generators.LithophaneProcess(p); p["brim_type"] = "no_brim"; }
             : what.StartsWith("photowall") ? PhotoWall.Process : what.StartsWith("shape-") ? Generators.LithophaneProcess
